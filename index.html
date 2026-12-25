@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Le Masque de sel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%238c2024'/%3E%3Cpath d='M16 4c7 0 10 5 9 12-1 7-5 12-9 12s-8-5-9-12C6 9 9 4 16 4z' fill='%23efe2cf'/%3E%3Cpath d='M9 14l5 2-1 3-4-1zM23 14l-5 2 1 3 4-1z' fill='%2317121a'/%3E%3C/svg%3E">
+<meta name="claude:search" content="Prototype jouable d'un jeu de stratégie en temps réel gothique dans un désert de sel. On choisit ses troupes, on les envoie contre des vagues ennemies, on produit pirates fanatiques, chars et colosse avec le sel récolté. RTS classique à base, minicarte et barre de commande.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@600;700&family=Spectral:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bone:#efe2cf;--edge:#6d5a4c;--red:#8c2024;--brass:#d6a75a}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:#17121a;color:var(--bone);font:16px/1.35 Spectral,Georgia,serif;display:grid;grid-template-columns:minmax(0,1fr) clamp(230px,21vw,320px);overflow:hidden}
+#field{position:relative;overflow:hidden;min-height:0}#field canvas{display:block;touch-action:none;cursor:crosshair}
+#frame{position:absolute;display:none;border:1.5px solid var(--bone);background:rgba(239,226,207,.1);pointer-events:none}
+h1{position:absolute;left:18px;top:10px;margin:0;font:700 clamp(28px,3vw,42px)/1.05 'Grenze Gotisch',Georgia,serif;pointer-events:none;text-shadow:0 2px 10px #000}
+#load{position:absolute;inset:0;display:grid;place-content:center;gap:12px;background:#17121a;text-align:center}#load div{width:260px;height:6px;background:#3a303c}#bar{display:block;height:100%;width:0;background:var(--brass)}
+aside{display:flex;flex-direction:column;gap:10px;padding:12px;background:#221b25;border-left:3px solid var(--edge);overflow:auto}
+#map{width:100%;border:2px solid var(--edge);display:block;cursor:pointer;touch-action:none}
+.row{display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}.row strong{color:var(--brass);font-size:18px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+button{font:600 15px Spectral,Georgia,serif;color:var(--bone);background:#3a303c;border:0;min-height:44px;cursor:pointer}button:hover{background:#4d404f}button[aria-pressed=true]{background:var(--red)}button:focus-visible{outline:3px solid var(--brass);outline-offset:1px}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#grid button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:128px;padding:4px;background:linear-gradient(rgba(214,167,90,.35),rgba(214,167,90,.35)) left bottom/var(--done,0%) 5px no-repeat,radial-gradient(circle at 50% 38%,#8a6d5c,#33272f 80%);border:2px solid #110c13}
+#grid canvas{flex:1;min-height:0;max-width:100%;object-fit:contain}#grid small{font-size:13px;color:#e3cda8}#grid i{position:absolute;right:7px;top:3px;font-style:normal;color:#fff}#grid button:disabled{filter:saturate(.35) brightness(.62);cursor:default}
+#sel{color:#d9c7b6}#help{margin:auto 0 0;font-size:14px;color:#b9a79c}
+@media(max-width:760px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 270px}aside{border-left:0;border-top:3px solid var(--edge);display:grid;grid-template-columns:130px minmax(0,1fr);align-content:start}#map{grid-row:span 3}#grid{grid-column:1/-1;grid-template-columns:repeat(4,1fr)}#grid button{height:104px;font-size:13px}#help,#sel{display:none}}
+</style>
+</head>
+<body>
+<div id="field"><h1>Le Masque de sel</h1><div id="frame"></div><div id="load">La mer se retire…<div><span id="bar"></span></div></div></div>
+<aside>
+<canvas id="map" aria-label="Minicarte"></canvas>
+<div class="row"><strong id="salt"></strong><span id="fps"></span></div>
+<div class="tabs"><button data-tab="Infanterie">Infanterie</button><button data-tab="Véhicules">Véhicules</button></div>
+<div id="grid"></div>
+<div id="sel"></div><div class="row"><span id="kills"></span><button id="pause" style="padding:0 14px">Pause</button></div>
+<p id="help">Clic droit : avancer et attaquer. A : toute l’armée. Molette : zoom. Flèches : se déplacer.</p>
+</aside>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

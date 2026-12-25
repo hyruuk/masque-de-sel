@@ -1,0 +1,7 @@
+node_modules/
+dist/
+captures/
+references/
+__pycache__/
+# Story notes and spoilers stay on this computer.
+docs/
