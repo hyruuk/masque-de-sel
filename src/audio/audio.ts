@@ -43,7 +43,7 @@ interface Playing { name: string; prio: number; end: number; gain: GainNode; src
 export function createAudio(opt: AudioOptions = {}) {
   const seed = opt.seed ?? Math.floor(Math.random() * 1e9), r = rng(seed ^ 0x5A17), bank = new Map<string, AudioBuffer[]>(), vol: Record<VolumeKind, number> = { master: 0.8, music: 0.8, sfx: 0.8, ui: 0.8 }
   const last = new Map<string, number>(), stats = { played: 0, dropped: 0, stolen: 0, most: 0 }, bus = {} as Record<VolumeKind, GainNode>
-  let ctx: BaseAudioContext | null = null, clock = 0, music: Music | null = null, wanted: MusicState | null = null, playing: Playing[] = [], timer: ReturnType<typeof setInterval> | null = null
+  let ctx: BaseAudioContext | null = null, clock = 0, music: Music | null = null, wanted: MusicState | null = null, playing: Playing[] = [], breath = 7, drawn = 0, timer: ReturnType<typeof setInterval> | null = null
   let room: GainNode, hall: GainNode, duck: GainNode, field: GainNode
   // The score's instruments are rendered first; effects become audible as soon as each one is ready.
   const maker = opt.context ?? new OfflineAudioContext(1, 1, RATE), hiss = makeHiss(maker, rng(4)), hull = makeRoom(maker, rng(12))
@@ -73,6 +73,8 @@ export function createAudio(opt: AudioOptions = {}) {
     const t = now(); playing = playing.filter(p => p.end > t); const crowded = playing.length / MAX_VOICES
     // The fuller the field, the longer small sounds wait: a volley stays a volley instead of becoming noise.
     if (t - (last.get(name) ?? -99) < s.cool * (s.prio < 6 ? 1 + 4 * crowded : 1) || playing.filter(p => p.name === name).length >= s.max) { stats.dropped++; return false }
+    // Fourteen strokes a second is what an ear can still tell apart; the great ones are never refused.
+    breath = Math.min(7, breath + (t - drawn) * 14); drawn = t; if (!ui && s.prio < 7) { if (breath < (s.prio < 4 ? 2.5 : 1)) { stats.dropped++; return false } breath-- }
     if (playing.length >= MAX_VOICES) {
       const weak = playing.reduce((a, b) => (b.prio + b.loud < a.prio + a.loud ? b : a)); if (weak.prio + weak.loud >= s.prio + gain) { stats.dropped++; return false }
       weak.gain.gain.setTargetAtTime(0, t, 0.006); weak.src.stop(t + 0.05); playing.splice(playing.indexOf(weak), 1); stats.stolen++

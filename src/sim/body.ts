@@ -19,7 +19,6 @@ export class Body implements Entity {
   moving = false; vx = 0; vy = 0; wx = 0; wy = 0; hasW = false; think = 0
   gx = 0; gy = 0; short = 0; way: Way | null = null // where it is going now
   fx = 0; fy = 0; ax = 0; ay = 0 // pushes of this tick, sidestep for the next
-  open = true // stood on ground with a way out at the last change of the buildings
   slip = 0; shoved = 0; stall = 0; mx = 0; my = 0; atEnd = 0
   // orders
   tx = 0; ty = 0; tway: Way | null = null; pend = false; list: Task[] = []

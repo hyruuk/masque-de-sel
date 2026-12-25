@@ -85,6 +85,7 @@ app.ticker.add(t => {
   if (frozen) return; const raw = t.elapsedMS / 1000, dt = Math.min(0.1, raw), paused = !!session && screens.open
   if (!paused) { bank += dt * (session ? save.options.speed : 1); for (let n = 0; bank >= 1 / TICK_RATE; n++) { if (n > 4) { bank = 0; break } bank -= 1 / TICK_RATE; tick() } }
   if (session && !paused) { input.update(dt); hud.update(dt); if (session.over && (endT += dt) > 3) screens.end(session) }
+  view.bars.visible = !demo
   if (demo) { const mid = spot.x * CELL - (app.screen.width * 0.13) / cam.zoom; cam.x = mid + Math.sin(view.time * 0.09) * 260; cam.y = spot.y * CELL * K + Math.sin(view.time * 0.063) * 120 }
   draw(paused ? 1 : Math.min(1, bank * TICK_RATE), paused ? 0 : dt)
   recent.push(raw); if (recent.length > 90) recent.shift(); if ((fpsT += dt) > 0.5) { fpsT = 0; $('fps').textContent = `${Math.round(recent.length / recent.reduce((s, v) => s + v, 0))} images/s` }

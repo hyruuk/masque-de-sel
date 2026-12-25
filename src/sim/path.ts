@@ -38,7 +38,12 @@ export class Nav {
     this.clear = [new Uint8Array(this.nw * this.nh), new Uint8Array(this.nw * this.nh)]
     this.dirs = Int32Array.of(1, -1, this.nw, -this.nw, this.nw + 1, this.nw - 1, -this.nw + 1, -this.nw - 1)
     this.measure(0, 0, this.nw - 1, this.nh - 1)
+    for (const [layer, size] of [[0, 1], [0, 2], [0, 3], [0, 4], [1, 2]]) { const p = this.divide(layer, size, new Int32Array(this.nw * this.nh)); this.wild[layer * 5 + size] = p; this.regions[layer * 5 + size] = { ...p, of: p.of.slice() } }
   }
+  /** Regions of the bare map, before anything is built. */
+  private wild: Region[] = []
+  /** Has building shut this place off? True where the bare map leaves room and the map of today does not. */
+  caged(n: number, layer: number, size: number): boolean { const p = this.wild[layer * 5 + size]; return this.room(n, layer, size) < CAGE && p.count[p.of[n]] >= CAGE }
 
   /** Blocks or frees a footprint. */
   set(cx: number, cy: number, w: number, h: number, on: boolean, terrain: string[]): void {

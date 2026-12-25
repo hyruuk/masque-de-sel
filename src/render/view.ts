@@ -20,7 +20,7 @@ export class WorldView {
   readonly scene = new Container(); readonly root = new Container(); readonly overlay = new Container(); readonly selected = new Set<number>()
   ground: Ground | null = null; fog: FogView | null = null; shake = 0; time = 0; me: 0 | 1 = 0; hover = -1
   private sim: Sim | null = null; private art: FxArt; private grading!: ReturnType<typeof grade>
-  private decals = new Container(); private shades = new Container(); private marks = new Container(); private actors = new Container(); private air = new Container(); private lights = new Container(); private bars = new Container()
+  private decals = new Container(); private shades = new Container(); private marks = new Container(); private actors = new Container(); private air = new Container(); private lights = new Container(); bars = new Container()
   private haze: TilingSprite; private clouds: TilingSprite; private vignette: Sprite
   private units = new Map<number, Actor>(); private ghosts = new Map<number, Sprite>(); private parts: Particle[] = []; private falls: Collapse[] = []; private pool: Sprite[] = []
   private salt: { s: Sprite; i: number; base: number; full: number }[] = []; private relics: { s: Sprite; lamp: Sprite; x: number; y: number }[] = []; private wrecks: { s: Sprite; x: number; y: number }[] = []; private fires: { x: number; y: number; until: number }[] = []

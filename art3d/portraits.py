@@ -501,9 +501,9 @@ def passeuse(mood):
     haze_wall(9, 60, 40, 0, '#0c0204', '#7a160f', '#f7a04a', .1, .55, 5.2, .95); disc = cyl(2.35, 2.35, .1, (.15, 8, .95), flat('sun', '#ffd9a0', 1.9), (math.pi / 2, 0, 0), 96, 0); disc.visible_shadow = False
     head = group('head'); black = BLACK(); sculpt(lambda p: face(p, brow=.02, nose=1.15), (-.95, -1.25, -1.3), (.95, 1.25, 1.3), .03, black); hd = [o for o in head.children][0]; head.rotation_euler = (-.04, .04, -.30); kit._parent = None
     b = sculpt(lambda p: bust(p, 1.38, .36), (-2.2, -1, -4.8), (2.2, 1.4, -.8), .05, black); bpy.context.view_layer.update()
-    veil(gauze('Gauze', '#c9b7a8', '#ff8a5a'), [hd, b], R=.86, top=1.30, drop=2.7, y0=-2.7, y1=.9, flare=.5, frames=48, res=.055, folds=.08, freq=16, solid=.006, pin=.20, pin_y=-.25)
+    veil(gauze('Gauze', '#f0e2d2', '#ffb488', .55), [hd, b], R=.86, top=1.30, drop=2.7, y0=-3.1, y1=.9, flare=.5, frames=60, res=.055, folds=.08, freq=16, solid=.006, pin=.20, pin_y=-.25)
     sculpt(lambda p: smax(bust(p, 1.5, .5) - .10 + .035 * np.sin(np.arctan2(p[0], 1.2 - p[1]) * 40 + 3 * nz(p, 1)) * ss(-1.9, -2.6, p[2]), p[2] + 1.9, .1), (-2.4, -1.4, -4.8), (2.4, 1.6, -1.6), .035, VELVET('#4a060c', '#ff6a50', 'Cope'))
-    area((-3.4, -4.6, 2.4), (0, -.5, -.1), 1.3, 170, '#ffe2cc'); area((2.6, 3.4, 2.4), (0, 0, 0), 1.6, 650, '#ff7a3a'); area((3.4, -4, -1.2), (0, 0, -.5), 3, 34, '#7a6aa8'); area((-2.6, 3.4, 2.4), (0, 0, .2), 1.6, 520, '#ffb070')
+    area((-4.4, -3.0, 1.6), (0, -.7, -.1), .8, 420, '#ffe2cc'); area((2.6, 3.4, 2.4), (0, 0, 0), 1.6, 650, '#ff7a3a'); area((3.4, -4, -1.2), (0, 0, -.5), 3, 34, '#7a6aa8'); area((-2.6, 3.4, 2.4), (0, 0, .2), 1.6, 520, '#ffb070')
     camera((.1, -13.5, -.25), (.0, 0, -.46), 82, (0, -.8, 0), 1.0); dust(70, 5, '#ffd0a0', ((-2.6, 2.6), (-2.5, 1), (-3, 2.8)), .009, 2)
 
 
@@ -548,7 +548,7 @@ def douairiere(mood):
         hose(pts, R.uniform(.035, .055), silver, .012)
     pearl = mat('Pearl', '#0b0c10', rough=.12, coat=1, film=380)
     for k in range(20):  # black pearls pinned along the crest
-        f = .10 + .52 * k / 19; th = math.radians(205 - 335 * f); r = 1.37 - .89 * f ** 1.25; ball(.05 + .03 * math.sin(3.14 * k / 19), (C.x + r * 1.02 * math.cos(th) - .25 * (1 - f), -.45, C.y + r * .98 * math.sin(th)), pearl, sub=3)
+        f = .10 + .52 * k / 19; th = math.radians(205 - 335 * f); r = 1.31 - .85 * f ** 1.25; ball(.05 + .03 * math.sin(3.14 * k / 19), (C.x + r * 1.02 * math.cos(th) - .25 * (1 - f), -.45, C.y + r * .98 * math.sin(th)), pearl, sub=3)
     head.rotation_euler = (-.05, -.03, -.36); kit._parent = None
     nacre = mat('Nacre', '#cfe3dd', '#6b8f92', '#ffffff', rough=.2, coat=.8, film=420, sss=.2)
     fan = lambda u, v: (lambda a: ((.62 + 1.25 * v * (1 + .05 * abs(math.sin(a * 9)))) * math.sin(a), .42 + .30 * v - .55 * abs(math.sin(a / 2)) ** 3 + .045 * v * math.cos(a * 18), -1.45 + (.55 + 1.30 * v * (1 + .05 * abs(math.sin(a * 9)))) * math.cos(a)))((u - .5) * 4.1)
@@ -623,7 +623,7 @@ def bassegarde(mood):
     wig.rotation_euler = (.05, .20, .10); head.rotation_euler = (.02, -.06, .30); kit._parent = None
     coat = VELVET('#0b5f5c', '#7ff0e0', 'Uniform'); sculpt(lambda p: smin(bust(p, 1.5, .5), ell(p, (0, .0, -3.9), (1.75, 1.25, 1.7)), .3), (-2.6, -1.8, -4.9), (2.6, 1.7, -1.35), .035, coat)
     lace = mat('Lace', '#efe8da', '#a89a86', rough=.7, weave=.1, sss=.1)
-    for k in range(5): surface(lambda u, v: ((u - .5) * (.55 + .16 * k), -.80 - .12 * k - .05 * math.cos(u * 40) * v - .16 * v, -1.42 - .22 * k - .30 * v), 90, 5, lace, .02)
+    for k in range(5): surface(lambda u, v: ((u - .5) * (.55 + .16 * k), -.80 - .12 * k - .05 * math.cos(u * 30 + k * 2) * v ** .6 * (1 + .3 * math.sin(u * 11 + k)) - .16 * v, -1.42 - .22 * k - .30 * v), 90, 5, lace, .02)
     R = random.Random(3)
     for s in (-1, 1):
         ball(.42, (s * 1.62, .15, -2.15), GOLD(), (1.1, 1, .38), 3); [hose([(s * 1.62 + .42 * math.cos(a), .15 + .40 * math.sin(a), -2.2), (s * 1.62 + .50 * math.cos(a), .15 + .46 * math.sin(a), -2.75)], .045, GOLD(), .03) for a in (k * 6.28 / 26 for k in range(26))]
@@ -670,7 +670,7 @@ def foule(mood):
     hs = []
     for k in range(4):
         g = group('t%d' % k); hs.append([sculpt(lambda p: smax(face(p, jaw=.9 + .12 * k, cheek=.8 + .2 * k, nose=.6 + .3 * k, brow=.02 * k, ears=1), -ell(p, (0, -.86, -.52), (.13 + .02 * k, .26, .12 + .03 * k)), .05), (-1.05, -1.25, -1.35), (1.05, 1.25, 1.3), .03, skin), sculpt(lambda p: smin(bust(p, 1.3, .5) - .05, smax(ell(p, (0, .2, .28), (.95, 1.08, 1.05)), -(p[2] - .45 + .9 * (p[1] + .5)), .05), .1), (-1.9, -1.2, -4), (1.9, 1.5, 1.5), .06, cl)]); [setattr(o, 'hide_render', True) for o in hs[-1]]
-    kit._parent = None; lamp = kit.glow('crowdlamp', '#ff3a14', 7)
+    kit._parent = None; lamp = kit.glow('crowdlamp', '#ff3a10', 3.2)
     for row in range(7):
         for i in range(-4 - row, 5 + row):
             x, y, z = (i + .5 * (row % 2) + R.uniform(-.2, .2)) * 1.9, row * 2.3, -1.6 + row * .62 + R.uniform(-.25, .25); yaw = R.uniform(-.5, .5) - x * .04
@@ -721,7 +721,7 @@ def salt_ground(x0, x1, y0, y1, nx, ny, amp=.35, z=0.0):
 
 def soft_lamps():
     """Flames keep their colour in the wide pictures instead of burning to white."""
-    kit.glow('lamp', '#ff7420', 2.4); kit.glow('window', '#e0420e', 1.0)
+    kit.glow('lamp', '#ff6a18', 1.5); kit.glow('window', '#e0420e', 1.0)
 
 
 def pilgrim_mesh(k):

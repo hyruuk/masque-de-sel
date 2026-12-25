@@ -93,7 +93,6 @@ export class World implements Sim {
     if (!b.air && this.nav.clear[b.layer][this.nav.node(x, y)] < b.size) { const n = this.nav.snap(x, y, b.layer, b.size); if (n >= 0) { b.x = b.px = this.nav.nx(n) * FP; b.y = b.py = this.nav.ny(n) * FP } }
     b.postX = b.x / FP; b.postY = b.y / FP; b.facing = army === 1 ? 32768 : 0; b.hidden = has(d, 'stealth')
     if (has(d, 'harvest')) b.order = 'harvest'
-    b.open = b.air || this.nav.room(this.nav.node(b.x / FP, b.y / FP), b.layer, b.size) >= CAGE
     this.bodies.set(b.id, b); this.units.push(b)
     return b.id
   }
@@ -178,12 +177,12 @@ export class World implements Sim {
     const d = DEFS[def], probe = new Body(0, def, d, b.army, b.x / FP, b.y / FP), fx = b.x / FP, fy = (b.cy + b.d.h!) * CELL + d.radius
     let x = fx, y = fy
     if (!probe.air) {
-      const reg = this.nav.region(probe.layer, probe.size), main = this.nav.mainRegion(probe.layer, probe.size), clear = this.nav.clear[probe.layer]; let best = -1, record = Infinity
-      for (const n of this.round(b, probe.size + 2)) if (clear[n] >= probe.size) {
-        const dx = this.nav.nx(n) - fx, dy = this.nav.ny(n) - fy, v = Math.sqrt(dx * dx + dy * dy) + (reg[n] === main ? 0 : 5000)
+      let best = -1, record = Infinity
+      for (const n of this.round(b, probe.size + 2)) if (this.nav.room(n, probe.layer, probe.size) >= CAGE) {
+        const dx = this.nav.nx(n) - fx, dy = this.nav.ny(n) - fy, v = dx * dx + dy * dy
         if (v < record) { record = v; best = n }
       }
-      if (best < 0) best = this.nav.snap(fx, fy, probe.layer, probe.size, main)
+      if (best < 0) best = this.nav.snap(fx, fy, probe.layer, probe.size, -1) // hemmed in: it comes out at the nearest open ground
       if (best < 0) return null
       x = this.nav.nx(best); y = this.nav.ny(best)
     }
@@ -323,18 +322,17 @@ export class World implements Sim {
     u.foe = u.chase = null; u.pend = true; u.away = u.home = false; u.stall = u.atEnd = u.slip = 0; u.think = 0; u.hasW = false; u.moving = false
     if (t.way && !this.nav.line(u.x / FP, u.y / FP, t.x, t.y, u.layer, u.size)) this.nav.field(t.way.key, u.layer, u.size, t.way.nodes) // asked for at once, so that it is ready when the unit starts
   }
-  /** After a change of the buildings: nobody stays walled in where there was a way out before. */
+  /** After a change of the buildings: nobody stays walled in by them. */
   private free(): void {
     for (const u of this.units) {
       if (u.air || u.dead) continue
       const nav = this.nav, X = u.x / FP, Y = u.y / FP, step = nav.snap(X, Y, u.layer, u.size)
       const wedged = step < 0 || (nav.nx(step) - X) ** 2 + (nav.ny(step) - Y) ** 2 > (STEP * 2.2) ** 2 // squeezed where it cannot even turn
-      const open = !wedged && nav.room(step, u.layer, u.size) >= CAGE
-      if (!open && u.open) {
-        const n = nav.snap(u.x / FP, u.y / FP, u.layer, u.size, -1)
+      if (wedged || nav.caged(step, u.layer, u.size)) {
+        const n = nav.snap(X, Y, u.layer, u.size, -1)
         if (n < 0) continue
         u.x = u.px = nav.nx(n) * FP; u.y = u.py = nav.ny(n) * FP; u.think = 0; u.hasW = false; u.chase = null; if (!u.pend) { u.postX = u.x / FP; u.postY = u.y / FP }
-      } else u.open = open
+      }
     }
     this.bin()
   }
@@ -610,8 +608,8 @@ export class World implements Sim {
         u.foe = best
       }
       if (!u.foe) { u.moving = false; return }
-      if (u.atEnd > 40 && u.dock < 0) { // the Saline is hemmed in: unload from the nearest place that can be reached, if it is close
-        const n = this.nav.snap(u.foe.x / FP, u.foe.y / FP, u.layer, u.size, this.label(u)); u.dock = n >= 0 && u.foe.gap(this.nav.nx(n), this.nav.ny(n)) < 8 * CELL ? n : -1; u.atEnd = 0; u.think = 0
+      if (u.atEnd > 40 && u.dock < 0) { // the Saline is hemmed in: unload from the nearest place that can be reached
+        const n = this.nav.snap(u.foe.x / FP, u.foe.y / FP, u.layer, u.size, this.label(u)); u.dock = n >= 0 && u.foe.gap(this.nav.nx(n), this.nav.ny(n)) < 20 * CELL ? n : -1; u.atEnd = 0; u.think = 0
       }
       const nx = this.nav.nx(u.dock), ny = this.nav.ny(u.dock)
       if (u.foe.gap(X, Y) <= u.d.radius + 40 || (u.dock >= 0 && (nx - X) ** 2 + (ny - Y) ** 2 < 60 * 60)) { u.phase = 3; u.timer = this.tick + R.unload; u.moving = false; u.chase = null; u.dock = -1 }

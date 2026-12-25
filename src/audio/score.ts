@@ -126,8 +126,9 @@ export function melody(pb: PlanBar, seed: number, lo: number, hi: number): [numb
   use.cell.forEach((d, i) => {
     if (t >= pb.n) return
     const c = pb.chords.filter(x => x.at <= t).at(-1)!.c, sc = scale(c, mod(pb.center + 2), true), strong = t % 3 === 0
-    let q = p + use.steps[i % 6] * 1.8; if (q > hi) q = p - 3; if (q < lo) q = p + 3
-    p = near(q, strong ? c.pcs : sc, lo, hi); out.push([t, Math.min(d, pb.n - t), p]); t += d
+    const step = use.steps[i % 6]; let q = p + step * 2.4; if (q > hi) q = p - 3; if (q < lo) q = p + 3
+    // A step that is asked for is taken: without this, snapping to the chord kept repeating the same note.
+    const from = (strong ? c.pcs : sc).filter(x => !step || i === 0 || x !== mod(p)); p = near(q, from, lo, hi); out.push([t, Math.min(d, pb.n - t), p]); t += d
   })
   return out
 }
@@ -139,6 +140,7 @@ export function tune(pb: PlanBar, seed: number, ornament: number, family: Family
   for (const [d, m] of TUNE[pb.bar]) {
     const c = pb.chords.filter(x => x.at <= t).at(-1)!.c, sc = scale(c, mod(pb.center + 2), family !== 'victoire'), len = Math.min(d, pb.n - t); if (len <= 0) break
     let p = m + pb.center; if (family !== 'partie' && family !== 'titre') p = near(p, t % 3 === 0 && d > 1 ? c.pcs : sc, p - 4, p + 4)
+    if (pb.bar === 7 && !c.pcs.includes(mod(p))) p = near(p, c.pcs, p - 4, p + 4) // the cadence may lead to another key
     if (len === 3 && r() < ornament) { const up = near(p + 2, sc.filter(x => x !== mod(p)), p, p + 4); out.push([t, 1, p], [t + 1, 1, up], [t + 2, 1, p]) } else out.push([t, len, p])
     t += d
   }
