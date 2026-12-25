@@ -1,0 +1,115 @@
+// What units answer, and what the side bar announces. Notices are in Mère Saumure's voice.
+export interface Bark { select: string[]; order: string[]; attack: string[]; death: string[]; bored: string[] }
+
+export const BARKS: Record<string, Bark> = {
+  pelerin: { // the crowd: one voice, no doubt at all
+    select: ['On est prêts ! On est même un peu en avance !', 'C’est Elle ! Rentre ton ventre !'],
+    order: ['On y va ! C’est où ?', 'Tout droit, comme dans la chanson !'],
+    attack: ['Personne à la mer !', 'Pardon, monsieur ! Au nom de la vague !'],
+    death: ['Je vois la mer… ah non.', 'Dites-lui que j’étais devant !'],
+    bored: ['Quelqu’un a vu la mer, en vrai ?', 'Je tiens son sabre. Il tient ma femme. On s’organise.'],
+  },
+  harponneur: { // anglers with no fish: everything is a catch, and it was bigger
+    select: ['Ça mord ?', 'La pointe est propre. Le reste, on verra.'],
+    order: ['On lance plus loin.', 'Je plie la canne.'],
+    attack: ['Ferré !', 'Grosse prise ! Tenez-moi par la ceinture !'],
+    death: ['Il était… grand comme ça…', 'Coupez la ligne…'],
+    bored: ['Trente ans de pêche. Zéro poisson. La vocation.', 'C’est long, c’est droit et ça revient. Tout ce que je demande.'],
+  },
+  fossoyeuse: { // cheerful professionals, they flirt with patients
+    select: ['Qui est-ce qui a bobo ?', 'J’ai du fil, une pelle, et la soirée.'],
+    order: ['On déménage le cabinet.', 'Gardez votre bras, j’arrive.'],
+    attack: ['Je ne tue pas, je prends de l’avance.', 'Ne bougez plus. Voilà. Plus du tout.'],
+    death: ['Pas de fleurs… du fil…', 'Creusez large, j’ai des hanches…'],
+    bored: ['Celui-là respire encore. Ça fausse mes comptes.', 'Déshabillez-vous. C’est médical. En grande partie.'],
+  },
+  veuve: { // every shot is a marriage ending
+    select: ['Mes condoléances. À qui ?', 'Chut. Je suis en deuil.'],
+    order: ['Je glisse.', 'On ne m’entendra pas. Mon mari non plus n’a rien entendu.'],
+    attack: ['Une veuve de plus.', 'Celui-ci a l’air marié.'],
+    death: ['Enfin. Quel retard, chéri.', 'Gardez le voile…'],
+    bored: ['Le noir amincit. Le plomb aussi.', 'J’ai aimé trois hommes. Au troisième, j’avais corrigé la visée.'],
+  },
+  racleuse: { // two old sisters working a machine, on strike in their hearts
+    select: ['Quoi encore ? On racle.', 'La maison Racle et Sœur, bonjour.'],
+    order: ['Vous voulez du sel ou de la conversation ?', 'On y va. Au tarif de nuit.'],
+    attack: ['Vous nous confondez avec quelqu’un de motivé.', 'Écraser, c’est en supplément.'],
+    death: ['Je t’avais dit de tourner à gauche !', 'Qui va racler, maintenant ? Hein ? Qui ?'],
+    bored: ['Ma sœur a trouvé un pied. On le met où, au poids ?', 'Pendant ce temps-là, le sel ne se racle pas.'],
+  },
+  skiff: { // a show-off pilot who cannot stay
+    select: ['Vite, je suis déjà reparti !', 'Toutes voiles dehors. Le reste aussi, il fait chaud.'],
+    order: ['J’y suis !', 'Les freins ? Une rumeur.'],
+    attack: ['Bonjour ! Au revoir !', 'Je tire, je file, j’écris jamais !'],
+    death: ['Trop court…', 'Ah, le mur. Enfin quelqu’un de solide.'],
+    bored: ['À l’arrêt, je pense. Pitié.', 'On me reproche d’aller vite. Surtout le matin.'],
+  },
+  brulesel: { // gourmet cook
+    select: ['Saignant ou à point ?', 'La maison est chaude !'],
+    order: ['Je déplace les fourneaux.', 'Service au fond de la salle !'],
+    attack: ['Flambé !', 'Reculez, ça postillonne !'],
+    death: ['C’est… trop cuit…', 'Coupez le gaz !'],
+    bored: ['Ça sent bon. Ça ne devrait pas.', 'Mon ex disait que je m’enflammais pour rien. Paix à ses rideaux.'],
+  },
+  carene: { // three-person crew that argues like a family
+    select: ['Qui est assis sur ma carte ?', 'Carène au complet. À l’étroit, mais au complet.'],
+    order: ['À droite. L’autre droite.', 'On roule. Poussez votre genou.'],
+    attack: ['Bouchez-vous les oreilles, maman !', 'Feu ! Non, pas la gamelle, le canon !'],
+    death: ['On prend l’eau ! Quelle eau ?', 'Sortez-moi de là ! Pas par là !'],
+    bored: ['Il fait quarante degrés et Marcel a mangé des oignons.', 'Un jour, elle flottera. Vous rirez moins.'],
+  },
+  corne: { // a deaf musician
+    select: ['HEIN ?', 'PAS LA PEINE DE CRIER !'],
+    order: ['À GAUCHE ? QUI EST GAUCHE ?', 'J’ARRIVE ! ENFIN JE CROIS !'],
+    attack: ['EN SI BÉMOL !', 'ÇA, C’EST POUR LES OISEAUX !'],
+    death: ['Tiens. Le silence.', 'BIS… ?'],
+    bored: ['MA FEMME DIT QUE JE N’ÉCOUTE PAS. ENFIN JE SUPPOSE.', 'QUEL CALME, CE SOIR !'],
+  },
+  bombarde: { // a weary diva, never hurried
+    select: ['Doucement. Je suis un instrument.', 'On me déplace ? Encore ?'],
+    order: ['Bien. Mais je ne cours pas.', 'Qu’on m’apporte une pente.'],
+    attack: ['Ils ne sauront jamais qui les a quittés.', 'Couvrez les verres.'],
+    death: ['De près, je perds tous mes moyens…', 'Quelle… sortie…'],
+    bored: ['Tout est dans l’angle. Demandez à qui vous voulez.', 'J’ai raté une ville, une fois. Une petite.'],
+  },
+  penitent: { // begs for it, in good faith
+    select: ['Qu’ai-je encore fait ? Dites oui.', 'Je me repens. J’ai de l’avance.'],
+    order: ['Par les cailloux, s’il vous plaît.', 'J’irai. À genoux, si on a le temps.'],
+    attack: ['Frappez donc ! Plus haut ! Merci !', 'Ceci me fera plus de mal qu’à vous !'],
+    death: ['C’est trop… vous me gâtez…', 'Je n’ai même pas eu mal. Quel dommage.'],
+    bored: ['Personne pour me gronder ?', 'J’ai pensé à du beurre. Punissez-moi.'],
+  },
+  goeland: { // snob pilot, looks down on everybody
+    select: ['Je vous vois. Vous perdez vos cheveux.', 'D’en haut, vous avez l’air sincères.'],
+    order: ['Je consens à planer.', 'Par là ? C’est d’un commun.'],
+    attack: ['Je pique !', 'Levez la tête. Trop tard.'],
+    death: ['Le sol. Quelle vulgarité.', 'Mon écharpe…'],
+    bored: ['Il paraît que des oiseaux se posaient sur l’eau. Les pauvres.', 'J’ai vu ce que vous faites derrière la Saline. Bravo.'],
+  },
+  ossuaire: { // many dead speaking politely together
+    select: ['Nous sommes tous là. Serrés.', 'Oui ? Nous sommes trois cents à écouter.'],
+    order: ['Nous marchons. Certains, pour la première fois.', 'Laissez-nous réunir nos jambes.'],
+    attack: ['Il reste de la place !', 'Entrez. On se poussera.'],
+    death: ['Enfin seuls…', 'Chacun reprend ses os. Ça va être long.'],
+    bored: ['L’un de nous fredonne. Qu’il se dénonce.', 'Vous mangez, ce soir ? Racontez-nous.'],
+  },
+}
+
+/** Side bar and alerts, all by Mère Saumure. Pick one at random (outside the simulation). */
+export const NOTICES: Record<string, string[]> = {
+  ready: ['Construction terminée. Pose-moi ça avant que je m’y attache.', 'C’est bâti, mon chou. Il ne manque que les rideaux.', 'Terminé. Ça tient debout, comme mon premier mari.'],
+  trained: ['Des troupes fraîches. Ne les laisse pas dehors.', 'Encore une fournée. Bien dorée.', 'Ils sont prêts. Ils le disent, en tout cas.'],
+  lowpower: ['Plus d’énergie. Un Condenseur, mon chou, ou une prière très longue.', 'Tout ralentit. On dirait mon quatrième, le dimanche.'],
+  nomoney: ['Plus de sel. La foi, le marchand n’en veut pas.', 'La caisse est vide. J’ai regardé dessous aussi.'],
+  underattack: ['On nous attaque ! Et j’avais mis la nappe.', 'La base est touchée. Lâche ton rêve et reviens.', 'Ils cassent la maison, mon chou !'],
+  harvesterhit: ['On maltraite la Racleuse ! C’est la seule qui travaille.', 'Ils s’en prennent à la Racleuse. Donc au dîner.'],
+  buildinglost: ['Un bâtiment perdu. Je n’avais pas fini de le payer.', 'Il s’est effondré. Sans prévenir, comme le deuxième.'],
+  unitlost: ['Un de moins. Je le mets sur la liste.', 'On en a perdu. Personne ne demande le nom.'],
+  relic: ['Le phare est à nous. Fais semblant de t’y attendre.', 'Un phare de plus. On va peut-être retrouver mes lunettes.'],
+  reliclost: ['On nous a soufflé un phare. Au sens propre.'],
+  loot: ['L’épave est vidée. On a laissé le capitaine.', 'Du sel, une botte, une lettre d’amour. J’ai gardé la lettre.'],
+  rejeuready: ['Le Rejeu est prêt. Ils s’ennuyaient, là-dessous.', 'Tes morts attendent. Ils sont plus ponctuels que les autres.'],
+  rejeu: ['Debout, mes petits. Encore une fois.'],
+  cancelled: ['Annulé. Je t’ai rendu le sel. Pas l’estime.'],
+  blocked: ['Pas là, mon chou. Même la foi veut du sol plat.', 'Trop loin de la maison. Rapproche.'],
+}

@@ -1,0 +1,248 @@
+import { DEFS, D } from '../sim/defs.ts'
+import { CELL, FP, TICK_RATE, type Def, type Entity, type Line } from '../sim/types.ts'
+import { RULES } from '../sim/rules.ts'
+import { BARKS, NOTICES } from '../story/barks.ts'
+import { CAST } from '../story/cast.ts'
+import { HINTS, SKIRMISH, type HintWhen } from '../story/intro.ts'
+import { K } from '../render/sheets.ts'
+import type { WorldView } from '../render/view.ts'
+import type { Input } from './input.ts'
+import type { Session } from './session.ts'
+
+export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+export function el<T extends keyof HTMLElementTagNameMap>(tag: T, cls = '', text = ''): HTMLElementTagNameMap[T] { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e }
+type Tab = 'Bâtiments' | 'Infanterie' | 'Véhicules'
+const TABS: Tab[] = ['Bâtiments', 'Infanterie', 'Véhicules'], SHORT = { 'Bâtiments': 'Base', Infanterie: 'Troupes', 'Véhicules': 'Chars' }, pick = <T>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)]
+const ORDERS: Record<string, string> = { idle: 'Au repos', move: 'Se replie', attack: 'Au combat', amove: 'Avance et combat', harvest: 'Récolte le sel', hold: 'Tient la position' }
+const MODES: Record<string, string> = { amove: 'Avancer jusqu’où ? Clic gauche sur la carte', repair: 'Quel bâtiment réparer ?', sell: 'Quel bâtiment vendre ?', rejeu: 'Où relever les morts ?', place: 'Pose le bâtiment dans la zone dorée' }
+export function face(who: string, cls = 'face'): HTMLElement { const f = el('span', cls), i = el('img'); i.alt = ''; i.draggable = false; i.addEventListener('error', () => f.classList.add(who === 'passeuse' ? 'mask' : 'none')); i.src = `portraits/${who}.webp`; f.append(i); return f }
+export const speaker = (who: string) => (CAST as Record<string, { name: string; title: string; faction: string }>)[who] ?? { name: who, title: '', faction: '' }
+export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+interface Step { def: string; n?: number; text: string; busy?: string; ready?: string }
+const touch = matchMedia('(pointer:coarse)').matches
+/** How to found a base, in Mère Saumure's voice. Each step waits until the player has done it; HINTS cover the rest. */
+const GUIDE: Step[] = [
+  { def: 'condenseur', text: 'Il nous faut de la force, mon chou. Dans la barre de droite, clique sur le Condenseur.', busy: 'Ça se fabrique. Le temps que l’image s’éclaire, je fais une tisane.', ready: 'Il est prêt. Clique dessus encore une fois, puis pose-le dans la zone dorée, près de la Nef.' },
+  { def: 'saline', text: 'Maintenant une Saline. Sans sel, ni soupe ni guerre. Sa Racleuse ira récolter toute seule.', busy: 'La Saline se monte. Patience, c’est elle qui paiera le reste.', ready: 'La Saline est prête. Pose-la du côté des cristaux, la Racleuse marchera moins.' },
+  { def: 'dortoir', text: 'Tes fidèles dorment dehors. Un Dortoir, et ils se battront pour toi.', busy: 'Le Dortoir avance. Quelqu’un ronfle déjà dedans.', ready: 'Le Dortoir est prêt. Pose-le, qu’on les couche.' },
+  { def: 'pelerin', n: 10, text: 'Onglet Infanterie : clique plusieurs fois sur les Pèlerins. Ils adorent être nombreux.' },
+  { def: 'chantier', text: 'Un Chantier à voiles, et on aura des chars. Ceux d’en face en ont, eux.', busy: 'Le Chantier se construit. Garde des troupes devant la porte.', ready: 'Le Chantier est prêt. Il prend de la place, comme mon troisième.' },
+]
+const BAD = ['underattack', 'lowpower', 'nomoney', 'harvesterhit', 'buildinglost', 'reliclost']
+
+/** Everything around the field: side bar, minimap, selection, dialogue and notices. */
+export class Hud {
+  s: Session | null = null; tab: Tab = 'Bâtiments'; guide = true; readonly did = new Set<string>()
+  alertAt: { x: number; y: number } | null = null
+  private cells = new Map<number, { root: HTMLElement; count: HTMLElement; lock: HTMLElement; card: HTMLElement; key: string }>(); private tabs = new Map<Tab, HTMLElement>(); private wasReady = new Set<number>()
+  private lines: Line[] = []; private line: { l: Line; left: number } | null = null; private step = 0; private hint = ''; private hintOff = 0; private tips = new Map<HintWhen, number>(); private tipOn: { when: HintWhen; left: number } | null = null; private idle = 0; private rich = 0; private busyT = 0; private taunt = 0; private told = new Map<string, number>(); private pings: { x: number; y: number; t: number }[] = []
+  private selKey = ''; private groupKey = ''; private quote = ''; private quoteT = 0; private barkT = 0; private mapT = 0; private slowT = 0; private salt = 0; private hoverT = 0; private hovered = -1; private lastMouse = { x: 0, y: 0 }
+  private fogCanvas = document.createElement('canvas'); private map = $<HTMLCanvasElement>('map'); private mg = this.map.getContext('2d')!
+  readonly view: WorldView; readonly sound: { ui: (n: 'click' | 'error' | 'ready') => void }; input!: Input
+  constructor(view: WorldView, sound: Hud['sound'], menu: () => void) {
+    this.view = view; this.sound = sound
+    for (const t of TABS) { const b = el('button', 'btn', t); b.dataset.tab = t; b.dataset.short = SHORT[t]; b.setAttribute('role', 'tab'); b.addEventListener('click', () => { this.sound.ui('click'); this.show(t) }); this.tabs.set(t, b); document.querySelector('.tabs')!.append(b) }
+    for (const m of ['repair', 'sell'] as const) $(m).addEventListener('click', () => this.input.setMode(this.input.mode === m ? 'normal' : m))
+    for (const b of ['army', 'armytouch']) $(b).addEventListener('click', () => this.input.army())
+    $('pause').addEventListener('click', menu); $('boxmode').addEventListener('click', () => { this.input.boxMode = !this.input.boxMode; this.changed() })
+    $('rejeu').addEventListener('click', () => { if (this.s?.sim.players[this.view.me].rejeu === 0) this.input.setMode('rejeu'); else this.sound.ui('error') })
+    $('talk').addEventListener('click', e => { if ((e.target as HTMLElement).dataset.off) { this.guide = false; this.hint = '' } if (this.line) this.line.left = 0; else { if (this.tipOn) this.tipOn.left = 0; this.hintOff = 12; this.talk(null) } })
+    const jump = (e: PointerEvent) => { const r = this.map.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * view.width, y: (((e.clientY - r.top) / r.height) * view.height) / K } }
+    this.map.addEventListener('pointerdown', e => { if (!this.s) return; try { this.map.setPointerCapture(e.pointerId) } catch { /* gone */ } const g = jump(e); if (e.button === 2) this.input.command(g); else if (e.button === 0) { if (this.input.mode === 'amove') { this.input.command(g, 'amove'); this.input.setMode('normal') } else this.input.center(g.x, g.y) } })
+    this.map.addEventListener('pointermove', e => { if (this.s && e.buttons & 1) { const g = jump(e); this.input.center(g.x, g.y) } }); this.map.addEventListener('contextmenu', e => e.preventDefault())
+    addEventListener('mousemove', e => { this.lastMouse = { x: e.clientX, y: e.clientY } })
+    new ResizeObserver(() => document.body.style.setProperty('--selh', `${$('sel').offsetHeight}px`)).observe($('sel'))
+  }
+
+  attach(s: Session | null) {
+    this.s = s; this.lines = []; this.line = null; this.step = 0; this.hint = ''; this.told.clear(); this.did.clear(); this.tips.clear(); this.tipOn = null; this.idle = this.rich = this.busyT = 0; this.taunt = 150; this.pings = []; this.alertAt = null; this.selKey = this.groupKey = this.quote = ''; this.wasReady.clear(); $('feed').replaceChildren(); $('groups').replaceChildren(); this.talk(null); $('tip').hidden = true; $('goals').hidden = true
+    if (!s) return
+    const m = s.sim.map; this.fogCanvas.width = m.w; this.fogCanvas.height = m.h; this.map.width = 720; this.map.height = Math.round((720 * m.h * K) / m.w); this.salt = s.sim.players[this.view.me].salt
+    document.querySelector<HTMLElement>('.tabs')!.hidden = !DEFS.some(d => d.tab && s.allows(d.id)); this.show(DEFS.some(d => d.kind === 'building' && s.allows(d.id)) ? 'Bâtiments' : 'Infanterie'); this.changed(); this.update(1)
+    if (!s.setup.mission) { const o = SKIRMISH[s.setup.level]; this.say([{ who: o.who, text: o.intro }]) }
+  }
+  has(id: string) { return this.count(id) > 0 }
+  count(id: string) { let n = 0; for (const e of this.s!.sim.entities.values()) if (e.army === this.view.me && e.def === D[id]) n++; return n }
+
+  // Command bar
+  show(t: Tab) {
+    this.tab = t; for (const [k, b] of this.tabs) b.setAttribute('aria-pressed', String(k === t)); this.cells.clear()
+    $('grid').replaceChildren(...DEFS.map((d, i) => ({ d, i })).filter(q => q.d.tab === t && (q.d.id !== 'nef' || !this.nef) && this.s?.allows(q.d.id)).map(({ d, i }) => {
+      const root = el('div', `cell ${d.kind === 'unit' ? 'unit' : ''}`), card = el('button', 'card'), img = el('img'), name = el('span'), count = el('b', 'count'), lock = el('em', 'lock'), less = el('button', 'less')
+      root.dataset.def = d.id; img.src = this.view.sheets.icon(d.id, this.view.me); img.alt = ''; img.draggable = false
+      name.append(d.name, el('small', '', String(d.cost))); card.append(img, el('i', 'sweep'), name, count, el('i', 'flag', 'Prêt')); less.setAttribute('aria-label', `Annuler : ${d.name}`); root.append(card, lock, less)
+      card.addEventListener('click', () => this.press(d, i)); less.addEventListener('click', () => this.cancel(i)); root.addEventListener('contextmenu', e => { e.preventDefault(); this.cancel(i) })
+      card.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') this.tipDef(d, root) }); card.addEventListener('pointerleave', () => { $('tip').hidden = true }); this.cells.set(i, { root, count, lock, card, key: '' }); return root
+    })); $('tip').hidden = true; if (!this.cells.size && this.s) $('grid').replaceChildren(this.lesson()); if (this.s) this.bar()
+  }
+  /** Fills the bar when a mission has nothing to build: the four gestures that win it. */
+  private lesson() {
+    const d = el('div'); d.id = 'lesson'; d.append(el('div', 'emblem'), el('h3', '', 'Mener ses troupes')); const rows = touch ? [['Bouton Cadre', 'Entourer des troupes du doigt'], ['Toucher le sol', 'Avancer en combattant'], ['Toucher un ennemi', 'L’attaquer'], ['Toucher deux fois', 'Se replier']] : [['Clic gauche, glisser', 'Entourer des troupes'], ['Clic droit', 'Avancer en combattant, ou attaquer'], ['Double clic droit', 'Se replier'], ['Ctrl + A', 'Toute l’armée'], ['Molette', 'Voir de plus loin']]
+    for (const [k, t] of rows) d.append(el('b', '', k), el('span', '', t)); return d
+  }
+  private press(d: Def, i: number) {
+    const s = this.s!, me = this.view.me, p = s.sim.players[me], q = p.queues[d.tab as Tab]; if (q.some(e => e.def === i && e.ready)) { this.sound.ui('click'); this.input.setMode('place', { def: i, cx: 0, cy: 0 }); return }
+    const why = s.sim.locked(me, i); if (why) { this.sound.ui('error'); this.feed(`${d.name} : ${why}`, true); return }
+    if (p.salt < d.cost) { this.sound.ui('error'); this.notice('nomoney', true); return }
+    if (d.kind === 'building' && q.length) { this.sound.ui('error'); this.feed(q[0].ready ? `Pose d’abord : ${DEFS[q[0].def].name}` : 'Un seul bâtiment à la fois.', true); return }
+    this.sound.ui('click'); this.input.order({ kind: 'train', def: i })
+  }
+  private cancel(i: number) { const p = this.s!.sim.players[this.view.me]; if (!p.queues[DEFS[i].tab as Tab]?.some(e => e.def === i)) return; this.input.order({ kind: 'cancel', def: i }); this.sound.ui('click'); this.notice('cancelled'); if (this.input.placing?.def === i) this.input.setMode('normal') }
+  private nef = true
+  private bar() {
+    const nef = this.has('nef') || !!this.s!.setup.mission; if (nef !== this.nef) { this.nef = nef; if (this.tab === 'Bâtiments') { this.show('Bâtiments'); return } }
+    const s = this.s!, me = this.view.me, p = s.sim.players[me]
+    for (const [i, c] of this.cells) {
+      const d = DEFS[i], q = p.queues[d.tab as Tab], mine = q.filter(e => e.def === i), ready = mine.some(e => e.ready), head = q[0]?.def === i ? q[0] : null, why = mine.length ? '' : s.sim.locked(me, i), done = ready ? 100 : head ? Math.round(100 - (head.left / Math.max(1, head.total)) * 100) : 0
+      const key = `${mine.length}|${ready}|${why}|${p.salt < d.cost}`; c.card.style.setProperty('--done', `${done}%`); if (key === c.key) continue
+      c.key = key; c.root.classList.toggle('busy', mine.length > 0 && !ready); c.root.classList.toggle('ready', ready); c.root.classList.toggle('locked', !!why); c.root.classList.toggle('dear', p.salt < d.cost); c.lock.textContent = why; c.count.textContent = !ready && mine.length > 1 ? String(mine.length) : ''; c.card.setAttribute('aria-label', `${d.name}, ${d.cost} sel${why ? `, ${why}` : ready ? ', prêt à poser' : ''}`)
+    }
+    for (const t of TABS) this.tabs.get(t)!.classList.toggle('alert', t !== this.tab && p.queues[t].some(e => e.ready))
+    const base = p.queues['Bâtiments']; for (const e of base) if (e.ready && !this.wasReady.has(e.def)) { this.wasReady.add(e.def); this.sound.ui('ready'); this.notice('ready', true) }
+    for (const i of this.wasReady) if (!base.some(e => e.def === i && e.ready)) this.wasReady.delete(i)
+    this.salt += (p.salt - this.salt) * 0.5; if (Math.abs(p.salt - this.salt) < 3) this.salt = p.salt; $('salt').querySelector('b')!.textContent = Math.round(this.salt).toLocaleString('fr'); $('salt').classList.toggle('poor', p.salt < 100)
+    const pw = $('power'), low = p.used > p.made; pw.classList.toggle('low', low); pw.querySelector('span')!.textContent = `Énergie ${p.used} / ${p.made}${low ? ' : trop peu' : ''}`; pw.querySelector('u')!.style.width = `${Math.min(100, (p.used / Math.max(1, p.made)) * 100)}%`
+    const r = $('rejeu'); r.hidden = p.rejeu < 0; if (p.rejeu >= 0) { r.style.setProperty('--done', `${100 - (p.rejeu / RULES.rejeuEvery) * 100}%`); if (p.rejeu === 0 && !r.classList.contains('ready')) this.notice('rejeuready', true); r.classList.toggle('ready', p.rejeu === 0); r.querySelector('span')!.textContent = p.rejeu ? clock(p.rejeu / TICK_RATE) : 'Rejeu' }
+  }
+
+  // Tooltips
+  private tip(x: number, y: number, side: 'left' | 'mouse', ...nodes: HTMLElement[]) { const t = $('tip'); t.replaceChildren(...nodes); t.hidden = false; const w = t.offsetWidth, h = t.offsetHeight; t.style.left = `${Math.max(6, side === 'left' ? x - w - 10 : Math.min(innerWidth - w - 6, x + 26))}px`; t.style.top = `${Math.max(6, Math.min(innerHeight - h - 6, side === 'left' ? y : y + 20))}px` }
+  private tipDef(d: Def, at: HTMLElement) {
+    const r = at.getBoundingClientRect(), why = this.s!.sim.locked(this.view.me, D[d.id]), nums = [`${d.cost} sel`, `${d.time} s`]; if (d.power) nums.push(d.power > 0 ? `produit ${d.power} d’énergie` : `consomme ${-d.power} d’énergie`); if (d.weapon) nums.push(d.weapon.air ? 'touche le ciel' : 'ne touche pas le ciel')
+    this.tip(r.left, r.top, 'left', el('h3', '', d.name), el('p', '', d.text), el('p', 'nums', nums.join(' · ')), ...(why ? [el('p', 'why', why)] : []))
+  }
+  private hoverTip(dt: number) {
+    const id = this.view.hover, e = this.s!.sim.entities.get(id); if (id !== this.hovered) { this.hovered = id; this.hoverT = 0; if (!document.querySelector('.card:hover')) $('tip').hidden = true }
+    if (!e || this.input.mode === 'place') return
+    const was = this.hoverT; this.hoverT += dt; if (was < 0.5 && this.hoverT >= 0.5) { const d = DEFS[e.def]; this.tip(this.lastMouse.x, this.lastMouse.y, 'mouse', el('h3', '', d.name), el('p', 'nums', `${e.army === this.view.me ? 'À toi' : e.army < 0 ? 'Neutre' : 'Varangue, ennemi'} · ${Math.ceil(e.hp)} / ${d.hp}`), el('p', '', d.text)) }
+  }
+
+  // Selection
+  changed() {
+    const m = this.input?.mode ?? 'normal', box = $('mode'); box.hidden = m === 'normal'; box.textContent = MODES[m] ?? ''; $('repair').setAttribute('aria-pressed', String(m === 'repair')); $('sell').setAttribute('aria-pressed', String(m === 'sell')); $('boxmode').setAttribute('aria-pressed', String(!!this.input?.boxMode))
+    this.selKey = ''; for (const [i, c] of this.cells) c.root.classList.toggle('on', this.input?.placing?.def === i); if (this.s) this.selection()
+  }
+  private bars(hp: number) { const b = el('div', 'hp'), i = el('i'); i.style.width = `${hp * 100}%`; i.style.background = hp > 0.6 ? '#b7c26a' : hp > 0.3 ? '#e0a03c' : '#e2503a'; b.append(i); return b }
+  private selection() {
+    const box = $('sel'), l = this.input.list(), me = this.view.me; box.hidden = !l.length; this.drawGroups(); if (!l.length) { this.selKey = ''; return }
+    const types = new Map<number, Entity[]>(); for (const e of l) { const a = types.get(e.def); if (a) a.push(e); else types.set(e.def, [e]) }
+    const health = (a: Entity[]) => a.reduce((s, e) => s + e.hp, 0) / a.length / DEFS[a[0].def].hp
+    const key = (l.length === 1 ? `${l[0].id}|${Math.ceil(l[0].hp)}|${l[0].order}|${l[0].deployed}|${l[0].cargo}|${l[0].built >= 1000}` : [...types].map(([d, a]) => `${d}:${a.length}:${Math.round(health(a) * 12)}`).join()) + this.quote
+    if (key === this.selKey || box.matches(':active')) return
+    this.selKey = key; const kids: HTMLElement[] = [], own = l[0].army === me, d = DEFS[l[0].def]
+    if (l.length === 1) {
+      const e = l[0], who = el('div', 'who'), pic = el('img', 'pic'); pic.src = this.view.sheets.icon(d.id, e.army); pic.alt = ''
+      const state = !own ? (e.army < 0 ? 'Neutre' : 'Varangue') : d.kind === 'building' ? (e.built < 1000 ? 'En construction' : d.text) : e.deployed ? 'Ancrée, prête à tirer' : `${ORDERS[e.order]}${e.cargo ? `, ${e.cargo} de sel à bord` : ''}`
+      who.append(pic, el('h3', '', d.name), this.bars(e.hp / d.hp), el('small', 'txt', `${Math.ceil(e.hp)} / ${d.hp} · ${state}`)); kids.push(who)
+    } else {
+      const many = el('div', 'many'); kids.push(many)
+      for (const [def, a] of types) { const b = el('button'), i = el('img'); i.src = this.view.sheets.icon(DEFS[def].id, me); i.alt = DEFS[def].name; b.title = `${DEFS[def].name} : ne garder que ceux-ci`; b.append(i, el('b', '', String(a.length)), this.bars(health(a))); b.addEventListener('click', () => this.input.select(a.map(e => e.id))); many.append(b) }
+    }
+    if (this.quote) kids.push(el('q', '', this.quote))
+    if (own) {
+      const acts = el('div', 'acts'), add = (text: string, k: string, f: () => void) => { const b = el('button', 'btn', text); if (k) b.append(el('u', '', k)); b.addEventListener('click', f); acts.append(b) }
+      if (d.kind === 'unit') { if (l.some(e => DEFS[e.def].weapon)) add('Avancer', 'A', () => this.input.press('a')); add('Stop', 'S', () => this.input.press('s')); add('Tenir', 'H', () => this.input.press('h')); if (l.some(e => DEFS[e.def].traits.includes('siege'))) add('Ancrer', 'D', () => this.input.press('d')); add('Groupe +', '', () => { for (let n = 1; n < 10; n++) if (!this.input.groups.get(n)?.size) { this.input.setGroup(n); break } }) }
+      else { const id = l[0].id; add('Réparer', '', () => this.input.order({ kind: 'repair', building: id })); add('Vendre', '', () => this.input.order({ kind: 'sell', building: id })); if (DEFS.some(q => q.from === d.id)) kids.push(el('small', 'txt', touch ? 'Touche le sol pour fixer le ralliement.' : 'Clic droit sur le sol : point de ralliement.')) }
+      kids.push(acts)
+    }
+    box.replaceChildren(...kids)
+  }
+  private drawGroups() { const g = [...this.input.groups].filter(q => q[1].size).sort((a, b) => a[0] - b[0]), key = g.map(q => `${q[0]}:${q[1].size}`).join(); if (key === this.groupKey) return; this.groupKey = key; $('groups').replaceChildren(...g.map(([n, m]) => { const b = el('button', '', String(n)); b.append(el('small', '', `×${m.size}`)); b.title = `Groupe ${n}`; b.addEventListener('click', () => this.input.callGroup(n)); return b })) }
+
+  // Words
+  bark(kind: 'select' | 'order' | 'attack', def: string) { const t = performance.now(), l = BARKS[def]?.[kind]; if (!l?.length || t - this.barkT < 2600) return; this.barkT = t; this.quote = pick(l); this.quoteT = 5; this.selKey = '' }
+  feed(text: string, bad = false) { const f = $('feed'), d = el('div', bad ? 'bad' : '', text); f.append(d); while (f.children.length > 3) f.firstChild!.remove(); setTimeout(() => d.remove(), 5200) }
+  notice(kind: string, force = false) { const t = performance.now(), l = NOTICES[kind]; if (!l || t - (this.told.get(kind) ?? -1e9) < (force ? 2500 : 14000)) return; this.told.set(kind, t); this.feed(kind === 'blocked' ? l[this.input.placing && this.near() ? 0 : 1] ?? l[0] : pick(l), BAD.includes(kind)) }
+  private near() { const p = this.input.placing!, d = DEFS[p.def]; for (const e of this.s!.sim.entities.values()) { const b = DEFS[e.def]; if (b.kind === 'building' && e.army === this.view.me && Math.abs(e.x / FP / CELL - p.cx - d.w! / 2) < (b.w! + d.w!) / 2 + RULES.buildReach && Math.abs(e.y / FP / CELL - p.cy - d.h! / 2) < (b.h! + d.h!) / 2 + RULES.buildReach) return true } return false }
+  alert(x: number, y: number, ping = true) { this.alertAt = { x, y }; if (ping) this.pings.push({ x, y, t: 0 }) }
+  say(l: Line[]) { this.lines.push(...l) }
+  private talk(l: Line | null, hint = false) {
+    const t = $('talk'); t.hidden = !l; if (!l) return; const c = speaker(l.who); t.classList.toggle('enemy', c.faction === 'Varangue'); t.style.animation = 'none'; void t.offsetWidth; t.style.animation = ''; const kids: HTMLElement[] = [face(l.who), el('h3', '', c.name), el('p', '', l.text)]
+    if (hint) { const x = el('button', '', '✕'); x.dataset.off = '1'; x.title = 'Ne plus me conseiller'; x.setAttribute('aria-label', 'Ne plus me conseiller'); kids.push(x) } t.replaceChildren(...kids)
+  }
+  private words(dt: number) {
+    if (this.line) { this.line.left -= dt; if (this.line.left <= 0) { this.line = null; this.hint = ''; if (!this.lines.length) this.talk(null) } }
+    if (!this.line && this.lines.length) { const l = this.lines.shift()!; this.line = { l, left: 2 + l.text.length * 0.045 }; this.hint = ''; this.talk(l) }
+    if ((this.quoteT -= dt) < 0 && this.quote) { this.quote = ''; this.selKey = '' }
+  }
+  /** The contextual hint that fits right now, each at most once a game. */
+  private due(dt: number): HintWhen | null {
+    const s = this.s!, me = this.view.me, p = s.sim.players[me], m = s.setup.mission, told = (w: HintWhen) => this.tips.has(w), builds = this.cells.size > 0, base = this.has('nef'), hungry = builds && base && p.salt > 1500 && !Object.values(p.queues).some(q => q.length)
+    this.rich = hungry ? this.rich + dt : 0; this.idle = this.did.has('order') ? 0 : this.idle + dt; this.did.delete('order'); let armed = 0, far: { x: number; y: number } | null = null
+    const own: Entity[] = []; for (const e of s.sim.entities.values()) if (e.army === me && DEFS[e.def].kind === 'unit') { own.push(e); if (DEFS[e.def].weapon) armed++ }
+    if (this.step >= 4 || m) { if (!told('debut') && !this.did.has('select') && armed) return 'debut'; if (!told('selection') && !this.did.has('amove') && !this.did.has('attack') && this.input.units().length) return 'selection'; if (!told('premierOrdre') && told('selection') && this.did.has('amove')) return 'premierOrdre' }
+    if (!told('attaque') && this.alertAt && s.sim.tick - this.hurt < 60 && !this.onScreen(this.alertAt)) return 'attaque'
+    if (!told('racleusePerdue') && this.did.has('racleusePerdue') && !this.has('racleuse')) return 'racleusePerdue'
+    if (!told('energieBasse') && builds && p.used > p.made) return 'energieBasse'
+    if (!told('premierPhare')) { const { map } = s.sim; map.relics.forEach((r, i) => { if (s.sim.relicOwner[i] < 0 && s.sim.fog[me][r.y * map.w + r.x] === 2) far = r }); if (far) return 'premierPhare' }
+    if (!told('peuDeSel') && builds && p.salt < 120 && this.step >= 3) return 'peuDeSel'; if (!told('selEnAttente') && this.rich > 25) return 'selEnAttente'
+    if (!told('armeePrete') && !m && armed >= 14) return 'armeePrete'; if (!told('inactif') && this.idle > 75 && base) return 'inactif'
+    return null
+  }
+  private hurt = -999
+  private onScreen(q: { x: number; y: number }) { const c = this.input.cam, { w, h } = this.input.size; return Math.abs(q.x - c.x) < w / 2 / c.zoom && Math.abs(q.y * K - c.y) < h / 2 / c.zoom }
+  private advise(dt: number) {
+    const s = this.s!, m = s.setup.mission, quiet = () => { if (this.hint && !this.line) this.talk(null); this.hint = '' }; document.querySelectorAll('.guide').forEach(e => e.classList.remove('guide', 'point'))
+    // Nothing built after 15 s: an arrow on the first button, even if the advice was closed
+    const c = D.condenseur, first = !s.over && s.seconds > 15 && s.allows('condenseur') && !this.count('condenseur') && !s.sim.players[this.view.me].queues['Bâtiments'].length && this.input.mode !== 'place' && (!m || m.goals.some(q => q.goal.kind === 'build'))
+    if (first) (this.tab === 'Bâtiments' ? this.cells.get(c)?.root : this.tabs.get('Bâtiments'))?.classList.add('guide', 'point')
+    if (!m && !s.over && (this.taunt -= dt) < 0 && !this.line) { this.taunt = 130 + Math.random() * 90; const o = SKIRMISH[s.setup.level]; this.say([{ who: o.who, text: pick(o.taunts) }]); return }
+    if (!this.guide || s.over) { quiet(); return }
+    const g0 = (g: Step) => this.count(g.def) >= (g.n ?? 1) || !s.allows(g.def) || (!!m && !m.goals.some(q => q.goal.kind === 'build' && q.goal.def === g.def))
+    while (GUIDE[this.step] && g0(GUIDE[this.step])) this.step++
+    if (this.tipOn) { const w = this.tipOn.when; if (!this.line) this.tipOn.left -= dt; if (this.tipOn.left <= 0 || (w === 'debut' && this.did.has('select')) || (w === 'selection' && (this.did.has('amove') || this.did.has('attack'))) || (w === 'energieBasse' && s.sim.players[this.view.me].used <= s.sim.players[this.view.me].made)) { this.tipOn = null; quiet() } }
+    const w = this.tipOn ? null : this.due(dt); if (w) { this.tips.set(w, 1); this.tipOn = { when: w, left: w === 'debut' || w === 'selection' ? 40 : 11 }; this.hintOff = 0 }
+    let text = ''
+    if (this.tipOn) text = touch && this.tipOn.when === 'debut' ? 'Touche le bouton Cadre, puis entoure tes troupes du doigt, mon chou. Elles adorent ça.' : touch && this.tipOn.when === 'selection' ? 'Maintenant, touche l’endroit où tu veux les envoyer. Ils ne demanderont pas pourquoi.' : HINTS.find(h => h.when === this.tipOn!.when)?.text ?? ''
+    else {
+      const g = GUIDE[this.step]; if (!g) { quiet(); return }
+      const i = D[g.def], tab = DEFS[i].tab as Tab, q = s.sim.players[this.view.me].queues[tab].find(e => e.def === i); text = q?.ready && g.ready ? g.ready : q && g.busy ? g.busy : g.text
+      if ((!q || q.ready) && this.input.mode !== 'place') { this.cells.get(i)?.root.classList.add('guide'); if (this.tab !== tab) this.tabs.get(tab)!.classList.add('guide') }
+      this.busyT = q && !q.ready ? this.busyT + dt : 0; if (this.busyT > 9) { quiet(); return }
+    }
+    this.hintOff -= dt; if (this.line || (text === this.hint && (!$('talk').hidden || this.hintOff > 0))) return; this.hint = text; this.talk({ who: 'saumure', text }, true)
+  }
+  /** Where the first unfinished goal of a mission is, in px, or null when it has no place. */
+  goalAt(): { x: number; y: number } | null {
+    const run = this.s?.run, m = this.s?.setup.mission; if (!run || !m || this.s!.over) return null; const i = m.goals.findIndex((g, k) => !g.optional && !run.progress[k].done), g = m.goals[i]?.goal; if (!g) return null
+    if (g.kind === 'reach') return { x: (g.x + 0.5) * CELL, y: (g.y + 0.5) * CELL }
+    if (g.kind === 'destroy' && g.def) for (const e of this.s!.sim.entities.values()) if (e.army === 1 && DEFS[e.def].id === g.def) return { x: e.x / FP, y: e.y / FP }
+    if (g.kind === 'relics') { const r = this.s!.sim.map.relics.find((_, k) => this.s!.sim.relicOwner[k] !== 0); if (r) return { x: (r.x + 0.5) * CELL, y: (r.y + 0.5) * CELL } }
+    return null
+  }
+  private goals() {
+    const box = $('goals'), run = this.s!.run, m = this.s!.setup.mission; box.hidden = !m; if (!m || !run) return
+    const rows = m.goals.map((g, i) => { const p = run.progress[i]; return { done: p.done, text: g.text + (g.optional ? ' (facultatif)' : ''), n: g.goal.kind === 'survive' ? (p.value ? clock(Math.max(0, p.max - p.value)) : '') : p.max > 1 ? `${p.value} / ${p.max}` : '' } }), key = JSON.stringify(rows); if (box.dataset.key === key) return
+    box.dataset.key = key; const ul = el('ul'); for (const r of rows) { const li = el('li', r.done ? 'done' : '', `${r.text} `); if (r.n && !r.done) li.append(el('b', '', r.n)); ul.append(li) } box.replaceChildren(el('h2', '', m.title), ul)
+  }
+
+  /** Events of one tick, for notices and the minimap. */
+  events(list: Session['sim']['events']) {
+    const me = this.view.me
+    for (const e of list) {
+      if (e.kind === 'relic') { if (e.army === me) this.notice('relic', true); else if (e.army >= 0) this.notice('reliclost'); continue }
+      if (e.army !== me) continue; const d = DEFS[e.def]
+      if (e.kind === 'underattack') { this.hurt = this.s!.sim.tick; this.notice(d?.traits.includes('harvest') ? 'harvesterhit' : 'underattack'); this.alert(e.x, e.y) }
+      else if (e.kind === 'death') { if (d.kind === 'building') { this.notice('buildinglost', true); this.alert(e.x, e.y) } else { this.notice('unitlost'); if (d.id === 'racleuse') this.did.add('racleusePerdue') } }
+      else if (e.kind === 'built') this.alert(e.x, e.y, false); else if (e.kind === 'trained' || e.kind === 'loot' || e.kind === 'lowpower' || e.kind === 'nomoney' || e.kind === 'rejeu') this.notice(e.kind)
+    }
+  }
+  private minimap(dt: number) {
+    const { sim } = this.s!, g = this.mg, W = this.map.width, H = this.map.height, k = W / this.view.width, m = sim.map, me = this.view.me, small = this.view.ground?.small, reveal = this.view.fog!.reveal
+    if (small) g.drawImage(small, 0, 0, W, H); g.fillStyle = 'rgba(18,9,20,.25)'; g.fillRect(0, 0, W, H)
+    g.fillStyle = '#a8f0ea'; m.salt.forEach((q, i) => { if (sim.saltLeft[i] > 0) g.fillRect((q.x + 0.2) * CELL * k, (q.y + 0.2) * CELL * K * k, 5, 4) })
+    if (!reveal) { const f = this.fogCanvas.getContext('2d')!, img = f.createImageData(m.w, m.h); for (let i = 0; i < m.w * m.h; i++) { img.data[i * 4] = 14; img.data[i * 4 + 1] = 8; img.data[i * 4 + 2] = 18; img.data[i * 4 + 3] = sim.fog[me][i] === 2 ? 0 : sim.fog[me][i] ? 118 : 250 } f.putImageData(img, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(this.fogCanvas, 0, 0, W, H) }
+    m.relics.forEach((r, i) => { if (!reveal && !sim.fog[me][r.y * m.w + r.x]) return; const o = sim.relicOwner[i], x = (r.x + 0.5) * CELL * k, y = (r.y + 0.5) * CELL * K * k; g.fillStyle = o === 0 ? '#ff5648' : o === 1 ? '#45e6dc' : '#ffe9bd'; g.strokeStyle = '#17121a'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 9, y); g.lineTo(x, y + 12); g.lineTo(x - 9, y); g.closePath(); g.stroke(); g.fill() })
+    const block = (d: Def, army: number, x: number, y: number, a: number) => { g.globalAlpha = a; const r = d.radius > 30 ? 9 : 6, w = d.kind === 'building' ? d.w! * CELL * k : r, h = d.kind === 'building' ? d.h! * CELL * K * k : r; g.fillStyle = '#17121a'; g.fillRect(x * k - w / 2 - 1, y * K * k - h / 2 - 1, w + 2, h + 2); g.fillStyle = army === 0 ? '#ff6a5a' : army === 1 ? '#58f0e6' : '#d8c8a8'; g.fillRect(x * k - w / 2, y * K * k - h / 2, w, h); g.globalAlpha = 1 }
+    if (!reveal) for (const q of sim.ghosts(me)) block(DEFS[q.def], q.army, q.x / FP, q.y / FP, 0.55)
+    for (const e of sim.entities.values()) if (e.army === me || reveal || sim.sees(me, e.id)) block(DEFS[e.def], e.army, e.x / FP, e.y / FP, 1)
+    this.pings = this.pings.filter(p => (p.t += dt) < 3); for (const p of this.pings) { g.strokeStyle = `rgba(255,90,70,${1 - (p.t % 1)})`; g.lineWidth = 6; g.beginPath(); g.arc(p.x * k, p.y * K * k, 8 + (p.t % 1) * 44, 0, 7); g.stroke() }
+    const o = this.goalAt(); if (o) { const q = (performance.now() / 900) % 1; g.strokeStyle = `rgba(255,216,130,${1 - q})`; g.lineWidth = 5; g.beginPath(); g.arc(o.x * k, o.y * K * k, 10 + q * 34, 0, 7); g.stroke(); g.fillStyle = '#ffd882'; g.beginPath(); g.arc(o.x * k, o.y * K * k, 9, 0, 7); g.fill() }
+    const c = this.input.cam, { w, h } = this.input.size, r = [(c.x - w / 2 / c.zoom) * k, (c.y - h / 2 / c.zoom) * k, (w / c.zoom) * k, (h / c.zoom) * k] as const; g.strokeStyle = '#17121a'; g.lineWidth = 7; g.strokeRect(...r); g.strokeStyle = '#ffeec8'; g.lineWidth = 3.5; g.strokeRect(...r)
+  }
+  update(dt: number) {
+    if (!this.s) return; this.words(dt); this.hoverTip(dt); if ((this.mapT += dt) > 0.09) { this.minimap(this.mapT); this.mapT = 0 }
+    if ((this.slowT += dt) > 0.15) { this.bar(); this.selection(); this.goals(); this.advise(this.slowT); this.slowT = 0 }
+  }
+}

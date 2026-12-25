@@ -1,0 +1,136 @@
+// Sound of the game. createAudio() is safe to call at load: buffers are rendered at once, the speakers open in unlock().
+import type { SimEvent } from '../sim/types.ts'
+import { DEFS } from '../sim/defs.ts'
+import { rng, type Layer, type MusicState } from './score.ts'
+import { Music } from './music.ts'
+import { Kit, SOUNDS, STRUCK, type Spec } from './sfx.ts'
+export type { MusicState } from './score.ts'
+export type UiSound = 'click' | 'select' | 'order' | 'place' | 'ready' | 'error'
+export type VolumeKind = 'master' | 'music' | 'sfx' | 'ui'
+export interface AudioOptions { seed?: number; context?: OfflineAudioContext; solo?: Layer } // context, solo: measurements only
+
+const RATE = 44100, MAX_VOICES = 32, AHEAD = 0.7
+const SHOT: Record<string, string> = { pelerin: 'tromblon', harponneur: 'harpon', veuve: 'fusil', skiff: 'petit', goeland: 'petit', brulesel: 'flammes', carene: 'canon', corne: 'corne', bombarde: 'mortier', penitent: 'masse', ossuaire: 'colosse', phare: 'tour' }
+
+function makeHiss(c: BaseAudioContext, r: () => number) { const b = c.createBuffer(1, RATE * 3, RATE), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = r() * 2 - 1; return b }
+/** The hull of a stranded ship: short wooden reflections, then a dark tail of 2 s. */
+function makeRoom(c: BaseAudioContext, r: () => number) {
+  const n = Math.floor(RATE * 2), b = c.createBuffer(2, n, RATE)
+  for (let ch = 0; ch < 2; ch++) {
+    const d = b.getChannelData(ch); let y = 0, z = 0, e = 0
+    for (let i = 0; i < n; i++) { const t = i / RATE, k = 0.75 * Math.exp(-t * 1.5) + 0.08; y += k * ((r() * 2 - 1) - y); z += 0.02 * (y - z); d[i] = t < 0.018 ? 0 : (y - z) * Math.exp(-t * 3.2) * Math.min(1, (n - i) / 4000) }
+    for (let j = 0; j < 7; j++) d[Math.floor(RATE * (0.019 + 0.011 * j + 0.006 * r()))] += (r() < 0.5 ? -1 : 1) * 0.7 / (j + 1.5)
+    for (let i = 0; i < n; i++) e += d[i] * d[i]
+    for (let i = 0; i < n; i++) d[i] /= Math.sqrt(e)
+  }
+  return b
+}
+/** Brings the loudest 100 ms to the level asked for, and never lets a peak pass -1 dB. */
+function level(b: AudioBuffer, db: number) {
+  const d = b.getChannelData(0), w = RATE / 10, e = new Float32Array(d.length); let peak = 0, best = 0, sum = 0, low = 0
+  for (let i = 0; i < d.length; i++) { low += 0.012 * (d[i] - low); const x = d[i] - low; e[i] = x * x; sum += e[i]; if (i >= w) sum -= e[i - w]; if (sum > best) best = sum; peak = Math.max(peak, Math.abs(d[i])) }
+  const k = Math.min(10 ** (db / 20) / Math.sqrt(best / w || 1e-9), 0.89 / (peak || 1)); for (let i = 0; i < d.length; i++) d[i] *= k
+}
+function bake(name: string, s: Spec, hiss: AudioBuffer): Promise<AudioBuffer[]> {
+  return Promise.all(Array.from({ length: s.n }, async (_, v) => {
+    const c = new OfflineAudioContext(1, Math.ceil(s.sec * RATE), RATE); let h = v * 977; for (const ch of name) h = Math.imul(h, 31) + ch.charCodeAt(0)
+    s.make(new Kit(c, rng(h), hiss), v); const b = await c.startRendering(), d = b.getChannelData(0); for (let i = 1; i <= 400; i++) d[d.length - i] *= i / 400
+    level(b, s.db); return b
+  }))
+}
+
+interface Playing { name: string; prio: number; end: number; gain: GainNode; src: AudioBufferSourceNode; loud: number }
+export function createAudio(opt: AudioOptions = {}) {
+  const seed = opt.seed ?? Math.floor(Math.random() * 1e9), r = rng(seed ^ 0x5A17), bank = new Map<string, AudioBuffer[]>(), vol: Record<VolumeKind, number> = { master: 0.8, music: 0.8, sfx: 0.8, ui: 0.8 }
+  const last = new Map<string, number>(), stats = { played: 0, dropped: 0, stolen: 0, most: 0 }, bus = {} as Record<VolumeKind, GainNode>
+  let ctx: BaseAudioContext | null = null, clock = 0, music: Music | null = null, wanted: MusicState | null = null, playing: Playing[] = [], timer: ReturnType<typeof setInterval> | null = null
+  let room: GainNode, hall: GainNode, duck: GainNode, field: GainNode
+  // The score's instruments are rendered first; effects become audible as soon as each one is ready.
+  const maker = opt.context ?? new OfflineAudioContext(1, 1, RATE), hiss = makeHiss(maker, rng(4)), hull = makeRoom(maker, rng(12))
+  const bakeAll = async (set: Record<string, Spec>, prefix: string) => { const jobs = Object.entries(set), work = async () => { for (let j = jobs.shift(); j; j = jobs.shift()) bank.set(prefix + j[0], await bake(j[0], j[1], hiss)) }; await Promise.all([work(), work(), work(), work()]) }
+  const instruments = bakeAll(STRUCK, ''), ready = instruments.then(() => bakeAll(SOUNDS, 'fx-'))
+  const curve = (x: number) => x * x * 1.5625 // 0.8 is unity
+
+  function build(c: BaseAudioContext) {
+    ctx = c; const g = (to: AudioNode, v = 1) => { const n = c.createGain(); n.gain.value = v; n.connect(to); return n }
+    // Limiter: a fast compressor, its automatic make-up gain taken back, then a soft clip that holds the last decibel.
+    const clip = c.createWaveShaper(), x = new Float32Array(4097); for (let i = 0; i < x.length; i++) { const v = i / 2048 - 1, a = Math.abs(v); x[i] = Math.sign(v) * (a < 0.75 ? a : 0.75 + 0.2 * Math.tanh((a - 0.75) / 0.2)) }
+    clip.curve = x; clip.connect(c.destination)
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -8; comp.knee.value = 6; comp.ratio.value = 14; comp.attack.value = 0.003; comp.release.value = 0.18
+    const low = c.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 32; low.connect(comp).connect(g(clip, 0.66))
+    bus.master = g(low, curve(vol.master)); duck = g(bus.master); bus.music = g(duck, curve(vol.music)); bus.sfx = g(bus.master, curve(vol.sfx)); field = g(bus.sfx); bus.ui = g(bus.master, curve(vol.ui))
+    // One room for everything; music and effects enter it after their own volume.
+    const verb = c.createConvolver(); verb.normalize = false; verb.buffer = hull; verb.connect(g(bus.master, 0.5))
+    room = c.createGain(); room.gain.value = curve(vol.sfx); room.connect(verb); hall = c.createGain(); hall.gain.value = curve(vol.music); hall.connect(verb)
+    music = new Music(c, bank, bus.music, hall, hiss, seed, opt.solo); if (wanted) music.set(wanted)
+  }
+  const now = () => (opt.context ? clock : ctx!.currentTime)
+  const tick = () => { const t = now(); music?.pump(t, t + AHEAD) }
+
+  /** Any sound by its name in sfx.ts, e.g. play('racle', pan, 0.5) while a Racleuse digs. False when it was not worth a voice. */
+  function play(name: string, pan = 0, gain = 1, ui = false): boolean {
+    const s = SOUNDS[name], bufs = bank.get('fx-' + name); if (!s || !bufs || !ctx || (!opt.context && ctx.state !== 'running') || !(gain >= 0.02)) return false
+    const t = now(); playing = playing.filter(p => p.end > t); const crowded = playing.length / MAX_VOICES
+    // The fuller the field, the longer small sounds wait: a volley stays a volley instead of becoming noise.
+    if (t - (last.get(name) ?? -99) < s.cool * (s.prio < 6 ? 1 + 4 * crowded : 1) || playing.filter(p => p.name === name).length >= s.max) { stats.dropped++; return false }
+    if (playing.length >= MAX_VOICES) {
+      const weak = playing.reduce((a, b) => (b.prio + b.loud < a.prio + a.loud ? b : a)); if (weak.prio + weak.loud >= s.prio + gain) { stats.dropped++; return false }
+      weak.gain.gain.setTargetAtTime(0, t, 0.006); weak.src.stop(t + 0.05); playing.splice(playing.indexOf(weak), 1); stats.stolen++
+    }
+    const src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner(), send = ctx.createGain(), rate = ui ? 1 : 0.95 + r() * 0.1, loud = Math.min(1, gain)
+    src.buffer = bufs[Math.floor(r() * bufs.length)]; src.playbackRate.value = rate; g.gain.value = loud * (ui || s.prio >= 8 ? 1 : 1 - (s.prio < 5 ? 0.45 : 0.3) * crowded) * (ui ? 1 : 0.88 + r() * 0.2); p.pan.value = Math.max(-0.85, Math.min(0.85, pan || 0))
+    send.gain.value = s.send * (1.3 - 0.5 * loud); src.connect(g).connect(p).connect(ui ? bus.ui : field); if (s.send) p.connect(send).connect(room)
+    src.onended = () => { g.disconnect(); p.disconnect(); send.disconnect() }; src.start(t)
+    last.set(name, t); playing.push({ name, prio: s.prio, loud, end: t + src.buffer.duration / rate, gain: g, src }); stats.played++; stats.most = Math.max(stats.most, playing.length)
+    // Great blows and alerts push the music back for a moment.
+    if (s.prio >= 8 && !ui) { duck.gain.cancelScheduledValues(t); duck.gain.setTargetAtTime(1 - (s.prio >= 10 ? 0.5 : 0.35) * loud, t, 0.04); duck.gain.setTargetAtTime(1, t + (name === 'rejeu' ? 3 : 0.9), 0.5) }
+    return true
+  }
+
+  return {
+    /** Resolves when every buffer is rendered. The game need not wait for it. */
+    ready, stats, play,
+    /** Call from the first click or key. Safe to call again, for instance when the browser has suspended sound. */
+    unlock() {
+      if (opt.context) { if (!ctx) build(opt.context); return }
+      if (typeof AudioContext === 'undefined') return
+      if (!ctx) {
+        const c = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' }); build(c); instruments.then(() => { timer ??= setInterval(tick, 120); tick() })
+        document.addEventListener('visibilitychange', () => { void (document.hidden ? c.suspend() : c.resume()) })
+      }
+      const c = ctx as AudioContext; if (c.state !== 'running' && !document.hidden) void c.resume()
+    },
+    /** Changes at the next bar. Repeating the current state costs nothing, so it may be called every frame. */
+    music(state: MusicState) { if (state === wanted) return; wanted = state; music?.set(state) },
+    /** A simulation event the player may perceive. pan -1..1 across the screen, gain 0..1 with distance. struck: def of the entity a 'hit' lands on (e.id), for the sound of flesh, metal or stone. */
+    event(e: SimEvent, pan: number, gain: number, struck = -1) {
+      const d = DEFS[e.def], id = d?.id ?? '', skin = DEFS[struck]?.armor ?? 'chair'
+      switch (e.kind) {
+        case 'shot': play(SHOT[id] ?? 'petit', pan, gain); break
+        case 'hit': { const w = d?.weapon; if (w && w.splash >= 50 && id !== 'brulesel') play('obus', pan, gain * Math.min(1, 0.55 + w.damage / 220)); else play(skin === 'chair' || skin === 'pierre' ? skin : 'metal', pan, gain); break }
+        case 'death': play(d?.kind === 'building' ? 'chute' : id === 'ossuaire' ? 'geant' : d?.armor === 'chair' ? 'mort' : 'epave', pan, gain); break
+        case 'placed': play('pose', pan, gain); break
+        case 'built': play('bati', pan, gain); break
+        case 'trained': play('recrue', pan, gain * 0.8); break
+        case 'loot': play('butin', pan, gain); break
+        case 'relic': play('phare', pan, Math.max(0.5, gain)); break
+        case 'deposit': play('depot', pan, gain * 0.8); break
+        case 'heal': play('soin', pan, gain); break
+        case 'rejeu': play('rejeu', pan * 0.5, Math.max(0.7, gain)); break
+        case 'lowpower': play('panne'); break
+        case 'nomoney': play('pauvre'); break
+        case 'underattack': play('alarme', pan); break
+        case 'win': play('gong'); break
+      }
+    },
+    ui(name: UiSound) { play('ui-' + name, 0, 1, true) },
+    volume(kind: VolumeKind, v: number) {
+      vol[kind] = Math.max(0, Math.min(1, v)); if (!ctx) return
+      for (const n of kind === 'music' ? [bus.music, hall] : kind === 'sfx' ? [bus.sfx, room] : [bus[kind]]) n.gain.setTargetAtTime(curve(vol[kind]), now(), 0.03)
+    },
+    /** Measurements only: puts the offline clock at t and writes the music up to `until`. */
+    advance(t: number, until: number) { clock = t; music?.pump(t, until) },
+    get score() { return music?.log ?? [] },
+  }
+}
+export type GameAudio = ReturnType<typeof createAudio>

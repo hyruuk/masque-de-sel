@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Le Masque de sel : écoute</title><link rel="icon" href="data:,">
+<style>
+  body { margin: 0 auto; max-width: 960px; padding: 24px 16px; background: #17140f; color: #e6dcc6; font: 16px/1.5 Georgia, serif }
+  h1 { font-size: 26px; margin: 0 0 4px } h2 { font-size: 18px; margin: 24px 0 8px; color: #d8a657 }
+  .row { display: flex; flex-wrap: wrap; gap: 8px } button { font: inherit; padding: 8px 14px; background: #2a241b; color: inherit; border: 1px solid #5c4d36; border-radius: 4px; cursor: pointer }
+  button:hover { background: #3a3124 } button[aria-pressed=true] { background: #8c2f23; border-color: #d8a657 } label { display: flex; gap: 8px; align-items: center } #info { color: #b5a88c; min-height: 1.5em }
+</style>
+<h1>Écoute</h1><p id="info">Le son s’ouvre au premier clic. La musique change à la mesure suivante.</p>
+<h2>Musique</h2><div class="row" id="states"></div>
+<h2>Volumes</h2><div class="row" id="volumes"></div>
+<h2>Sons</h2><div class="row" id="sounds"></div>
+<h2>Mêlée</h2><div class="row"><button id="melee" aria-pressed="false">200 combattants</button></div>
+<script type="module">
+  import { createAudio } from '/src/audio/audio.ts'
+  import { STATES, BARS } from '/src/audio/score.ts'
+  import { SOUNDS } from '/src/audio/sfx.ts'
+  import { DEFS } from '/src/sim/defs.ts'
+  const audio = createAudio(), $ = id => document.getElementById(id), button = (to, text, f) => { const b = document.createElement('button'); b.textContent = text; b.onclick = () => { audio.unlock(); f(b) }; $(to).append(b); return b }
+  for (const s of STATES) button('states', s, b => { audio.music(s); for (const x of $('states').children) x.setAttribute('aria-pressed', x === b) })
+  for (const n of Object.keys(SOUNDS)) button('sounds', n, () => audio.play(n, Math.random() - 0.5, 1))
+  for (const [k, t] of [['master', 'Général'], ['music', 'Musique'], ['sfx', 'Effets'], ['ui', 'Interface']]) { const l = document.createElement('label'); l.innerHTML = `${t} <input type="range" min="0" max="1" step="0.05" value="0.8">`; l.lastChild.oninput = e => audio.volume(k, +e.target.value); $('volumes').append(l) }
+  let timer = 0
+  $('melee').onclick = e => {
+    audio.unlock(); e.target.setAttribute('aria-pressed', !timer); if (timer) { clearInterval(timer); timer = 0; return }
+    const armed = DEFS.map((d, def) => ({ d, def })).filter(x => x.d.weapon), crowd = Array.from({ length: 200 }, (_, i) => ({ ...(i % 3 ? armed[1 + i % 2] : armed[Math.floor(Math.random() * armed.length)]), next: performance.now() + Math.random() * 3000, pan: Math.random() * 1.6 - 0.8, gain: 0.3 + Math.random() * 0.7 }))
+    const send = (kind, u) => audio.event({ kind, def: u.def, army: 0, id: 0, x: 0, y: 0, tx: 0, ty: 0, ticks: 0, amount: 0 }, u.pan, u.gain)
+    timer = setInterval(() => { const t = performance.now(); for (const u of crowd) if (u.next < t) { u.next = t + u.d.weapon.cooldown * 1000; send('shot', u); if (Math.random() < 0.7) send('hit', u); if (Math.random() < 0.03) send('death', u) } }, 50)
+  }
+  setInterval(() => { const s = audio.score.at(-1); if (s) $('info').textContent = `${s.state}, section ${Math.floor(s.index / BARS) + 1}, mesure ${s.index % BARS + 1}. Voix jouées ${audio.stats.played}, écartées ${audio.stats.dropped}, au plus ${audio.stats.most} à la fois.` }, 400)
+</script></html>

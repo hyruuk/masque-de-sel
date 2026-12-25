@@ -1,0 +1,197 @@
+import { DEFS } from '../sim/defs.ts'
+import { CELL, FP, type Command, type Entity } from '../sim/types.ts'
+import type { Circle, Marks, Placing } from '../render/marks.ts'
+import { K } from '../render/sheets.ts'
+import type { Camera, WorldView } from '../render/view.ts'
+import type { Session } from './session.ts'
+import { CURSORS } from './skin.ts'
+
+export type Mode = 'normal' | 'amove' | 'place' | 'repair' | 'sell' | 'rejeu'
+type Order = Command extends infer C ? (C extends Command ? Omit<C, 'player' | 'army'> : never) : never
+interface Point { x: number; y: number }
+export interface Hooks {
+  sound: (n: 'select' | 'order' | 'error' | 'place' | 'click') => void; bark: (kind: 'select' | 'order' | 'attack', def: string) => void; notice: (kind: string) => void
+  escape: () => void; menu: () => boolean; changed: () => void; alert: () => Point | null; did: (what: string) => void
+}
+const digs = (e: Entity) => DEFS[e.def].traits.includes('harvest'), isUnit = (e: Entity) => DEFS[e.def].kind === 'unit'
+
+/** Mouse, keyboard and touch on the field. Every order goes through sim.order. */
+export class Input {
+  mode: Mode = 'normal'; placing: Placing | null = null; pointer: Point | null = null; boxMode = false; edge = true; s: Session | null = null
+  readonly groups = new Map<number, Set<number>>()
+  private from: Point | null = null; private pan: Point | null = null; private touches = new Map<number, Point>(); private pinch: { d: number; zoom: number; g: Point } | null = null; private moved = false
+  private keys = new Set<string>(); private lastGroup = { n: 0, t: 0 }; private lastClick = { id: -1, t: 0 }; private lastOrder = { x: 0, y: 0, t: 0 }; private mouse: Point | null = null; private inside = false
+  readonly canvas: HTMLCanvasElement; readonly box: HTMLElement; readonly view: WorldView; readonly marks: Marks; readonly cam: Camera; readonly hooks: Hooks
+  constructor(canvas: HTMLCanvasElement, box: HTMLElement, view: WorldView, marks: Marks, cam: Camera, hooks: Hooks) {
+    this.canvas = canvas; this.box = box; this.view = view; this.marks = marks; this.cam = cam; this.hooks = hooks
+    canvas.addEventListener('pointerdown', e => this.down(e)); canvas.addEventListener('pointermove', e => this.move(e)); canvas.addEventListener('pointerup', e => this.up(e)); canvas.addEventListener('pointercancel', e => { this.touches.delete(e.pointerId); this.reset() })
+    canvas.addEventListener('pointerleave', () => { this.pointer = null; this.view.hover = -1 }); canvas.addEventListener('contextmenu', e => e.preventDefault()); canvas.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault() })
+    canvas.addEventListener('wheel', e => { e.preventDefault(); if (this.hooks.menu()) return; this.zoom(Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0014), this.local(e)) }, { passive: false })
+    addEventListener('mousemove', e => { this.mouse = { x: e.clientX, y: e.clientY }; this.inside = true }); document.documentElement.addEventListener('mouseleave', () => { this.inside = false })
+    addEventListener('keydown', e => this.key(e)); addEventListener('keyup', e => this.keys.delete(e.key)); addEventListener('blur', () => { this.keys.clear(); this.inside = false })
+  }
+  attach(s: Session | null) { this.s = s; this.groups.clear(); this.touches.clear(); this.reset(); this.setMode('normal') }
+  private reset() { this.from = this.pan = null; this.pinch = null; this.box.style.display = 'none' }
+  private local(e: { clientX: number; clientY: number }): Point { const r = this.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
+  get size() { return { w: this.canvas.clientWidth || 1, h: this.canvas.clientHeight || 1 } }
+  ground(p: Point): Point { const { w, h } = this.size; return { x: this.cam.x + (p.x - w / 2) / this.cam.zoom, y: (this.cam.y + (p.y - h / 2) / this.cam.zoom) / K } }
+  clamp() {
+    const { w, h } = this.size, c = this.cam, W = this.view.width, H = this.view.height, low = Math.max(w / W, h / H, 0.25); c.zoom = Math.min(1.6, Math.max(low, c.zoom))
+    const hw = w / 2 / c.zoom, hh = h / 2 / c.zoom; c.x = Math.min(W - hw, Math.max(hw, c.x)); c.y = Math.min(H - hh, Math.max(hh, c.y))
+  }
+  zoom(k: number, p: Point) { const g = this.ground(p); this.cam.zoom *= k; this.clamp(); const q = this.ground(p); this.cam.x += g.x - q.x; this.cam.y += (g.y - q.y) * K; this.clamp() }
+  center(x: number, y: number) { this.cam.x = x; this.cam.y = y * K; this.clamp() }
+
+  // Selection
+  private mine = (e: Entity) => e.army === this.view.me
+  private all() { return [...this.s!.sim.entities.values()] }
+  list(): Entity[] { const out: Entity[] = []; if (this.s) for (const id of this.view.selected) { const e = this.s.sim.entities.get(id); if (e) out.push(e) } return out }
+  units(): Entity[] { return this.list().filter(e => this.mine(e) && isUnit(e)) }
+  select(ids: Iterable<number>, add = false) {
+    if (!add) this.view.selected.clear(); for (const i of ids) this.view.selected.add(i); this.tidy()
+    if (this.mode === 'amove') this.setMode('normal')
+    const l = this.list(); if (l.length) { this.hooks.sound('select'); if (this.mine(l[0])) this.hooks.bark('select', DEFS[l[0].def].id); this.hooks.did('select') } this.hooks.changed()
+  }
+  /** Units only when there are any; else one building or one foreign thing. */
+  private tidy() {
+    const l = this.list(), u = l.filter(e => this.mine(e) && isUnit(e))
+    if (u.length) { for (const e of l) if (!u.includes(e)) this.view.selected.delete(e.id) } else if (l.length > 1) { this.view.selected.clear(); this.view.selected.add(l[l.length - 1].id) }
+  }
+  army() { if (this.s) this.select(this.all().filter(e => this.mine(e) && isUnit(e) && !digs(e)).map(e => e.id)) }
+  private sameType(e: Entity) { const a = this.ground({ x: 0, y: 0 }), b = this.ground({ x: this.size.w, y: this.size.h }); this.select(this.all().filter(q => q.army === e.army && q.def === e.def && q.x / FP > a.x && q.x / FP < b.x && q.y / FP > a.y && q.y / FP < b.y).map(q => q.id)) }
+  setGroup(n: number) { const u = this.units(); if (u.length) { this.groups.set(n, new Set(u.map(e => e.id))); this.hooks.sound('click'); this.hooks.changed() } }
+  callGroup(n: number, add = false) {
+    const g = this.groups.get(n); if (!g || !this.s) return; for (const id of g) if (!this.s.sim.entities.has(id)) g.delete(id); if (!g.size) return
+    const t = performance.now(); if (this.lastGroup.n === n && t - this.lastGroup.t < 420) { let x = 0, y = 0; for (const id of g) { const e = this.s.sim.entities.get(id)!; x += e.x / FP; y += e.y / FP } this.center(x / g.size, y / g.size) }
+    this.lastGroup = { n, t }; this.select(g, add)
+  }
+
+  // Orders
+  order(c: Order) { this.s?.sim.order({ player: 0, army: this.view.me, ...c } as Command) }
+  setMode(m: Mode, placing: Placing | null = null) { this.mode = m; this.placing = m === 'place' ? placing : null; if (this.placing) this.snap(this.pointer ?? { x: this.size.w / 2, y: this.size.h / 2 }); this.hooks.changed(); this.cursor() }
+  private snap(p: Point) { if (!this.placing) return; const d = DEFS[this.placing.def], g = this.ground(p); this.placing.cx = Math.round(g.x / CELL - d.w! / 2); this.placing.cy = Math.round(g.y / CELL - d.h! / 2) }
+  /** What a right click here would do with the current selection. */
+  context(g: Point): { kind: string; target: number } {
+    const sim = this.s!.sim, me = this.view.me, units = this.units(), as = (kind: string, target = -1) => ({ kind, target })
+    if (!units.length) { const b = this.list()[0]; return as(b && this.mine(b) && DEFS.some(d => d.from === DEFS[b.def].id) ? 'rally' : 'normal') }
+    const foe = this.view.pick(g.x, g.y, e => e.army !== me); if (foe >= 0 && units.some(e => DEFS[e.def].weapon)) return as('attack', foe)
+    if (sim.ghosts(me).some(q => { const d = DEFS[q.def]; return Math.abs(q.x / FP - g.x) < (d.w! * CELL) / 2 && Math.abs(q.y / FP - g.y) < (d.h! * CELL) / 2 })) return as('amove')
+    const cx = g.x / CELL, cy = g.y / CELL, near = (q: Point, r: number) => Math.hypot(q.x + 0.5 - cx, q.y + 0.5 - cy) < r, seen = sim.fog[me][Math.floor(cy) * sim.map.w + Math.floor(cx)] > 0, t = sim.map.terrain[Math.floor(cy)]?.[Math.floor(cx)] ?? '#'
+    if (!seen) return as('move')
+    if (units.some(digs) && sim.map.salt.some((q, i) => sim.saltLeft[i] > 0 && near(q, 1.3))) return as('harvest')
+    if (units.some(e => DEFS[e.def].tab === 'Infanterie') && sim.map.wrecks.some((q, i) => !sim.wreckTaken[i] && near(q, 1.6))) return as('loot')
+    if (sim.map.relics.some((q, i) => sim.relicOwner[i] !== me && (near(q, 1.4) || near({ x: q.x, y: q.y - 3 }, 1.2)))) return as('capture')
+    const fly = units.some(e => DEFS[e.def].air); return as((t === '#' && !fly) || (t === '~' && !fly && !units.some(e => DEFS[e.def].hover)) ? 'no' : 'move')
+  }
+  /** Right click: armed troops advance and fight, the others just go. `repli` = retreat without looking back. */
+  command(g: Point, force?: 'amove' | 'repli') {
+    const units = this.units(), x = Math.round(g.x), y = Math.round(g.y), ids = units.map(e => e.id); let c = force ? { kind: force as string, target: -1 } : this.context(g)
+    if (c.kind === 'normal') return
+    if (c.kind === 'rally') { this.order({ kind: 'rally', building: this.list()[0].id, x, y }); this.marks.ping(x, y, 'rally'); this.hooks.sound('order'); return }
+    if (!ids.length) return
+    const armed = units.filter(e => DEFS[e.def].weapon).map(e => e.id), rest = ids.filter(i => !armed.includes(i)), go = (kind: 'move' | 'amove', units: number[]) => { if (units.length) this.order({ kind, units, x, y }) }
+    if (c.kind === 'move') c = { kind: armed.length ? 'amove' : 'move', target: -1 }
+    if (c.kind === 'repli') go('move', ids)
+    else if (c.kind === 'attack') { this.order({ kind: 'attack', units: armed, target: c.target }); go('move', rest) }
+    else if (c.kind === 'harvest') { const h = units.filter(digs).map(e => e.id); this.order({ kind: 'harvest', units: h, x, y }); go('amove', armed); go('move', rest.filter(i => !h.includes(i))) }
+    else { go('amove', armed); go('move', rest) }
+    this.marks.ping(x, y, c.kind); this.hooks.sound('order'); this.hooks.bark(c.kind === 'attack' || force === 'amove' ? 'attack' : 'order', DEFS[units[0].def].id); this.hooks.did(c.kind); this.hooks.did('order')
+  }
+  /** Second click of a pair, on the same spot. */
+  private twice(p: Point) { const t = performance.now(), l = this.lastOrder, yes = t - l.t < 380 && Math.hypot(p.x - l.x, p.y - l.y) < 28; this.lastOrder = { x: p.x, y: p.y, t: yes ? 0 : t }; return yes }
+  private act(p: Point): boolean {
+    const sim = this.s!.sim, g = this.ground(p), m = this.mode
+    if (m === 'normal') return false
+    if (m === 'amove') { this.command(g, 'amove'); this.setMode('normal') }
+    else if (m === 'place' && this.placing) {
+      this.snap(p); const { def, cx, cy } = this.placing
+      if (sim.canPlace(this.view.me, def, cx, cy)) { this.order({ kind: 'place', def, cx, cy }); this.hooks.sound('place'); this.hooks.did('place'); this.setMode('normal') } else { this.hooks.sound('error'); this.hooks.notice('blocked') }
+    } else if (m === 'rejeu') { this.order({ kind: 'rejeu', x: Math.round(g.x), y: Math.round(g.y) }); this.setMode('normal') }
+    else { const id = this.view.pick(g.x, g.y, e => this.mine(e) && !isUnit(e)); if (id >= 0) { this.order({ kind: m as 'repair' | 'sell', building: id }); this.hooks.sound('order'); if (m === 'sell') this.setMode('normal') } else this.hooks.sound('error') }
+    return true
+  }
+  private click(p: Point, add: boolean) {
+    const g = this.ground(p), own = this.view.pick(g.x, g.y, this.mine), id = own >= 0 ? own : this.view.pick(g.x, g.y, () => true), t = performance.now(), e = this.s!.sim.entities.get(id)
+    if (e && this.lastClick.id === id && t - this.lastClick.t < 380 && this.mine(e) && isUnit(e)) { this.sameType(e); this.lastClick.id = -1; return }
+    this.lastClick = { id, t }; if (add && this.view.selected.has(id)) { this.view.selected.delete(id); this.hooks.changed(); return }
+    this.select(id >= 0 ? [id] : [], add)
+  }
+  private frame(a: Point, b: Point, add: boolean) {
+    const p = this.ground({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) }), q = this.ground({ x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) })
+    const all = this.all().filter(e => { if (!this.mine(e) || !isUnit(e)) return false; const d = DEFS[e.def], x = e.x / FP, y = e.y / FP - (d.air ? 150 : 14), r = d.radius * 0.5; return x > p.x - r && x < q.x + r && y > p.y - r && y < q.y + r }), armed = all.filter(e => !digs(e))
+    this.select((armed.length ? armed : all).map(e => e.id), add) // a frame never drags the Racleuses to war
+  }
+
+  // Pointers
+  private down(e: PointerEvent) {
+    if (!this.s || this.hooks.menu()) return
+    const p = this.local(e); this.pointer = p; try { this.canvas.setPointerCapture(e.pointerId) } catch { /* pointer already gone */ } (document.activeElement as HTMLElement | null)?.blur?.()
+    if (e.pointerType === 'touch') {
+      this.touches.set(e.pointerId, p)
+      if (this.touches.size === 2) { const [a, b] = [...this.touches.values()]; this.from = null; this.box.style.display = 'none'; this.moved = true; this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.cam.zoom, g: this.ground({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }) } }
+      else if (this.touches.size === 1) { this.from = p; this.moved = false; if (this.mode === 'place') this.snap(p) }
+      return
+    }
+    if (e.button === 1) { this.pan = p; this.cursor(); return }
+    if (e.button === 2) { if (this.mode !== 'normal') this.setMode('normal'); else { const g = this.ground(p), two = this.twice(p); this.command(g, (e.altKey || two) && !['attack', 'rally', 'normal'].includes(this.context(g).kind) ? 'repli' : undefined) } return }
+    if (e.button === 0 && !this.act(p)) this.from = p
+  }
+  private move(e: PointerEvent) {
+    const p = this.local(e); this.pointer = p; if (!this.s) return
+    if (e.pointerType === 'touch') {
+      const old = this.touches.get(e.pointerId); if (!old) return; this.touches.set(e.pointerId, p)
+      if (this.touches.size >= 2 && this.pinch) { const [a, b] = [...this.touches.values()], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; this.cam.zoom = (this.pinch.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / Math.max(20, this.pinch.d); this.clamp(); const q = this.ground(m); this.cam.x += this.pinch.g.x - q.x; this.cam.y += (this.pinch.g.y - q.y) * K; this.clamp(); return }
+      if (!this.from) return; if (Math.hypot(p.x - this.from.x, p.y - this.from.y) > 10) this.moved = true; if (!this.moved) return
+      if (this.mode === 'place') this.snap(p); else if (this.boxMode) this.show(this.from, p); else { this.cam.x -= (p.x - old.x) / this.cam.zoom; this.cam.y -= (p.y - old.y) / this.cam.zoom; this.clamp() } return
+    }
+    if (this.pan) { this.cam.x -= (p.x - this.pan.x) / this.cam.zoom; this.cam.y -= (p.y - this.pan.y) / this.cam.zoom; this.pan = p; this.clamp(); return }
+    if (this.from && Math.hypot(p.x - this.from.x, p.y - this.from.y) > 6) this.show(this.from, p); this.snap(p)
+  }
+  private show(a: Point, b: Point) { Object.assign(this.box.style, { display: 'block', left: `${Math.min(a.x, b.x)}px`, top: `${Math.min(a.y, b.y)}px`, width: `${Math.abs(a.x - b.x)}px`, height: `${Math.abs(a.y - b.y)}px` }) }
+  private up(e: PointerEvent) {
+    const p = this.local(e), from = this.from; if (!this.s) return
+    if (e.pointerType === 'touch') {
+      this.touches.delete(e.pointerId); if (this.touches.size < 2) this.pinch = null; this.box.style.display = 'none'; this.from = null; this.pointer = null; if (!from) return
+      if (this.mode === 'place') { if (!this.moved) this.act(p); return }
+      if (this.moved) { if (this.boxMode) { this.frame(from, p, false); this.boxMode = false; this.hooks.changed() } return }
+      if (this.act(p)) return
+      const g = this.ground(p), own = this.view.pick(g.x, g.y, this.mine); if (own < 0 && this.context(g).kind !== 'normal') this.command(g, this.twice(p) && !['attack', 'rally'].includes(this.context(g).kind) ? 'repli' : undefined); else this.click(p, false); return
+    }
+    if (e.button === 1) { this.pan = null; this.cursor(); return }
+    if (e.button !== 0 || !from) return
+    this.from = null; this.box.style.display = 'none'; if (Math.hypot(p.x - from.x, p.y - from.y) > 6) this.frame(from, p, e.shiftKey); else this.click(p, e.shiftKey)
+  }
+
+  // Keyboard
+  private key(e: KeyboardEvent) {
+    if (!this.s || (e.target as HTMLElement).tagName === 'INPUT') return
+    if (e.key === 'Escape') { if (this.mode !== 'normal' && !this.hooks.menu()) this.setMode('normal'); else this.hooks.escape(); e.preventDefault(); return }
+    if (this.hooks.menu()) return
+    if (e.key.startsWith('Arrow')) { this.keys.add(e.key); e.preventDefault(); return }
+    const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code); if (n) { e.preventDefault(); if (e.ctrlKey || e.metaKey) this.setGroup(+n[1]); else this.callGroup(+n[1], e.shiftKey); return }
+    const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); this.army(); return }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
+    if (k === ' ') { e.preventDefault(); const a = this.hooks.alert(); if (a) this.center(a.x, a.y) }
+    else if (k === 'a' || k === 's' || k === 'h' || k === 'd') this.press(k); else if (k === 'r') this.setMode(this.mode === 'repair' ? 'normal' : 'repair'); else if (k === 'v') this.setMode(this.mode === 'sell' ? 'normal' : 'sell'); else if (k === 'p') this.hooks.escape()
+    else if (k === 'n') this.home()
+  }
+  home() { const b = this.all().find(q => this.mine(q) && !isUnit(q)) ?? this.all().find(q => this.mine(q)); if (b) this.center(b.x / FP, b.y / FP) }
+  press(k: 'a' | 's' | 'h' | 'd') { const units = this.units().map(e => e.id); if (!units.length) return; if (k === 'a') { this.setMode(this.mode === 'amove' ? 'normal' : 'amove'); this.hooks.sound('click'); return } this.order({ kind: k === 's' ? 'stop' : k === 'h' ? 'hold' : 'deploy', units }); this.hooks.sound('order') }
+
+  /** Each frame: camera keys, screen edges, hover and cursor. */
+  update(dt: number) {
+    if (!this.s) return; const v = (1000 * dt) / this.cam.zoom, k = this.keys; let dx = +k.has('ArrowRight') - +k.has('ArrowLeft'), dy = +k.has('ArrowDown') - +k.has('ArrowUp')
+    if (this.edge && this.inside && this.mouse && !this.hooks.menu() && !this.touches.size && !this.pan) { const m = this.mouse, E = 8; if (m.x <= E) dx--; else if (m.x >= innerWidth - E) dx++; if (m.y <= E) dy--; else if (m.y >= innerHeight - E) dy++ }
+    if (dx || dy) { this.cam.x += dx * v; this.cam.y += dy * v } this.clamp(); if (this.pointer && this.mode === 'place') this.snap(this.pointer); this.cursor()
+  }
+  private cursor() {
+    let c = 'normal'; this.view.hover = -1; const s = this.s
+    if (s && this.pointer && !this.hooks.menu()) {
+      const g = this.ground(this.pointer), hover = this.from && this.box.style.display === 'block' ? -1 : this.view.pick(g.x, g.y, () => true), e = s.sim.entities.get(hover), house = !!e && this.mine(e) && !isUnit(e); this.view.hover = hover
+      if (this.pan) c = 'pan'; else if (this.mode === 'amove') c = 'amove'; else if (this.mode === 'repair' || this.mode === 'sell') c = house ? this.mode : 'no'; else if (this.mode === 'rejeu') c = 'attack'; else if (this.mode === 'place') c = 'normal'
+      else if (e && this.mine(e)) c = 'select'; else { c = this.context(g).kind; if (c === 'normal' && e) c = 'select' }
+    }
+    if (this.canvas.dataset.cursor !== c) { this.canvas.dataset.cursor = c; this.canvas.style.cursor = CURSORS[c] ?? CURSORS.normal }
+  }
+  get circle(): Circle | null { if (this.mode !== 'rejeu' || !this.pointer) return null; return { ...this.ground(this.pointer), r: 280, color: 0xb48aff } }
+}

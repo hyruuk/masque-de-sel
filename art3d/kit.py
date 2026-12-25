@@ -148,7 +148,7 @@ def M(key, army='red'):
         'iron': lambda: worn('iron', '#77707a', 0.6, 0.46, '#e0d6cb', 0.9, 0.5, 0.2, 'panels', (0.62, 0.38), 0.55),
         'dark': lambda: worn('dark', '#403a45', 0.5, 0.5, '#a89d98', 0.8, 0.3, 0.12),
         'paint': lambda: worn('paint' + army, a, 0.35, 0.5, '#b9a797', 0.95, 0.52, 0.3, 'panels', (0.42, 0.3), 0.7, 0.75),
-        'timber': lambda: worn('timber', '#7d5a42', 0.0, 0.72, '#caa37c', 0.7, 0, 0.12, 'planks', (1.9, 0.15), 0.9, 0.6),
+        'timber': lambda: worn('timber', '#7d5a42', 0.0, 0.78, '#caa37c', 0.8, 0, 0.38, 'planks', (1.1, 0.15), 1.1, 1.0),
         'stone': lambda: worn('stone', '#9a8a86', 0.0, 0.85, '#dccdbf', 0.7, 0, 0.35, 'bricks', (0.46, 0.2), 0.8, 0.55),
         'slate': lambda: worn('slate', '#4d4a63', 0.1, 0.5, '#9d98ae', 0.6, 0, 0.22, 'bricks', (0.2, 0.13), 0.9, 0.5),
         'slab': lambda: worn('slab', '#66544a', 0.0, 0.92, '#8d7a69', 0.6, 0, 0.45, 'panels', (0.49, 0.49), 0.8, 0.75),
@@ -347,12 +347,14 @@ def rivets(p0, p1, k, mat=None, r=0.03):
 
 
 def rock(r, loc, mat, seed, squash=0.7):
-    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1)
+    bm = bmesh.new(); big = r > 0.7; bmesh.ops.create_icosphere(bm, subdivisions=7 if big else 4, radius=1)
     o = Vector((seed * 3.1, seed * 1.7, seed * 0.9))
     for v in bm.verts:
         d = v.co.normalized(); k = 1 + 0.55 * noise.noise(d * 1.3 + o) + 0.3 * abs(noise.noise(d * 3.1 + o)) + 0.1 * noise.noise(d * 8 + o)
+        if big:  # weathered: ridges, ledges and pitting
+            k += 0.16 * (1 - abs(noise.noise(d * 5 + o)) * 3) + 0.05 * noise.noise(d * 17 + o) + 0.025 * noise.noise(d * 40 + o); led = d.z * 6 + noise.noise(d * 2 + o); k += 0.05 * (min(1, (led % 1) * 3) - .5)
         v.co = Vector((d.x * k, d.y * k, d.z * k * squash)) * r
-    return finish(bm, mat, loc)
+    return finish(bm, mat, loc, smooth=big)
 
 
 def crystal_cluster(loc, mat, seed, s=1.0):

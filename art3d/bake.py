@@ -1,6 +1,7 @@
 """Bakes game sprites: 16 headings (and walk frames) with their own ground shadow, same camera and sun as the map.
-Usage: blender -b --factory-startup -P bake.py -- OUTDIR NAME[,NAME...]"""
-import sys, os, math
+Units are baked red; tools/atlas.py recolours the paint and cloth for the teal army. Buildings are baked for both.
+Usage: blender -b --factory-startup -P bake.py -- OUTDIR NAME[,NAME...]   (env: HEADS=14,2 SAMPLES=8 FRAMES=1 for tests; existing images are kept)"""
+import sys, os, math, re, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 from mathutils import Vector
@@ -8,48 +9,59 @@ from kit import *
 import kit, assets as A
 
 PPU = 62  # pixels per world unit, shared with the map plate
-out, names = sys.argv[sys.argv.index('--') + 1:][:2]; ONLY = os.environ.get('HEADS')
-W = lambda f, army, **k: (lambda l, r: f(l, r, army, **k))
-UNITS = {}  # name: (maker, frame size in units, height of the frame centre, walk frames, headings)
+SAMPLES = int(os.environ.get('SAMPLES', 12)); ONLY = os.environ.get('HEADS'); LIMIT = int(os.environ.get('FRAMES', 99)); BUDGET = float(os.environ.get('BUDGET', 160)); START = time.time()
+LOOKS = {m[0]: (float(m[1]), int(m[2]) if m[2] else 1) for m in re.findall(r"^  '?([\w-]+)'?: \{ mid: ([\d.]+)(?:, walk: (\d+))?", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../src/render/looks.ts')).read(), re.M)}
+UNITS = {}  # name: (maker(army, step), army, frame size in units, height of the frame centre, walk frames, headings)
+def unit(name, make, span, look=None, heads=16):
+    mid, walk = LOOKS[look or name]; UNITS[name + '-red'] = (make, 'red', span, mid, walk, heads)
+O = (0, 0, 0)
+unit('pelerin', lambda a, t: A.pelerin(O, 0, a, False, t + .001), 4.8); unit('harponneur', lambda a, t: A.pelerin(O, 0, a, True, t + .001), 5.2)
+unit('fossoyeuse', lambda a, t: A.dame(O, 0, a, t + .001), 4.4); unit('veuve', lambda a, t: A.dame(O, 0, a, t + .001, True), 5.6)
+unit('racleuse', lambda a, t: A.racleuse(O, 0, a), 8.2); unit('skiff', lambda a, t: A.skiff(O, 0, a), 8.4); unit('brulesel', lambda a, t: A.brulesel(O, 0, a), 7.4); unit('carene', lambda a, t: A.carene(O, 0, a), 7.4)
+unit('corne', lambda a, t: A.corne(O, 0, a), 8.4); unit('bombarde', lambda a, t: A.bombarde(O, 0, a), 8.0); unit('bombarde-ancre', lambda a, t: A.bombarde(O, 0, a, True), 9.0, 'bombarde')
+unit('penitent', lambda a, t: A.penitent(O, 0, a, t), 9.6); unit('goeland', lambda a, t: A.goeland(O, 0, a), 13.6); unit('ossuaire', lambda a, t: A.ossuaire(O, 0, a, t), 16.0)
 for army in ('red', 'teal'):
-    UNITS['carene-' + army] = (W(A.carene, army), 7.4, .6, 1, 16)
-    UNITS['pelerin-' + army] = (W(A.pelerin, army), 4.0, .5, 6, 16)
-    UNITS['harponneur-' + army] = (W(A.pelerin, army, spear=True), 4.0, .5, 6, 16)
-UNITS['skiff-red'] = (W(A.skiff, 'red'), 8.4, 1.0, 1, 16); UNITS['racleuse-red'] = (W(A.racleuse, 'red'), 8.2, .8, 1, 16); UNITS['ossuaire-red'] = (W(A.ossuaire, 'red'), 16.0, 2.3, 1, 16)
-
-for n, f, rot, span, mid in (('nef', A.nef, -.32, 21, 2.2), ('condenseur', A.condenseur, .2, 13, 1.8), ('saline', A.saline, -.05, 14, 1.2), ('dortoir', A.dortoir, -.32, 12, 1.0), ('phare', A.phare, 0, 15, 1.8)):
-    UNITS[n] = ((lambda f, rot: lambda l, r: f(l, rot))(f, rot), span, mid, 1, 0)
-UNITS['epave-teal'] = (W(A.carene, 'teal'), 7.4, .6, 1, 4)
-for army in ('red', 'teal'): UNITS['mort-' + army] = (W(A.pelerin, army), 3.2, .1, 1, 6)
+    for n, f, span in (('nef', A.nef, 19), ('condenseur', A.condenseur, 13), ('saline', A.saline, 14), ('dortoir', A.dortoir, 12), ('phare', A.phare, 15), ('chantier', A.chantier, 13), ('forge', A.forge, 14), ('reliquaire', A.reliquaire, 17)):
+        UNITS[f'{n}-{army}'] = ((lambda f: lambda a, t: f(O, 0, a))(f), army, span, LOOKS[n][0], 1, 0)
+    UNITS['mort-' + army] = (lambda a, t: A.pelerin(O, 0, a), army, 3.2, .1, 1, 6)
+UNITS['epave-leger'] = (lambda a, t: A.char(A.brulesel(O, 0, a), 4, .3), 'red', 7.0, .6, 1, 4)
+UNITS['epave-lourd'] = (lambda a, t: A.char(A.carene(O, 0, a), 2, .25), 'red', 7.4, .6, 1, 4)
+UNITS['epave-colosse'] = (lambda a, t: A.char(A.ossuaire(O, 0, a), 5, .15), 'red', 14.0, 1, 1, 2)
+UNITS['ruine-petite'] = (lambda a, t: A.char(A.ruine(O, 0, a, 4, 3, 5), 1, 0, .4), 'red', 7.5, .6, 1, 0); UNITS['ruine-grande'] = (lambda a, t: A.char(A.ruine(O, 0, a, 6, 4, 3), 2, 0, .4), 'red', 9.5, .6, 1, 0)
+LAY = {'mort': ((0, 1.52, .3), (-.65, 0, .16)), 'epave-leger': ((.3, -.12, 0), (0, 0, -.16)), 'epave-lourd': ((.34, -.2, 0), (0, 0, -.26)), 'epave-colosse': ((.1, 1.25, 0), (-2.2, 0, .9))}
 
 def stage():
     sc = bpy.context.scene
     sun = bpy.data.lights.new('sun', 'SUN'); sun.energy = 5.4; sun.angle = .025; sun.color = (1, .74, .5)
     so = bpy.data.objects.new('sun', sun); sc.collection.objects.link(so); so.rotation_euler = Vector((.78, .36, -.72)).to_track_quat('-Z', 'Y').to_euler()
-    w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; bg = next(x for x in w.node_tree.nodes if x.type == 'BACKGROUND'); bg.inputs[0].default_value = (.34, .33, .58, 1); bg.inputs[1].default_value = 1.05
+    w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; bg = next(x for x in w.node_tree.nodes if x.type == 'BACKGROUND'); bg.inputs[0].default_value = (.34, .33, .58, 1); bg.inputs[1].default_value = 1.3
     cam = bpy.data.cameras.new('c'); cam.type = 'ORTHO'; co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co
-    sc.render.engine = 'CYCLES'; sc.cycles.samples = 20; sc.cycles.use_denoising = True; sc.cycles.max_bounces = 3; sc.render.film_transparent = True; sc.render.use_persistent_data = True
+    sc.render.engine = 'CYCLES'; sc.cycles.samples = SAMPLES; sc.cycles.use_denoising = True; sc.cycles.max_bounces = 3; sc.render.film_transparent = True; sc.render.use_persistent_data = True
     sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - High Contrast'; sc.view_settings.exposure = 0
     sc.render.image_settings.file_format = 'PNG'; sc.render.image_settings.color_mode = 'RGBA'
     kit._parent = None; f = box((60, 60, .01), (0, 0, -.012), M('slab'), bevel=0); f.is_shadow_catcher = True
     return sc, co
 
-for name in filter(None, names.split(',')):
-    make, span, mid, frames, heads = UNITS[name]; os.makedirs(f'{out}/{name}', exist_ok=True)
-    for fr in range(frames):
-        if len([q for q in os.listdir(f'{out}/{name}') if q.startswith(f'{fr:02d}-')]) >= max(1, heads): continue
-        reset(); sc, co = stage(); e = math.radians(50); d = Vector((0, -math.cos(e), math.sin(e))); co.data.ortho_scale = span
-        co.location = Vector((0, 0, mid)) + d * 40; co.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler(); sc.render.resolution_x = sc.render.resolution_y = int(round(span * PPU))
-        if frames > 1:
-            make0 = make; g = A.pelerin((0, 0, 0), 0, name.split('-')[1], name.startswith('harp'), fr / frames + .001)
-        else:
-            g = make((0, 0, 0), 0)
-        if name.startswith('mort'):
-            h0 = bpy.data.objects.new('lay', None); sc.collection.objects.link(h0); g.parent = h0; g.rotation_euler = (0, 1.52, .3); g.location = (-.65, 0, .16); g = h0
-        if name.startswith('epave'):
-            h0 = bpy.data.objects.new('lay', None); sc.collection.objects.link(h0); g.parent = h0; g.rotation_euler = (.34, -.2, 0); g.location = (0, 0, -.26); g = h0
-        if not heads:
-            sc.render.filepath = os.path.abspath(f'{out}/{name}/00-00.png'); bpy.ops.render.render(write_still=True)
-        for h in (range(heads) if not ONLY else [int(q) for q in ONLY.split(',')] if heads else []):
-            g.rotation_euler.z = h * 2 * math.pi / heads; sc.render.filepath = os.path.abspath(f'{out}/{name}/{fr:02d}-{h:02d}.png'); bpy.ops.render.render(write_still=True)
-if names: print('BAKED', names)
+if __name__ == '__main__':
+    out, names = sys.argv[sys.argv.index('--') + 1:][:2]
+    for name in filter(None, names.split(',')):
+        make, army, span, mid, frames, heads = UNITS[name]; os.makedirs(f'{out}/{name}', exist_ok=True); t0 = time.time(); done = 0
+        for fr in range(min(frames, LIMIT)):
+            todo = [h for h in ([int(q) for q in ONLY.split(',')] if ONLY and heads else range(max(1, heads))) if h < max(1, heads) and not os.path.exists(f'{out}/{name}/{fr:02d}-{h:02d}.png')]
+            if not todo: continue
+            reset(); A.dress(army); sc, co = stage(); e = math.radians(50); d = Vector((0, -math.cos(e), math.sin(e))); co.data.ortho_scale = span
+            co.location = Vector((0, 0, mid)) + d * 40; co.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler(); sc.render.resolution_x = sc.render.resolution_y = int(round(span * PPU))
+            rig = bpy.data.objects.new('rig', None); sc.collection.objects.link(rig); co.parent = rig; next(o for o in sc.objects if o.type == 'LIGHT').parent = rig  # camera and sun turn round the model: Cycles keeps its geometry
+            g = make(army, fr / frames if frames > 1 else None if name.startswith(('ossuaire', 'penitent')) else 0); lay = next((v for k, v in LAY.items() if name.startswith(k)), None)
+            if lay:
+                h0 = bpy.data.objects.new('lay', None); sc.collection.objects.link(h0); g.parent = h0; g.rotation_euler, g.location = lay; g = h0
+            bpy.context.view_layer.update(); r = top = 0  # the shadow ground covers the model and its shadow, nothing more: it is the costly part
+            for o in sc.objects:
+                if o.type in ('MESH', 'CURVE') and not o.is_shadow_catcher:
+                    for c in o.bound_box: v = o.matrix_world @ Vector(c); r = max(r, math.hypot(v.x, v.y)); top = max(top, v.z)
+            ground = next(o for o in sc.objects if getattr(o, 'is_shadow_catcher', False)); x0, x1, y1 = -r - .7, r + .7 + 1.09 * top, r + .7 + .5 * top; ground.parent = rig; ground.scale = ((x1 - x0) / 60, (y1 - x0) / 60, 1); ground.location = ((x0 + x1) / 2, (x0 + y1) / 2, -.012)
+            m = bpy.data.materials.new('ground'); m.use_nodes = True; b = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'); b.inputs['Base Color'].default_value = c4('#8d7666'); b.inputs['Roughness'].default_value = 1; ground.data.materials.clear(); ground.data.materials.append(m)
+            for h in todo:
+                if time.time() - START > BUDGET: print('PAUSED', name, done, flush=True); sys.exit(3)
+                rig.rotation_euler.z = -h * 2 * math.pi / heads if heads else 0; sc.render.filepath = os.path.abspath(f'{out}/{name}/{fr:02d}-{h:02d}.png'); bpy.ops.render.render(write_still=True); done += 1
+        print('BAKED', name, done, 'images', round(time.time() - t0), 's', flush=True)

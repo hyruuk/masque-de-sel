@@ -41,21 +41,24 @@ def terrain():
     def crack(scale, w):
         v = n.new('ShaderNodeTexVoronoi', feature='DISTANCE_TO_EDGE', voronoi_dimensions='2D'); n.link(wv.outputs[0], v.inputs['Vector']); v.inputs['Scale'].default_value = scale
         return n.math('SUBTRACT', 1.0, n.ramp(v.outputs[0], 0.0, w))
-    ridge0, small0 = crack(0.5, 0.05), crack(2.3, 0.05)
-    big, mid, fine = n.noise(co, 0.16, 5), n.noise(co, 1.1, 9, 0.65), n.noise(co, 9, 9, 0.75)
+    big = n.noise(co, 0.16, 5); zone = n.ramp(n.noise(co, 0.23, 4), .47, .53)
+    ridge0, small0 = crack(0.5, 0.05), n.mix(zone, crack(1.25, 0.035), crack(3.1, 0.06))  # wide plates here, fine crazing there
+    _, mid, fine = n.noise(co, 0.16, 5), n.noise(co, 1.1, 9, 0.65), n.noise(co, 9, 9, 0.75)
     st = n.new('ShaderNodeVectorMath', operation='MULTIPLY'); n.link(co, st.inputs[0]); st.inputs[1].default_value = (0.35, 1.1, 1)
     drift = n.ramp(n.math('ADD', n.noise(st.outputs[0], 0.42, 8, 0.6), n.math('MULTIPLY', fine, 0.12)), 0.5, 0.64); bare = n.math('SUBTRACT', 1.0, drift)
     ridge, small = n.math('MULTIPLY', ridge0, bare), n.math('MULTIPLY', small0, bare)
     salt = n.mix(mid, c4('#6f5a4e'), c4('#ad957f')); salt = n.mix(n.math('MULTIPLY', n.ramp(big, 0.42, 0.62), 0.55), salt, c4('#7d5747')); salt = n.mix(n.math('MULTIPLY', drift, n.math('ADD', 0.35, n.math('MULTIPLY', fine, 0.6))), salt, c4('#cbb8a4')); salt = n.mix(n.math('MULTIPLY', n.math('MULTIPLY', ridge, .4), n.ramp(big, .46, .6)), salt, c4('#c4b09b')); salt = n.mix(n.math('MULTIPLY', small, 0.35), salt, c4('#7c645a'))
-    soil = n.mix(fine, c4('#2c1a1a'), c4('#6e4436')); soil = n.mix(n.math('MULTIPLY', small, 0.6), soil, c4('#1a0f12'))
+    soil = n.mix(fine, c4('#32241f'), c4('#70533f')); soil = n.mix(n.math('MULTIPLY', small, 0.6), soil, c4('#1a0f12'))
     # Bare earth around the base with a ragged edge, as on the old maps.
     off = n.new('ShaderNodeVectorMath', operation='SUBTRACT'); n.link(co, off.inputs[0]); off.inputs[1].default_value = (BASE.x, BASE.y, 0)
     ln = n.new('ShaderNodeVectorMath', operation='LENGTH'); n.link(off.outputs[0], ln.inputs[0])
-    f = n.math('ADD', n.math('MULTIPLY', ln.outputs['Value'], -0.1), n.math('ADD', n.math('MULTIPLY', big, 1.1), n.math('MULTIPLY', mid, 0.9)))
-    earth = n.ramp(f, 0.02, 0.16); col = n.mix(earth, salt, soil)
+    f = n.math('ADD', n.math('MULTIPLY', ln.outputs['Value'], -0.1), n.math('ADD', n.math('MULTIPLY', big, 1.1), n.math('MULTIPLY', mid, 1.5)))
+    earth = n.math('MULTIPLY', n.ramp(f, 0.2, 0.62), n.math('SUBTRACT', 1.0, n.math('MULTIPLY', drift, 0.55))); col = n.mix(earth, salt, soil)
     steep = n.math('SUBTRACT', 1.0, n.ramp(nor.outputs[2], 0.55, 0.9)); rockc = n.mix(mid, c4('#2e2026'), c4('#8a5f50')); col = n.mix(steep, col, rockc)
     wet = n.math('SUBTRACT', 1.0, n.ramp(sep.outputs[2], -0.42, -0.12)); col = n.mix(wet, col, c4('#4a0d14'))
-    shore = n.math('MULTIPLY', n.ramp(sep.outputs[2], -0.32, -0.22), n.math('SUBTRACT', 1.0, n.ramp(sep.outputs[2], -0.2, -0.1))); col = n.mix(n.math('MULTIPLY', shore, 0.8), col, c4('#fff4e6'))
+    shore = n.math('MULTIPLY', n.ramp(sep.outputs[2], -0.32, -0.22), n.math('SUBTRACT', 1.0, n.ramp(sep.outputs[2], -0.2, -0.1))); po = n.new('ShaderNodeVectorMath', operation='SUBTRACT'); n.link(co, po.inputs[0]); po.inputs[1].default_value = (10.5, -8.6, 0); pl = n.new('ShaderNodeVectorMath', operation='LENGTH'); n.link(po.outputs[0], pl.inputs[0]); near = n.math('SUBTRACT', 1.0, n.ramp(pl.outputs['Value'], 6.0, 7.6))
+    damp = n.math('MULTIPLY', near, n.math('SUBTRACT', 1.0, n.ramp(sep.outputs[2], -0.12, 0.1))); col = n.mix(n.math('MULTIPLY', damp, 0.6), col, c4('#4a2a24'))
+    col = n.mix(n.math('MULTIPLY', n.math('MULTIPLY', shore, near), n.math('MULTIPLY', n.ramp(mid, .38, .6), 0.8)), col, c4('#e8d8c8'))
     n.put(b.inputs['Base Color'], col); n.put(b.inputs['Roughness'], n.math('SUBTRACT', 0.9, n.math('MULTIPLY', wet, 0.5)))
     h = n.math('ADD', n.math('ADD', n.math('MULTIPLY', ridge, n.math('MULTIPLY', n.ramp(big, .44, .6), 0.45)), n.math('MULTIPLY', small, -0.35)), n.math('ADD', n.math('ADD', n.math('MULTIPLY', drift, 0.8), n.math('MULTIPLY', fine, 0.6)), n.math('MULTIPLY', mid, 0.9)))
     bp = n.new('ShaderNodeBump'); bp.inputs['Strength'].default_value = 0.85; bp.inputs['Distance'].default_value = 0.13; n.link(h, bp.inputs['Height']); n.link(bp.outputs[0], b.inputs['Normal'])
@@ -117,7 +120,7 @@ def tracks(pts, gap=.68):
                 for lp, uv in zip(f.loops, ((0, pd), (1, pd), (1, dist), (0, dist))): lp[uvl].uv = uv
             prev, pd = row, dist
         finish(bm, TREAD)
-for p in ([(-8, -8), (-3, -8.6), (3.2, -9.3)], [(-2, -9), (-4, -7.8), (-4.2, -5), (-3, -2.4), (1, .4), (5, 1.6)], [(-3.5, -3), (0, -5.6), (3.9, -5)], [(-2.6, -1), (2, -2.0), (6.6, -.9)], [(26, 5.5), (21, 5.3), (17.2, 4.6)], [(26, 1.5), (22, .2), (18.6, .6)], [(25, -7), (20, -5.4), (16.4, -4)], [(27, -3), (20.2, -2.4)], [(-22, -9), (-15, -8.4), (-8, -8)], [(5, -14), (4, -11), (3.6, -9.3)]):
+for p in ([(-8, -8), (-3, -8.6), (3.2, -9.3)], [(-2, -9), (-4, -7.8), (-4.2, -5), (-3, -2.4), (1, .4), (5, 1.6)], [(-3.5, -3), (0, -5.6), (3.9, -5)], [(-2.6, -1), (2, -2.0), (6.6, -.9)], [(26, 5.5), (21, 5.3), (17.2, 4.6)], [(26, 1.5), (22, .2), (18.6, .6)], [(25, -7), (20, -5.4), (16.4, -4)], [(27, -3), (20.2, -2.4)], [(-22, -9), (-15, -8.4), (-8, -8)], [(5, -14), (4, -11), (3.6, -9.3)], [(-14, -7), (-11, -3), (-10.5, .2), (-6, .3), (-1, .2), (4, 1)], [(-6.5, -9), (-9.8, -7.4), (-11, -3)], [(-2.4, -6), (-3, -1), (-1.5, .8), (3, 1.4)]):
     tracks(p)
 for x, y, s in ((13.6, -2.9, 2.0), (15.6, 1.0, 1.7), (12.9, 3.6, 1.3), (10.8, -6.4, 1.1), (18.0, 7.0, 1.8), (6.8, -7.0, .9), (19, -7, 1.5)):
     kit._parent = None; o = box((2, 2, .001), (0, 0, 0), BURN, bevel=0); o.scale = (s, s * .9, 1); o.location = (x, y, ground_h(x, y) + .05); o.rotation_euler.z = r.uniform(0, 6)
@@ -168,6 +171,54 @@ for a, b in muz:
     flash(a, .55); tracer(a, b)
 for p, sz in () if PLATE else (((13.6, -2.7, 1.2), 1.0), ((15.4, 1.2, 1.0), .7), ((12.8, 3.6, .9), .5)):
     flash(p, sz, power=170); FX.pop()
+def seabed():
+    """What the ocean left behind: wrecks, dead coral, salt stacks, anchors and chains."""
+    kit._parent = None; q = random.Random(41)
+    mats = [worn('coral0', '#b98d7c', 0, .9, '#ecd9c8', .7, 0, .35, None, bump=.9, vary=.5), worn('coral1', '#6b3f4c', 0, .9, '#b98a86', .7, 0, .25, None, bump=.9, vary=.5), worn('coral2', '#c9b7a2', 0, .9, '#f2e6d6', .7, 0, .3, None, bump=.9, vary=.4)]
+    protos = []
+    for k in range(9):
+        cu = bpy.data.curves.new('coral', 'CURVE'); cu.dimensions = '3D'; cu.bevel_depth = 1; cu.bevel_resolution = 2; cu.use_fill_caps = True; fan = k % 3 == 0
+        def grow(p, d, ln, rad, depth):
+            pts = [p]; v = d.copy()
+            for _ in range(3): v = (v + Vector((q.gauss(0, .22), q.gauss(0, .06 if fan else .22), q.uniform(-.02, .16)))).normalized(); pts.append(pts[-1] + v * ln / 3)
+            s = cu.splines.new('NURBS'); s.points.add(3); s.use_endpoint_u = True; s.order_u = 3; s.resolution_u = 3
+            for i, c in enumerate(pts): s.points[i].co = (*c, 1); s.points[i].radius = rad * (1 - .1 * i)
+            if depth:
+                for _ in range(q.randint(2, 3)): grow(pts[-1], (v + Vector((q.gauss(0, .6), q.gauss(0, .12 if fan else .6), q.uniform(-.1, .3)))).normalized(), ln * q.uniform(.6, .85), rad * .68, depth - 1)
+        for _ in range(q.randint(2, 4)): grow(Vector((q.gauss(0, .12), q.gauss(0, .12), -.1)), Vector((q.gauss(0, .5), q.gauss(0, .15 if fan else .5), 1)).normalized(), q.uniform(.4, .6), .075, 3)
+        cu.materials.append(mats[k % 3]); protos.append(cu)
+    def clump(x, y, n, s):
+        for _ in range(n):
+            a, b = x + q.gauss(0, 1.0 * s), y + q.gauss(0, .8 * s); o = bpy.data.objects.new('coral', q.choice(protos)); sc.collection.objects.link(o); z = q.uniform(.45, 1.25) * s; o.scale = (z, z, z * q.uniform(.7, 1.1)); o.rotation_euler.z = q.uniform(0, 6.3); o.location = (a, b, ground_h(a, b))
+    free = lambda x, y: (Vector((x, y)) - BASE).length > 11.5 and not (0 < x < 27 and -7.5 < y < 7) and ((x - 10.5) / 6.4) ** 2 + ((y + 8.6) / 4) ** 2 > 1 and not (-5 < x < 6 and -13 < y < -6)
+    for _ in range(150):
+        x, y = q.uniform(-27, 27), q.uniform(-19, 15)
+        if free(x, y): clump(x, y, q.randint(2, 7), q.uniform(.6, 1.25))
+    for _ in range(60):  # low stubs even where armies walk
+        x, y = q.uniform(1, 26), q.uniform(-7, 7); clump(x, y, 1, .28)
+    stack = worn('stack', '#7a5a50', 0, .95, '#d9c4b0', .9, 0, .75, None, bump=1.2, vary=.7)
+    for k, (x, y, s) in enumerate(((-23.5, -3, 1.5), (-24.8, -5.5, 1.1), (-22, -16, 1.7), (-24, -17.3, 1.2), (4.5, -16.8, 1.4), (6.2, -17.8, 1.0), (24.5, -13.5, 1.7), (25.8, -11.6, 1.1), (23.2, 13.2, 1.8), (25.2, 12, 1.3), (-9, -16.6, .9))):
+        rock(s, (x, y, ground_h(x, y) + .5 * s), stack, 300 + k, 1.5)
+        for j in range(7): a = q.uniform(0, 6.3); u, v = x + s * 1.5 * math.cos(a), y + s * 1.3 * math.sin(a); rock(s * q.uniform(.15, .4), (u, v, ground_h(u, v)), stack, 340 + 9 * k + j, .8)
+    def wreck(x, y, rot, s, seed):
+        g = group('wreck', (x, y, ground_h(x, y) - .55 * s), rot, s); g.rotation_euler = (.34, -.1, rot); z = random.Random(seed); holes = {(z.randint(8, 42), z.randint(1, 12)) for _ in range(46)}
+        torn = lambda i, j: (int(i * 46) // 2, int(j * 14) // 2) in {(a // 2, b // 2) for a, b in holes} or (.36 < i < .47 and (j > .55 or j < .2))
+        hull(9.5, 3.4, 2.0, (0, 0, 0), M('timber'), gaps=torn)
+        for k in range(12):
+            u = -3.7 + k * .66; w = 1.55 * (1 if k < 8 else 1 - (k - 7) * .16); h = z.uniform(1.6, 2.7)
+            for t in (-1, 1): tube([(u, 0, .15), (u, t * w * .7, .45), (u, t * w, 1.2), (u, t * w * 1.02, h)], .085, M('timber'), .05)
+        for u, h, lean in ((-1.8, 3.6, .5), (1.2, 2.2, -.35)): cyl(.15, .1, h, (u, 0, .6), M('timber'), (lean, .16, 0), 10)
+        cyl(.1, .07, 4.4, (-1.6, -.6, 2.2), M('timber'), (1.35, .3, .6), 8); sail(1.7, 2.2, (-1.4, -1.5, 3.1), M('robe'), .3, .3, .9, seed); box((2.6, 2.0, .1), (-3.0, 0, 1.75), M('timber'), (0, .05, 0)); box((1.5, 2.2, 1.0), (-3.8, 0, 1.7), M('timber'), (0, .04, 0), .04, taper=.9)
+        kit._parent = None
+        for _ in range(34):
+            a, b = x + q.gauss(0, 3.4 * s), y + q.gauss(0, 2.4 * s); box((q.uniform(.5, 1.7), q.uniform(.1, .2), .06), (a, b, ground_h(a, b) + .04), M('timber'), (q.uniform(-.2, .2), q.uniform(-.2, .2), q.uniform(0, 3)), .01)
+        for _ in range(9): clump(x + q.gauss(0, 2.8 * s), y + q.gauss(0, 2 * s), 2, .8)
+    wreck(17.0, -14.2, .35, 1.0, 5); wreck(-18.6, -12.4, 2.65, .9, 6); wreck(-22, 5.4, 1.2, .7, 7)
+    # A leviathan-hunter's anchor, its chain half swallowed.
+    x, y = -1.6, -15.4; g = group('anchor', (x, y, ground_h(x, y) + .15), .5, 1.5); g.rotation_euler = (.12, .16, .5); cyl(.17, .13, 3.2, (0, 0, 0), M('iron'), (0, math.pi / 2, 0), 12); tube([(.6, -1.35, .1), (.1, -.8, 0), (-.12, 0, 0), (.1, .8, 0), (.6, 1.35, .1)], .17, M('iron'), .1); ring(.33, .075, (3.4, 0, 0), M('iron')); cyl(.09, .09, 1.9, (2.8, 0, -.95), M('timber'), (0, 0, 0), 8); kit._parent = None
+    for k in range(30):
+        a, b = 3.2 + k * .33, -13.0 + .8 * math.sin(k * .33) - k * .05; o = ring(.19, .05, (a, b, ground_h(a, b) + .06), M('iron'), (0 if k % 2 else 1.2, 0, .3)); o.scale = (1.35, .8, 1)
+
 def burst(x, y, s, fire, lean=.9, seed=0, tall=2.6, dens=5.0):
     m = bpy.data.materials.new('vol'); m.use_nodes = True; m.node_tree.nodes.clear(); n = N(m); o = n.new('ShaderNodeOutputMaterial'); v = n.new('ShaderNodeVolumePrincipled'); n.link(v.outputs[0], o.inputs['Volume'])
     tc = n.new('ShaderNodeTexCoord'); sp = n.new('ShaderNodeSeparateXYZ'); n.link(tc.outputs['Object'], sp.inputs[0]); z = sp.outputs[2]
@@ -181,6 +232,7 @@ def burst(x, y, s, fire, lean=.9, seed=0, tall=2.6, dens=5.0):
         n.put(v.inputs['Emission Strength'], n.math('MULTIPLY', n.math('POWER', core, 1.6), fire / s)); n.put(v.inputs['Emission Color'], n.mix(core, c4('#ff3a08'), c4('#ffb052')))
     kit._parent = None; bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bmesh.ops.scale(bm, verts=bm.verts, vec=(3.6 + lean * 2, 3.4, tall)); bmesh.ops.translate(bm, verts=bm.verts, vec=(lean * .9, 0, tall / 2)); b = finish(bm, m, (x, y, ground_h(x, y))); b.scale = (s, s, s)
 if PLATE: burst = none
+seabed()
 burst(13.6, -2.7, 1.5, 260, seed=1, tall=3.0); burst(15.4, 1.2, 1.15, 230, seed=2); burst(12.8, 3.6, .9, 220, seed=3)
 burst(14.6, -4.6, .8, 90, seed=4, tall=3.4, dens=6); burst(18, 7, .9, 0, seed=5, tall=3.4, dens=3)
 for x, y, s in ((-14.35, 1.0, .5),): pass
@@ -192,7 +244,7 @@ from bpy_extras.object_utils import world_to_camera_view
 sun = bpy.data.lights.new('sun', 'SUN'); sun.energy = 5.4; sun.angle = 0.025; sun.color = (1.0, 0.74, 0.5)
 so = bpy.data.objects.new('sun', sun); sc.collection.objects.link(so); so.rotation_euler = Vector((0.78, 0.36, -0.72)).to_track_quat('-Z', 'Y').to_euler()
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; bg = next(x for x in w.node_tree.nodes if x.type == 'BACKGROUND')
-bg.inputs[0].default_value = (0.34, 0.33, 0.58, 1); bg.inputs[1].default_value = 1.05
+bg.inputs[0].default_value = (0.34, 0.33, 0.58, 1); bg.inputs[1].default_value = 1.3
 
 cam = bpy.data.cameras.new('c'); cam.type = 'ORTHO'; cam.ortho_scale = 41; co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co
 elev = math.radians(50); aim = Vector((1.4, -1.0, 0)); d = Vector((0, -math.cos(elev), math.sin(elev))); co.location = aim + d * 70; co.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler(); cam.clip_end = 300
