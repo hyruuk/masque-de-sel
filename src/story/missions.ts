@@ -1,11 +1,16 @@
-// The campaign, first five missions. Conventions, applied by run.ts:
+// The campaign, act one and the start of act two. Conventions, applied by run.ts:
 // - x, y are cells: centre of the group, or of the building. Nothing exists on the map but what `start` lists.
-// - Goals run together, except `survive`: its clock starts once every required goal before it has been met.
+// - Goals run together, except `survive`: its clock starts once every required goal before it has been met,
+//   and a `destroy` listed after a `survive` counts only once that one is met.
 // - `relics` must still be true at the end; the other goals, once met, stay met.
+// - Choices, columns, gifts and escorts: see StoryMission in run.ts.
 // - A trigger fires once. `goal` with `at`: that many seconds after the goal. Enemy troops from a trigger march on the player.
-import type { Mission } from '../sim/types.ts'
+import { deadSoFar, heard, type StoryMission } from './run.ts'
 
-export const MISSIONS: Mission[] = [
+/** The road across the Estran, from the salt yards to the western gate. */
+const LANE = [{ x: 57, y: 21 }, { x: 46, y: 29 }, { x: 41, y: 38 }, { x: 36, y: 43 }, { x: 29, y: 47 }, { x: 12, y: 49 }, { x: 3, y: 50 }]
+
+export const MISSIONS: StoryMission[] = [
   {
     id: 'premiere-nuit', title: 'La première nuit', place: 'L’Estran, trois heures avant l’aube', map: 'estran', ai: null, salt: [0, 0], allow: [],
     briefing: [
@@ -87,7 +92,7 @@ export const MISSIONS: Mission[] = [
       { text: 'Onglet Bâtiments : commander un Condenseur, puis le poser près de la Nef', goal: { kind: 'build', def: 'condenseur', count: 1 } },
       { text: 'Bâtir une Saline, si possible du côté du sel', goal: { kind: 'build', def: 'saline', count: 1 } },
       { text: 'Bâtir un Dortoir et y former des troupes', goal: { kind: 'build', def: 'dortoir', count: 1 } },
-      { text: 'Récolter 2 500 sels', goal: { kind: 'mine', amount: 2500 } },
+      { text: 'Récolter 4 500 sels', goal: { kind: 'mine', amount: 4500 } },
       { text: 'Bâtir un Chantier à voiles', goal: { kind: 'build', def: 'chantier', count: 1 }, optional: true },
     ],
     start: [
@@ -104,8 +109,8 @@ export const MISSIONS: Mission[] = [
         { who: 'cilice', text: 'Le Dortoir est plein. Ils dorment par deux, pour économiser les couvertures. J’ai trouvé ça très raisonnable.' },
         { who: 'ysolde', text: 'Ne changez jamais, mon frère.', mood: 'rire' },
       ] },
-      { at: 100, say: [{ who: 'douairiere', text: 'Vos Carènes, ma chère. Les équipages sont offerts avec. Surtout, ne les changez pas.', mood: 'rire' }], spawn: [{ def: 'carene', army: 0, x: 24, y: 48, n: 2 }] },
-      { at: 135, say: [
+      { goal: 2, at: 12, say: [{ who: 'douairiere', text: 'Vos Carènes, ma chère. Les équipages sont offerts avec. Surtout, ne les changez pas.', mood: 'rire' }], spawn: [{ def: 'carene', army: 0, x: 24, y: 48, n: 2 }] },
+      { goal: 2, at: 40, say: [
         { who: 'passeuse', text: '… mais assieds-toi, il y en a pour deux.', mood: 'echo' },
         { who: 'saumure', text: 'Tu as l’air ailleurs. Qu’est-ce qu’il raconte, ton bout de bois ? Rien ? Parfait.', mood: 'froid' },
       ] },
@@ -116,7 +121,6 @@ export const MISSIONS: Mission[] = [
     victory: [
       { who: 'vigie', text: 'Quatre-vingt mille ! Ils ont mangé, ils ont dormi, ils demandent qui on attaque !', mood: 'rire' },
       { who: 'cilice', text: 'J’ai proposé une partie de cartes, pour les occuper. Ils ont mangé les cartes.' },
-      { who: 'ysolde', text: 'Une ville en une journée. D’ordinaire, pour ruiner autant de monde, il faut un mariage.' },
       { who: 'saumure', text: 'Hier, ils voulaient te voir. Aujourd’hui, ils ont faim. Demain, ils auront raison.', mood: 'froid' },
     ],
     defeat: [
@@ -317,6 +321,209 @@ export const MISSIONS: Mission[] = [
     defeat: [
       { who: 'vigie', text: 'Ils avancent sans nous. Ils n’ont même pas vu qu’on était tombés.', mood: 'peur' },
       { who: 'saumure', text: 'Alors relève-toi, mon chou. Qu’ils aient au moins quelqu’un à suivre.' },
+    ],
+  },
+  {
+    id: 'lettre-de-course', title: 'Lettre de course', place: 'L’Estran, une nuit sans lune', map: 'estran', ai: null, salt: [0, 0], allow: [],
+    briefing: [
+      { who: 'ysolde', text: 'Ce soir, ni sermon ni tambour. On fait mon métier. On vole.', mood: 'rire' },
+      { who: 'cilice', text: 'On réquisitionne ?' },
+      { who: 'ysolde', text: 'On vole, mon frère. Réquisitionner, c’est voler avec un tampon.' },
+      { who: 'ysolde', text: 'Six Racleuses de Varangue, pleines, vont vers l’ouest par la piste. Si une seule passe, tout est perdu.' },
+      { who: 'vigie', text: 'Elles partent deux par deux ! En se donnant presque la main !', mood: 'rire' },
+      { who: 'ysolde', text: 'Les Harponneurs au bord de la piste, les skiffs en chasse. Une embuscade, c’est un mariage bien organisé.' },
+      { who: 'loriol', text: 'Maître Loriol, greffière d’Archère. Signez ma lettre de course : vos vols deviennent des prises.' },
+      { who: 'loriol', text: 'La table et l’encre sont au phare du sud. J’y joins deux Carènes. Rien ne vous oblige. C’est noté aussi.' },
+      { who: 'ysolde', text: 'Ne signez jamais rien la nuit. C’est ainsi que j’ai été fiancée.', mood: 'froid' },
+      { who: 'saumure', text: 'Depuis Belle-Épave, on m’apporte des poupées à ton effigie. J’en ai trente. Elles sourient toutes.', mood: 'froid' },
+      { who: 'ysolde', text: 'On y va ? J’ai mis du noir. C’est pour le travail.' },
+    ],
+    goals: [
+      { text: 'Couler les six Racleuses avant qu’elles sortent à l’ouest', goal: { kind: 'destroy', def: 'racleuse' } },
+      { text: 'Signer la lettre d’Archère, au phare du sud : deux Carènes, et une signature', goal: { kind: 'reach', x: 57, y: 51, r: 3 }, optional: true },
+    ],
+    start: [
+      { def: 'harponneur', army: 0, x: 44, y: 49, n: 12 },
+      { def: 'pelerin', army: 0, x: 48, y: 50, n: 8 },
+      { def: 'fossoyeuse', army: 0, x: 50, y: 48, n: 2 },
+      { def: 'veuve', army: 0, x: 46, y: 47, n: 3 },
+      { def: 'skiff', army: 0, x: 42, y: 51, n: 5 },
+      { def: 'phare', army: 1, x: 73, y: 18, n: 1 },
+      { def: 'phare', army: 1, x: 56, y: 13, n: 1 },
+      { def: 'pelerin', army: 1, x: 58, y: 53, n: 3 },
+    ],
+    convoys: [
+      { at: 50, cargo: 'racleuse', path: LANE, troops: [{ def: 'racleuse', x: 60, y: 17, n: 2 }, { def: 'pelerin', x: 57, y: 20, n: 5 }, { def: 'harponneur', x: 60, y: 21, n: 1 }] },
+      { at: 120, cargo: 'racleuse', path: LANE, troops: [{ def: 'racleuse', x: 66, y: 17, n: 2 }, { def: 'pelerin', x: 64, y: 21, n: 6 }, { def: 'skiff', x: 69, y: 21, n: 2 }] },
+      { at: 190, cargo: 'racleuse', path: LANE, troops: [{ def: 'racleuse', x: 74, y: 12, n: 2 }, { def: 'carene', x: 78, y: 17, n: 2 }, { def: 'pelerin', x: 78, y: 21, n: 6 }] },
+    ],
+    triggers: [
+      { at: 6, say: [{ who: 'ysolde', text: 'Postez-vous en travers de la piste, au nord-ouest, et attendez. Une embuscade qui bouge, c’est un défilé.' }] },
+      { at: 50, say: [{ who: 'vigie', text: 'Premier convoi ! Il descend la piste ! Il ne sait pas ! Je peux leur faire signe ? Non ?', mood: 'rire' }] },
+      { event: 'firstblood', say: [{ who: 'cilice', text: 'Le chauffeur m’a demandé un reçu. Je le lui ai mis dans la poche.' }] },
+      { goal: 1, mark: 'lettre-signee', say: [
+        { who: 'loriol', text: 'Signé, daté, séché. Voici vos chars. Vous avez une belle écriture : nous la reconnaîtrons.' },
+        { who: 'ysolde', text: 'C’est au mot près ce qu’avait dit mon fiancé.' },
+      ], spawn: [{ def: 'carene', army: 0, x: 53, y: 49, n: 2 }], to: { x: 46, y: 48 } },
+      { at: 80, say: [{ who: 'ysolde', text: 'Visez les chenilles. Épargnez le sel, et la conductrice de gauche : elle m’a souri.' }] },
+      { at: 155, say: [{ who: 'cilice', text: 'Les conductrices demandent à nous suivre. Il paraît que la paie est pire en face.' }] },
+      { at: 105, say: [{ who: 'passeuse', text: '… et si on leur disait simplement que c’est fini ?', mood: 'echo' }] },
+      { at: 120, say: [{ who: 'ysolde', text: 'Deuxième convoi. Il accélère en me voyant. J’ai l’habitude.' }] },
+      { at: 190, say: [{ who: 'bassegarde', text: 'Dernier convoi ! J’y suis en personne ! Ne tirez pas sur la voiture à franges !', mood: 'peur' }] },
+    ],
+    get victory() { return heard([
+      { who: 'bassegarde', text: 'Dixième médaille. Je ne peux plus lever le bras. C’est mon médecin qui salue.' },
+      { who: 'vigie', text: 'Ceux de Belle-Épave demandent du sel. J’en garde un sac pour les vivants ?' },
+      { who: 'saumure', text: 'Il n’en reste pas, ma fille.', mood: 'froid' },
+      { who: 'vigie', text: 'Si. Quatre cent douze. J’ai compté.', mood: 'peur' },
+      { who: 'ysolde', text: 'Une chose, avant qu’on vous l’écrive. Le poignard, dans la Passeuse. C’était le mien.', mood: 'froid' },
+      { who: 'ysolde', text: 'On me l’avait pris. Rien ne vous force à me croire. Rien ne vous force à être elle, non plus.', mood: 'froid' },
+      { who: 'loriol', text: 'C’est noté.', if: 'lettre-signee' },
+    ]) },
+    defeat: [
+      { who: 'ysolde', text: 'Raté. Je dirai que nous étions en repérage. Je l’ai dit de trois maris.' },
+      { who: 'saumure', text: 'Remets-toi en travers de la route, mon chou. C’est tout ce qu’on te demande.' },
+    ],
+  },
+  {
+    id: 'etrennes', title: 'Les Étrennes', place: 'Les Récifs, dernière nuit de l’année', map: 'recif', ai: null, salt: [3500, 0],
+    briefing: [
+      { who: 'vigie', text: 'Un navire entre dans le camp ! Tout en nacre ! Et nos sentinelles lui tiennent la porte !', mood: 'peur' },
+      { who: 'cilice', text: 'Elle m’a tendu son manteau. Je l’ai pris. Je ne sais pas pourquoi je l’ai pris.' },
+      { who: 'douairiere', text: 'Ne vous levez pas. Ah. Vous ne comptiez pas vous lever.', mood: 'rire' },
+      { who: 'saumure', text: 'Hermance. Tu as maigri. C’est la conscience ?', mood: 'froid' },
+      { who: 'douairiere', text: 'C’est le deuil, ma bonne. Le noir ne m’allait pas : j’ai décidé que la Passeuse était vivante.' },
+      { who: 'douairiere', text: 'Bonsoir, Ysolde. Vous portez encore ma boucle d’oreille.' },
+      { who: 'ysolde', text: 'Je n’ai pas trouvé où la jeter.', mood: 'froid' },
+      { who: 'douairiere', text: 'Et vous, chère ressuscitée. Comme vous vous tenez droite, depuis que vous êtes morte.', mood: 'rire' },
+      { who: 'douairiere', text: 'C’est la nuit des étrennes : je vous offre une armée. Elle est à vous. Jusqu’à minuit, cela va sans dire.' },
+      { who: 'cilice', text: 'Elle l’a pourtant dit.' },
+      { who: 'ysolde', text: 'À minuit, tous ses cadeaux se retournent. Usez-les avant, loin de la maison. En première ligne, par exemple.', mood: 'froid' },
+      { who: 'saumure', text: 'Finis tout, mon chou. C’est malpoli de laisser.', mood: 'froid' },
+    ],
+    goals: [
+      { text: 'Tenir jusqu’à minuit. Les troupes offertes changeront alors de camp : sers-t’en avant, loin de la Nef', goal: { kind: 'survive', seconds: 240 } },
+      { text: 'Détruire la Libéralité, l’Ossuaire de la Douairière, une fois minuit passé', goal: { kind: 'destroy', def: 'ossuaire' } },
+    ],
+    start: [
+      { def: 'nef', army: 0, x: 10, y: 25, n: 1 },
+      { def: 'condenseur', army: 0, x: 8, y: 14, n: 1 },
+      { def: 'condenseur', army: 0, x: 14, y: 9, n: 1 },
+      { def: 'dortoir', army: 0, x: 13, y: 14, n: 1 },
+      { def: 'saline', army: 0, x: 10, y: 34, n: 1 },
+      { def: 'chantier', army: 0, x: 12, y: 19, n: 1 },
+      { def: 'racleuse', army: 0, x: 6, y: 30, n: 1 },
+      { def: 'pelerin', army: 0, x: 18, y: 24, n: 8 },
+      { def: 'harponneur', army: 0, x: 16, y: 28, n: 10 },
+      { def: 'fossoyeuse', army: 0, x: 15, y: 30, n: 2 },
+      { def: 'pelerin', army: 1, x: 48, y: 21, n: 5 },
+      { def: 'harponneur', army: 1, x: 48, y: 25, n: 3 },
+    ],
+    triggers: [
+      { at: 15, gift: true, to: { x: 19, y: 25 }, say: [{ who: 'douairiere', text: 'Huit Pèlerins. Ils ont chacun une mère : j’ai joint les adresses.' }], spawn: [{ def: 'pelerin', army: 0, x: 25, y: 24, n: 8 }] },
+      { at: 45, spawn: [{ def: 'pelerin', army: 1, x: 46, y: 24, n: 5 }] },
+      { at: 70, gift: true, to: { x: 20, y: 26 }, say: [{ who: 'douairiere', text: 'Deux Carènes. N’ouvrez pas la soute, c’est pour minuit.' }], spawn: [{ def: 'carene', army: 0, x: 25, y: 24, n: 2 }] },
+      { at: 100, spawn: [{ def: 'pelerin', army: 1, x: 46, y: 24, n: 6 }, { def: 'skiff', army: 1, x: 46, y: 21, n: 1 }] },
+      { at: 122, gift: true, to: { x: 20, y: 24 }, say: [
+        { who: 'douairiere', text: 'Deux Brûle-sel. Il fait si froid chez vous, Ysolde, depuis que je n’y suis plus.' },
+        { who: 'ysolde', text: 'J’ai repris des couvertures.', mood: 'froid' },
+      ], spawn: [{ def: 'brulesel', army: 0, x: 25, y: 24, n: 2 }] },
+      { at: 142, say: [{ who: 'cilice', text: 'Les invités chantent avec les nôtres. Dois-je leur dire l’heure ?' }] },
+      { at: 155, spawn: [{ def: 'pelerin', army: 1, x: 46, y: 24, n: 5 }, { def: 'carene', army: 1, x: 47, y: 21, n: 1 }] },
+      { at: 170, gift: true, to: { x: 22, y: 25 }, say: [{ who: 'douairiere', text: 'Et mon propre navire, la Libéralité. Dites bonjour à mon grand-oncle, il fait partie de la coque.' }], spawn: [{ def: 'ossuaire', army: 0, x: 25, y: 24, n: 1 }] },
+      { at: 219, say: [{ who: 'vigie', text: 'Minuit dans vingt secondes ! Dix-neuf ! Dix-sept ! Je compte mal quand on me regarde !', mood: 'peur' }] },
+      { goal: 0, reclaim: 'cadeaux-gardes', say: [{ who: 'douairiere', text: 'Minuit. Mes enfants, on rentre.', mood: 'froid', first: true }] },
+      { goal: 0, at: 14, say: [{ who: 'ysolde', text: 'La Libéralité a retrouvé son camp. Rendez-la à Madame en petits morceaux.' }], spawn: [{ def: 'pelerin', army: 1, x: 46, y: 24, n: 4 }] },
+    ],
+    get victory() { return heard([
+      { who: 'vigie', text: 'Le grand navire est tombé ! Et Elle n’était pas dedans ! Enfin, l’autre Elle !', mood: 'rire' },
+      { who: 'douairiere', text: 'Vous cassez tout ce qu’on vous prête. Je vous adore. À très bientôt.', mood: 'rire' },
+      { who: 'ysolde', text: 'Elle a laissé ses gants. Elle n’oublie jamais rien.', mood: 'froid' },
+      { who: 'saumure', text: 'Alors brûle-les.', mood: 'froid' },
+      { who: 'ysolde', text: 'Demain.' },
+      { who: 'cilice', text: 'À minuit, les invités ont tiré en s’excusant. J’ai reconnu mes tournures.', if: 'cadeaux-gardes' },
+      { who: 'cilice', text: 'Nous avons mis les invités devant. C’était très efficace. Personne n’a eu à rentrer.', unless: 'cadeaux-gardes' },
+      { who: 'cilice', text: 'J’ai gardé les adresses des mères. Qui écrit ?', mood: 'froid' },
+    ]) },
+    defeat: [
+      { who: 'douairiere', text: 'Il reste du gâteau, si quelqu’un respire encore.', mood: 'rire' },
+      { who: 'ysolde', text: 'La prochaine fois, ses cadeaux dorment dehors. J’aurais dû faire pareil.' },
+    ],
+  },
+  {
+    id: 'piece-a-conviction', title: 'Pièce à conviction', place: 'Belle-Épave, ce qu’il en reste', map: 'naufrage', ai: null, salt: [0, 0], allow: [], bearer: 'racleuse', either: true,
+    get briefing() { const dead = deadSoFar('piece-a-conviction'); return heard([
+      { who: 'loriol', text: 'Archère contre le Masque. Pièce numéro un : un corps de femme, cinquante-deux ans, très bien conservé.' },
+      { who: 'saumure', text: 'Elle l’a volée. Dans mon sel. Sous mon nez.', mood: 'colere' },
+      { who: 'loriol', text: dead > 1 ? `Depuis la première nuit, vous avez perdu ${dead} des vôtres. J’ai les noms. Et vous ?` : 'Vous dites n’avoir perdu personne. J’ai pourtant une liste de noms. Et vous ?' },
+      { who: 'loriol', text: 'Audience publique demain, sur la grand-place. Venez avec votre visage.', mood: 'froid' },
+      { who: 'vigie', text: 'Je comprends pas. C’est qui, la dame morte ? Elle, Elle est là. Je la vois.', mood: 'peur' },
+      { who: 'saumure', text: 'Une fausse, ma fille. Une très bonne fausse.', mood: 'froid' },
+      { who: 'ysolde', text: 'Nous l’avons reprise cette nuit. Reste à la sortir de la ville.' },
+      { who: 'cilice', text: 'La maison Racle et Sœur conduira. Elles font le sel, les déménagements et les enterrements. Même tarif.' },
+      { who: 'loriol', text: 'Vous m’avez signé une lettre. Article neuf : libre passage de mes gens chez vous. Ils y sont.', if: 'lettre-signee' },
+      { who: 'ysolde', text: 'Vous n’avez rien signé, l’autre nuit. Deux vieux amis à moi trouvent ça élégant. Ils ont des Carènes.', unless: 'lettre-signee' },
+      { who: 'cilice', text: 'Si les pèlerins voient le corbillard, ils suivront.' },
+      { who: 'saumure', text: 'Alors qu’il soit discret.' },
+      { who: 'cilice', text: 'Il est rouge. Avec des bougies.' },
+      { who: 'saumure', text: 'Au lac, la saumure l’efface. À l’ouest, l’Ossuaire l’attend, et on ne parlera plus que d’elle. Choisis en route.', mood: 'froid' },
+    ]) },
+    goals: [
+      { text: 'Détruire les deux batteries qui tiennent la route', goal: { kind: 'destroy', def: 'phare' } },
+      { text: 'Puis, au choix : mener le corbillard au lac, à l’est : la Passeuse disparaît', goal: { kind: 'reach', x: 73, y: 19, r: 2 } },
+      { text: 'Ou le mener à la Nef, au nord-ouest, bien plus loin : elle devient une relique', goal: { kind: 'reach', x: 19, y: 10, r: 3 } },
+    ],
+    start: [
+      { def: 'nef', army: 0, x: 12, y: 10, n: 1 },
+      { def: 'racleuse', army: 0, x: 45, y: 47, n: 1 },
+      { def: 'pelerin', army: 0, x: 56, y: 41, n: 9 },
+      { def: 'harponneur', army: 0, x: 56, y: 44, n: 6 },
+      { def: 'fossoyeuse', army: 0, x: 47, y: 44, n: 3 },
+      { def: 'skiff', army: 0, x: 60, y: 47, n: 2 },
+      { def: 'carene', army: 0, x: 60, y: 42, n: 2, unless: 'lettre-signee' },
+      { def: 'phare', army: 1, x: 55, y: 28, n: 1 },
+      { def: 'phare', army: 1, x: 56, y: 37, n: 1 },
+      { def: 'veuve', army: 1, x: 58, y: 26, n: 2 },
+      { def: 'pelerin', army: 1, x: 55, y: 31, n: 4 },
+      { def: 'harponneur', army: 1, x: 57, y: 29, n: 3 },
+      { def: 'pelerin', army: 1, x: 55, y: 20, n: 6 },
+      { def: 'pelerin', army: 1, x: 68, y: 24, n: 5 },
+      { def: 'harponneur', army: 1, x: 70, y: 21, n: 3 },
+      { def: 'harponneur', army: 1, x: 53, y: 14, n: 5 },
+      { def: 'veuve', army: 1, x: 44, y: 10, n: 2 },
+      { def: 'pelerin', army: 1, x: 36, y: 9, n: 6 },
+      { def: 'harponneur', army: 1, x: 29, y: 9, n: 3 },
+      { def: 'harponneur', army: 1, x: 62, y: 24, n: 4, if: 'lettre-signee' },
+    ],
+    triggers: [
+      { at: 5, say: [{ who: 'loriol', text: 'J’ai fait relever les deux batteries. Elles ne saluent plus.', mood: 'froid' }, { who: 'ysolde', text: 'Dégagez la route d’abord, le corbillard ensuite. S’il brûle, il n’y aura plus rien à cacher. Ni nous.' }] },
+      { at: 10, follow: true, say: [{ who: 'foule', text: 'C’est qui ? C’est Elle ?' }], spawn: [{ def: 'pelerin', army: 0, x: 50, y: 48, n: 4 }] },
+      { at: 22, follow: true, say: [
+        { who: 'vigie', text: 'Je leur ai dit de rentrer ! Ils m’ont donné une bougie !', mood: 'peur' },
+      ], spawn: [{ def: 'pelerin', army: 0, x: 50, y: 48, n: 5 }] },
+      { at: 38, follow: true, spawn: [{ def: 'pelerin', army: 0, x: 50, y: 48, n: 6 }], say: [{ who: 'loriol', text: 'Vous faites suivre un cercueil par une foule, la nuit, en silence. Je n’ai presque rien à ajouter.' }] },
+      { event: 'firstblood', say: [{ who: 'cilice', text: 'Il avait une convocation. Je lui ai tamponné sa présence.' }] },
+      { at: 48, say: [{ who: 'loriol', text: 'Huissiers, à l’est. Ils viennent récupérer la pièce. Vivante ou non, elle est cataloguée.' }], spawn: [{ def: 'pelerin', army: 1, x: 72, y: 34, n: 6 }, { def: 'harponneur', army: 1, x: 73, y: 38, n: 2 }] },
+      { at: 56, follow: true, say: [{ who: 'cilice', text: 'Ils se mettent entre elle et les balles. Je leur ai dit que ce n’était plus nécessaire. Ils ont dit que si.' }], spawn: [{ def: 'pelerin', army: 0, x: 50, y: 48, n: 7 }] },
+      { at: 64, say: [{ who: 'passeuse', text: '… rentrez chez vous, il est tard. Allez, rentrez.', mood: 'echo' }] },
+      { at: 110, follow: true, spawn: [{ def: 'pelerin', army: 0, x: 50, y: 48, n: 8 }] },
+      { at: 125, spawn: [{ def: 'goeland', army: 1, x: 76, y: 32, n: 2 }] },
+      { goal: 1, mark: 'corps-rendu' },
+      { goal: 2, mark: 'corps-garde' },
+    ],
+    get victory() { return heard([
+      { who: 'vigie', text: 'La saumure l’a prise. Ça a fait un petit bruit. Comme quelqu’un qui enlève ses chaussures.', if: 'corps-rendu', mood: 'peur' },
+      { who: 'saumure', text: 'Bien. Elle avait toujours mal aux pieds.', if: 'corps-rendu', mood: 'froid' },
+      { who: 'foule', text: 'Elle est deux ! Elle est deux !', if: 'corps-garde' },
+      { who: 'vigie', text: 'Il y en a une qui marche et une qui ne ment pas. Laquelle je suis ?', if: 'corps-garde', mood: 'peur' },
+      { who: 'cilice', text: 'Je l’ai portée. J’ai revu la plaie. Je dois vous dire : elle était morte avant le couteau.', mood: 'froid' },
+      { who: 'ysolde', text: 'Depuis quand le savez-vous ?', mood: 'froid' },
+      { who: 'cilice', text: 'Depuis la première nuit. On ne me l’avait pas demandé.' },
+      { who: 'saumure', text: 'Ta hache rouille encore, mon frère.', mood: 'froid' },
+    ]) },
+    defeat: [
+      { who: 'cilice', text: 'Le corbillard a brûlé. La maison Racle et Sœur demande qui paie.' },
+      { who: 'saumure', text: 'On recommence. Les morts sont patients, c’est leur seule qualité.' },
     ],
   },
 ]

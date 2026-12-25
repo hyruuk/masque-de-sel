@@ -62,7 +62,7 @@ export const CAST = {
     voice: 'Nette, sans adjectif. Vous cite, avec la date.',
   },
   sterne: {
-    name: 'Sterne', title: 'Houlière, guide sans maître', faction: 'Houlières', from: 7,
+    name: 'Sterne', title: 'Houlière, guide sans maître', faction: 'Houlières', from: 9,
     look: 'Quarante-cinq ans, trapue, peau sombre, un œil laiteux, cheveux gris en natte. Ciré gris-vert, bâton de sonde sur l’épaule. Elle regarde le sol, jamais vous.',
     voice: 'Presque muette. Répond à la question que vous auriez dû poser.',
   },

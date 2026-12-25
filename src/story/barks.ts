@@ -25,9 +25,9 @@ export const BARKS: Record<string, Bark> = {
   },
   veuve: { // every shot is a marriage ending
     select: ['Mes condoléances. À qui ?', 'Chut. Je suis en deuil.'],
-    order: ['Je glisse.', 'On ne m’entendra pas. Mon mari non plus n’a rien entendu.'],
+    order: ['J’y vais. En noir, comme toujours.', 'On ne m’entendra pas. Mon mari non plus n’a rien entendu.'],
     attack: ['Une veuve de plus.', 'Celui-ci a l’air marié.'],
-    death: ['Enfin. Quel retard, chéri.', 'Gardez le voile…'],
+    death: ['Enfin. Quel retard, chéri.', 'Rendez l’alliance au suivant…'],
     bored: ['Le noir amincit. Le plomb aussi.', 'J’ai aimé trois hommes. Au troisième, j’avais corrigé la visée.'],
   },
   racleuse: { // two old sisters working a machine, on strike in their hearts
@@ -40,12 +40,12 @@ export const BARKS: Record<string, Bark> = {
   skiff: { // a show-off pilot who cannot stay
     select: ['Vite, je suis déjà reparti !', 'Toutes voiles dehors. Le reste aussi, il fait chaud.'],
     order: ['J’y suis !', 'Les freins ? Une rumeur.'],
-    attack: ['Bonjour ! Au revoir !', 'Je tire, je file, j’écris jamais !'],
+    attack: ['Retenez mon nom ! Trop tard !', 'Je tire, je file, j’écris jamais !'],
     death: ['Trop court…', 'Ah, le mur. Enfin quelqu’un de solide.'],
     bored: ['À l’arrêt, je pense. Pitié.', 'On me reproche d’aller vite. Surtout le matin.'],
   },
   brulesel: { // gourmet cook
-    select: ['Saignant ou à point ?', 'La maison est chaude !'],
+    select: ['Saignant ou à point ?', 'Le four est chaud. Qui passe le premier ?'],
     order: ['Je déplace les fourneaux.', 'Service au fond de la salle !'],
     attack: ['Flambé !', 'Reculez, ça postillonne !'],
     death: ['C’est… trop cuit…', 'Coupez le gaz !'],
@@ -69,7 +69,7 @@ export const BARKS: Record<string, Bark> = {
     select: ['Doucement. Je suis un instrument.', 'On me déplace ? Encore ?'],
     order: ['Bien. Mais je ne cours pas.', 'Qu’on m’apporte une pente.'],
     attack: ['Ils ne sauront jamais qui les a quittés.', 'Couvrez les verres.'],
-    death: ['De près, je perds tous mes moyens…', 'Quelle… sortie…'],
+    death: ['De près, je perds tous mes moyens…', 'Un peu de tenue… on me regarde…'],
     bored: ['Tout est dans l’angle. Demandez à qui vous voulez.', 'J’ai raté une ville, une fois. Une petite.'],
   },
   penitent: { // begs for it, in good faith
@@ -82,7 +82,7 @@ export const BARKS: Record<string, Bark> = {
   goeland: { // snob pilot, looks down on everybody
     select: ['Je vous vois. Vous perdez vos cheveux.', 'D’en haut, vous avez l’air sincères.'],
     order: ['Je consens à planer.', 'Par là ? C’est d’un commun.'],
-    attack: ['Je pique !', 'Levez la tête. Trop tard.'],
+    attack: ['Je descends. Dans tous les sens du terme.', 'Levez la tête. Trop tard.'],
     death: ['Le sol. Quelle vulgarité.', 'Mon écharpe…'],
     bored: ['Il paraît que des oiseaux se posaient sur l’eau. Les pauvres.', 'J’ai vu ce que vous faites derrière la Saline. Bravo.'],
   },

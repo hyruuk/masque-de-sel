@@ -1,5 +1,5 @@
 // The way in: opening cards, hints for a first RTS, skirmish opponents, loading screens. Nothing here gives the plot away.
-import type { AILevel } from '../sim/types.ts'
+import type { AILevel, Line } from '../sim/types.ts'
 import type { Who } from './cast.ts'
 
 /** Shown before mission 1, one card at a time. `image` is a file of public/portraits. `seconds` leaves time to read aloud. */
@@ -11,7 +11,7 @@ export const INTRO: { text: string; image: string; seconds: number }[] = [
   { image: 'passeuse', seconds: 9, text: 'Une femme leur a promis la mer. Ils furent quatre à la suivre, puis cent, puis quarante mille. On l’appelle la Passeuse.' },
   { image: 'fond-nef', seconds: 8, text: 'Elle devait leur parler à l’aube. Elle est morte à minuit. Deux personnes le savent. Trois, avec vous.' },
   { image: 'titre', seconds: 7, text: 'Il reste une armée qui attend, une galaxie qui dort, et un Masque posé sur une table.' },
-  { image: 'passeuse', seconds: 6, text: 'Il faut bien que quelqu’un le mette. Approchez. Il ne mord plus.' },
+  { image: 'passeuse-echo', seconds: 6, text: 'Il faut bien que quelqu’un le mette. Approchez. Il ne mord plus.' },
 ]
 
 export type HintWhen = 'debut' | 'selection' | 'premierOrdre' | 'selEnAttente' | 'batimentPret' | 'energieBasse' | 'premierPhare' | 'armeePrete' | 'attaque' | 'inactif' | 'racleusePerdue' | 'peuDeSel'
@@ -74,6 +74,45 @@ export const SKIRMISH: Record<AILevel, Opponent> = {
     defeat: 'Ne vous excusez pas pour la tache, ma chère. Le sang part très bien avec du sel.',
   },
 }
+
+/** Mid-battle exchanges between our people, for skirmishes. Play one at a quiet moment, never the same twice in a game. */
+export const BANTER: Line[][] = [
+  [
+    { who: 'cilice', text: 'Mère Saumure, ce bocal a cligné.' },
+    { who: 'saumure', text: 'Quel œil ?' },
+    { who: 'cilice', text: 'Le gauche.' },
+    { who: 'saumure', text: 'Alors c’est affectueux.' },
+  ],
+  [
+    { who: 'ysolde', text: 'Un homme m’attend dans chaque port.' },
+    { who: 'vigie', text: 'Il n’y a plus de ports.' },
+    { who: 'ysolde', text: 'Justement. Ils attendent très bien.', mood: 'rire' },
+  ],
+  [
+    { who: 'cilice', text: 'On m’a offert des fleurs, ce matin.' },
+    { who: 'ysolde', text: 'Une admiratrice ?' },
+    { who: 'cilice', text: 'Un condamné. C’était pour sa femme.' },
+    { who: 'cilice', text: 'Elle a trouvé que j’avais de belles mains.' },
+  ],
+  [
+    { who: 'vigie', text: 'J’ai compté les ennemis ! Trois cent douze !', mood: 'rire' },
+    { who: 'saumure', text: 'Et les nôtres ?' },
+    { who: 'vigie', text: 'Ah non, ça porte malheur.' },
+    { who: 'saumure', text: 'Bien, ma fille. Ne commence jamais.', mood: 'froid' },
+  ],
+  [
+    { who: 'ysolde', text: 'Votre cinquième mari, Mère Saumure. Vous n’en parlez pas.' },
+    { who: 'saumure', text: 'Il ronflait.' },
+    { who: 'ysolde', text: 'C’est tout ?' },
+    { who: 'saumure', text: 'Il ne ronfle plus.', mood: 'froid' },
+  ],
+  [
+    { who: 'bassegarde', text: 'Ici Basse-Garde ! Je propose une trêve d’une heure, pour le déjeuner !' },
+    { who: 'cilice', text: 'Qu’y a-t-il à manger ?' },
+    { who: 'bassegarde', text: 'Du rôti !' },
+    { who: 'cilice', text: 'Prophétesse. Il y a du rôti.' },
+  ],
+]
 
 /** Loading screens: one that helps, one that does not. */
 export const TIPS: string[] = [
