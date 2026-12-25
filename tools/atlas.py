@@ -7,6 +7,7 @@ from PIL import Image
 SRC, OUT = os.environ.get('SRC', 'captures/bake'), 'public/sprites'; os.makedirs(OUT, exist_ok=True)
 index = json.load(open(f'{OUT}/sprites.json')) if os.path.exists(f'{OUT}/sprites.json') else {}
 LOOKS = {m[0]: (int(m[1]), int(m[2])) for m in re.findall(r"^  (\w+): \{ mid: [\d.]+, walk: (\d+), pace: \d+, heads: (\d+)", open('src/render/looks.ts').read(), re.M)}
+KINDS = {m[0]: int(m[1]) for m in re.findall(r"'(\w+)': (\d+)", re.search(r'^KINDS = \{(.*?)\}', open('art3d/bake.py').read(), re.M)[1])}  # different people in one set
 # Red to teal, fitted on models rendered in both colours (mean error 4 levels out of 255).
 TEAL = np.array([[.14, .69, .58], [1.84, -.27, -.75], [-.78, .37, .94]]); BIAS = np.array([4.1, -5.5, 1.8])
 def smooth(v, lo, hi): t = np.clip((v - lo) / (hi - lo), 0, 1); return t * t * (3 - 2 * t)
@@ -31,23 +32,24 @@ def trim(im):
 for d in sorted(glob.glob(SRC + '/*/')):
     name = os.path.basename(d[:-1]); files = sorted(f for f in glob.glob(d + '*.png') if '-ombre' not in f); base, _, army = name.rpartition('-')
     if not files or sys.argv[1:] and name not in sys.argv[1:]: continue
-    walk, heads = LOOKS.get(base.removesuffix('-ancre'), (1, 1))
+    walk, heads = LOOKS.get(base.removesuffix('-ancre'), (1, 1)); walk *= KINDS.get(base, 1); fine = 62 / float(open(d + 'ppu').read()) if os.path.exists(d + 'ppu') else 1  # texel size in world pixels: bodies are finer than their shadows
     if base in LOOKS or base.endswith('-ancre'):
         if len(files) < walk * heads and SRC == 'captures/bake': print('skipped, incomplete:', name, len(files)); continue
     if os.path.exists(f'{OUT}/{name}.webp') and name in index and os.path.getmtime(f'{OUT}/{name}.webp') > max(map(os.path.getmtime, files)) and not sys.argv[1:]: continue
     body, shade = [], []; split = not name.startswith(('burst', 'mort', 'epave-', 'ruine'))  # remains are decals: their shadow stays in
     for f in files:
-        im = Image.open(f).convert('RGBA'); n = os.path.basename(f)[:-4]; size = im.width
-        if split and os.path.exists(f[:-4] + '-ombre.png'): shade.append((n, *trim(Image.open(f[:-4] + '-ombre.png').convert('RGBA'))))  # baked apart, already half size
+        im = Image.open(f).convert('RGBA'); n = os.path.basename(f)[:-4]; size = im.width; small = size // 2
+        if split and os.path.exists(f[:-4] + '-ombre.png'): o = Image.open(f[:-4] + '-ombre.png').convert('RGBA'); small = o.width; shade.append((n, *trim(o)))  # baked apart, already half size
         elif split:
             a = np.array(im); dark = (a[..., :3].max(-1) < 10) & (a[..., 3] < 235); s = a.copy(); s[~dark] = 0; s[..., :3] = 0; a[dark] = 0; im = Image.fromarray(a); sh = Image.fromarray(s).resize((size // 2, size // 2), Image.BOX); shade.append((n, *trim(sh)))
+        if base == 'mort': n = f'00-{len(body):02d}'  # the fallen: any image will do
         body.append((n, *trim(im)))
     twin = base + '-teal' if army == 'red' and heads == 16 and len(glob.glob(f'{SRC}/{base}-teal/??-??.png')) < walk * heads else None  # no twin where Varangue has a model of its own
-    pack(name, body, size)
-    if twin: pack(twin, [(n, teal(i), o) for n, i, o in body], size)
+    pack(name, body, size, round(fine, 4))
+    if twin: pack(twin, [(n, teal(i), o) for n, i, o in body], size, round(fine, 4))
     if split:
-        pack(name + '-ombre', shade, size // 2, 2)
-        if twin: pack(twin + '-ombre', shade, size // 2, 2)
+        pack(name + '-ombre', shade, small, 2)
+        if twin: pack(twin + '-ombre', shade, small, 2)
     print('packed', name, twin or '', flush=True)
 index = {n: v for n, v in sorted(index.items()) if os.path.exists(f'{OUT}/{n}.webp')}
 json.dump(index, open(f'{OUT}/.sprites.json', 'w'), separators=(',', ':')); os.replace(f'{OUT}/.sprites.json', f'{OUT}/sprites.json')

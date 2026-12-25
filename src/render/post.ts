@@ -39,10 +39,10 @@ const LOOK = `precision highp float; in vec2 vUV; out vec4 finalColor;
 uniform sampler2D uTexture; uniform sampler2D uLight; uniform sampler2D uAir; uniform sampler2D uGlow; uniform sampler2D uNoise; ${uniforms}
 const vec3 Y = vec3(0.3, 0.59, 0.11);
 void main() {
-  vec2 px = uView.zw; vec3 c = texture(uTexture, vUV).rgb;
+  vec2 px = uView.zw * uCam.w; /* when sprites are drawn larger than they were made, sharpen at the size of their own pixels */ vec3 c = texture(uTexture, vUV).rgb;
   vec3 e = texture(uTexture, vUV + vec2(px.x, 0.0)).rgb, w = texture(uTexture, vUV - vec2(px.x, 0.0)).rgb, s = texture(uTexture, vUV + vec2(0.0, px.y)).rgb, n = texture(uTexture, vUV - vec2(0.0, px.y)).rgb;
   vec2 rise = vec2(dot(e - w, Y), dot(s - n, Y)); // brightness read as height: rough, but enough to give a lamp a side
-  c = max(c + (c - (n + s + e + w) * 0.25) * 0.5, 0.0);
+  c = max(c + (c - (n + s + e + w) * 0.25) * 0.45, 0.0);
   vec4 air = texture(uAir, vUV);
   vec3 L = texture(uLight, vUV).rgb; vec2 lp = 12.0 / uView.xy; float here = dot(L, Y), lx = dot(texture(uLight, vUV + vec2(lp.x, 0.0)).rgb, Y) - here, ly = dot(texture(uLight, vUV + vec2(0.0, lp.y)).rgb, Y) - here;
   vec2 to = vec2(lx, ly); to /= length(to) + 0.02; float side = clamp(1.0 - dot(rise, to) * 3.2, 0.3, 2.2);
@@ -76,6 +76,7 @@ export class Post {
   private group = new UniformGroup({ uCam: { value: new Float32Array(4), type: 'vec4<f32>' }, uGrid: { value: new Float32Array(4), type: 'vec4<f32>' }, uView: { value: new Float32Array(4), type: 'vec4<f32>' }, uTime: { value: 0, type: 'f32' } })
   private steps = [0, 1].map(() => new UniformGroup({ uStep: { value: new Float32Array(4), type: 'vec4<f32>' } }))
   private passes: { mesh: Mesh<MeshGeometry, Shader>; root: Container; target: RenderTexture }[]; private pool: Sprite[] = []; private n = 0; private size = ''; private fine = 1; on = false
+  /** World pixels per sprite pixel: below 1 once sprites are baked finer, and the sharpening fades by itself. */ texel = 1
   constructor(private readonly app: Application, private readonly art: FxArt, blank: TextureSource) {
     art.noise.source.addressMode = 'repeat'; this.lights.addChild(this.lamps)
     const quad = (fragment: string, resources: Record<string, unknown>) => { const g = new MeshGeometry({ positions: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) }); return new Mesh({ geometry: g, shader: new Shader({ glProgram: GlProgram.from({ vertex, fragment }), resources }) }) }
@@ -95,7 +96,7 @@ export class Post {
   begin(w: number, h: number, sx: number, sy: number, zoom: number, time: number) {
     // Seen from afar on a plain screen, the world is drawn larger and reduced: finer mipmaps, smooth edges. A dense screen needs none of it.
     const k = this.app.renderer.resolution, room = Math.sqrt(4.2e6 / (w * h)) / k, need = 1.25 / (zoom * k); this.fine = k * Math.max(1, Math.floor(Math.min(1.5, room, need) * 4) / 4)
-    const u = this.group.uniforms; (u.uCam as Float32Array).set([sx, sy, zoom, 0]); (u.uView as Float32Array).set([w, h, 1 / w / this.fine, 1 / h / this.fine]); u.uTime = time; this.group.update(); this.view.scale.set(w, h)
+    const u = this.group.uniforms; (u.uCam as Float32Array).set([sx, sy, zoom, Math.min(1.5, Math.max(1, zoom * this.fine * this.texel * 0.75))]); (u.uView as Float32Array).set([w, h, 1 / w / this.fine, 1 / h / this.fine]); u.uTime = time; this.group.update(); this.view.scale.set(w, h)
     this.lamps.scale.set(zoom); this.lamps.position.set(sx, sy); for (let i = this.n; i < this.pool.length; i++) this.pool[i].visible = false; this.n = 0
   }
   /** Lights the ground and whatever stands near this point of the picture (world pixels, already projected). */

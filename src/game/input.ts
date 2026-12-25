@@ -65,7 +65,7 @@ export class Input {
   setGroup(n: number) { const u = this.units(); if (u.length) { this.groups.set(n, new Set(u.map(e => e.id))); this.hooks.sound('click'); this.hooks.changed() } }
   callGroup(n: number, add = false) {
     const g = this.groups.get(n); if (!g || !this.s) return; this.muster(); if (!g.size) return
-    const t = performance.now(); if (this.lastGroup.n === n && t - this.lastGroup.t < 420) { let x = 0, y = 0; for (const id of g) { const e = this.s.sim.entities.get(id)!; x += e.x / FP; y += e.y / FP } this.center(x / g.size, y / g.size) }
+    const t = performance.now(); if (this.lastGroup.n === n && t - this.lastGroup.t < 700) { let x = 0, y = 0; for (const id of g) { const e = this.s.sim.entities.get(id)!; x += e.x / FP; y += e.y / FP } this.center(x / g.size, y / g.size) }
     this.lastGroup = { n, t }; this.select(g, add)
   }
 

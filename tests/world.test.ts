@@ -216,14 +216,14 @@ test('pass: 40 units cross; infantry by the one-cell gap, vehicles by the wide o
   const w = field(), ids: number[] = [], thin = new Set<number>()
   for (let k = 0; k < 30; k++) ids.push(w.spawn(k % 3 ? D.pelerin : D.harponneur, 0, c(16 + k % 6), c(10 + Math.floor(k / 6))))
   for (let k = 0; k < 10; k++) ids.push(w.spawn([D.carene, D.brulesel, D.skiff, D.racleuse, D.penitent][k % 5], 0, c(8 + (k % 3) * 3.5), c(16 + Math.floor(k / 3) * 3.5)))
-  const n = crossing(w, ids, 40, 12, 2400, 9, () => { for (const i of ids) { const p = at(w, i); if (p.x > 32 && p.x < 34 && p.y < 10) { thin.add(i); assert.equal(DEFS[w.entities.get(i)!.def].armor, 'chair') } } })
+  const n = crossing(w, ids, 40, 12, 2400, 11, () => { for (const i of ids) { const p = at(w, i); if (p.x > 32 && p.x < 34 && p.y < 10) { thin.add(i); assert.equal(DEFS[w.entities.get(i)!.def].armor, 'chair') } } })
   console.log(`  40 units through the passes in ${(n / 20).toFixed(0)} s, ${thin.size} by the narrow one`); assert.ok(thin.size >= 25)
   run(w, 60); const before = ids.map(i => w.entities.get(i)!.x); run(w, 40); assert.deepEqual(ids.map(i => w.entities.get(i)!.x), before, 'nobody trembles')
   for (const i of ids) for (const j of ids) if (i < j) { const a = w.entities.get(i)!, b = w.entities.get(j)!, d = Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2) / FP; assert.ok(d > (DEFS[a.def].radius + DEFS[b.def].radius) * 0.85, `overlap ${i} ${j}`) }
 })
 test('two columns meet in the wide pass and both get through', () => {
   const w = field(), a = Array.from({ length: 8 }, (_, k) => w.spawn(D.carene, 0, c(20 + (k % 4) * 3), c(29 + Math.floor(k / 4) * 3.2))), b = Array.from({ length: 8 }, (_, k) => w.spawn(D.carene, 0, c(38 + (k % 4) * 3.1), c(32 + Math.floor(k / 4) * 3)))
-  say(w, 0, { kind: 'move', units: b, x: c(16), y: c(24) }); const n = crossing(w, a, 46, 34, 3000, 8); console.log(`  the first column took ${(n / 20).toFixed(0)} s`); run(w, Math.max(0, 1800 - n), () => sound(w)); for (const i of b) assert.ok(far(w, i, 16, 24) < 8, `${far(w, i, 16, 24)}`)
+  say(w, 0, { kind: 'move', units: b, x: c(16), y: c(24) }); const n = crossing(w, a, 46, 34, 3000, 10); console.log(`  the first column took ${(n / 20).toFixed(0)} s`); run(w, Math.max(0, 1800 - n), () => sound(w)); for (const i of b) assert.ok(far(w, i, 16, 24) < 10, `${far(w, i, 16, 24)}`)
 })
 test('two colossi meet in a pass just wide enough for one', () => {
   const tight: MapData = { ...MAP, terrain: MAP.terrain.map((r, y) => y === 33 ? r.slice(0, 32) + '..' + r.slice(34) : r) }, w = new World(tight, 1, { bases: [false, false] }), a = w.spawn(D.ossuaire, 0, c(24), c(32)), b = w.spawn(D.ossuaire, 0, c(42), c(32))
@@ -295,4 +295,22 @@ test('last stand: once an army has lost three buildings and keeps four at most, 
   run(w, 40); assert.ok(left.every(id => !w.ghosts(0).some(g => g.id === id)), 'nothing given away before')
   for (const id of doomed) { const e = w.entities.get(id)!; e.hp = 1; w.spawn(D.carene, 0, e.x / FP + 260, e.y / FP) }
   run(w, 300); assert.ok(doomed.every(id => !w.entities.has(id))); assert.deepEqual(w.ghosts(0).map(g => g.id).sort(), [...left].sort()); assert.ok(!w.ghosts(1).some(g => g.id === own), 'only for the loser')
+})
+test('melee: vehicles never sit inside each other, infantry keep their distance, attackers spread round the target, and it stays fast', () => {
+  const w = field({ salt: [0, 0] }), kinds = [D.carene, D.brulesel, D.pelerin, D.pelerin, D.harponneur, D.carene, D.pelerin, D.pelerin], ids: number[][] = [[], []]
+  for (const a of [0, 1] as const) { for (let k = 0; k < 40; k++) ids[a].push(w.spawn(kinds[k % 8], a, c(a ? 31 - (k % 8) * 1.8 : 3 + (k % 8) * 1.8), c(14 + Math.floor(k / 8) * 3.4))); for (const i of ids[a]) w.entities.get(i)!.hp *= 6 }
+  w.step(); for (const a of [0, 1] as const) say(w, a, { kind: 'amove', units: ids[a], x: c(a ? 6 : 28), y: c(21) })
+  let pairs = 0, cars = 0, men = 0, ticks = 0
+  for (let t = 0; t < 900; t++) {
+    w.step(); if (t < 200) continue; ticks++
+    const l = [...w.entities.values()].filter(e => DEFS[e.def].kind === 'unit')
+    for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
+      const r = DEFS[l[i].def].radius, q = DEFS[l[j].def].radius, dx = (l[i].x - l[j].x) / FP, dy = (l[i].y - l[j].y) / FP; if (Math.abs(dx) > r + q || Math.abs(dy) > r + q) continue
+      const close = Math.sqrt(dx * dx + dy * dy) / (r + q); if (close < 1) pairs++; if (close < 0.8) { if (r > 40 && q > 40) cars++; else if (r < 40 && q < 40) men++ }
+    }
+  }
+  console.log(`  per tick: ${(pairs / ticks).toFixed(1)} touching, overlapping by a fifth: ${(cars / ticks).toFixed(3)} vehicles, ${(men / ticks).toFixed(3)} infantry`); assert.ok(cars / ticks < 0.1, `${cars / ticks} vehicles`); assert.ok(men / ticks < 0.5, `${men / ticks} infantry`)
+  const s = field(), nef = s.spawn(D.nef, 1, c(24), c(20)), foot = Array.from({ length: 30 }, (_, k) => s.spawn(D.pelerin, 0, c(6 + (k % 5)), c(17 + Math.floor(k / 5)))), fired = new Set<number>()
+  s.step(); say(s, 0, { kind: 'amove', units: foot, x: c(24), y: c(20) }); run(s, 900, () => { s.entities.get(nef)!.hp = 3000; for (const e of s.events) if (e.kind === 'shot' && s.tick > 700) fired.add(e.id) })
+  assert.ok(foot.filter(i => fired.has(i)).length >= 27, `${fired.size} of 30 shoot`)
 })

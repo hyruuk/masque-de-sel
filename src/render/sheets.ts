@@ -19,7 +19,7 @@ const PLAIN: Look = { mid: 0.6, walk: 1, pace: 9, heads: 16, scale: 1, top: 2.4,
 async function image(url: string): Promise<HTMLImageElement> { const i = new Image(); i.src = url; await i.decode(); return i }
 
 export class Sheets {
-  private frames = new Map<string, Frame>(); private sets = new Set<string>(); private resolved = new Map<string, string>(); private icons = new Map<string, string>()
+  private frames = new Map<string, Frame>(); private sets = new Set<string>(); private names = new Map<string, string[]>(); private resolved = new Map<string, string>(); private icons = new Map<string, string>()
   readonly books: Record<'fire' | 'blast' | 'plume', Book[]> = { fire: [], blast: [], plume: [] }
   static async load(progress: (f: number) => void): Promise<Sheets> {
     const s = new Sheets(), index = (await (await fetch('sprites/sprites.json')).json()) as Index, names = Object.keys(index).filter(n => n !== 'plate'); let done = 0
@@ -44,13 +44,15 @@ export class Sheets {
     const layer = (color: string) => { const c = document.createElement('canvas'); c.width = W; c.height = y + row; const g = c.getContext('2d')!; list.forEach(({ f }, i) => { const q = f.texture.frame; g.drawImage(img, q.x, q.y, q.width, q.height, at[i][0] + PAD, at[i][1] + PAD, q.width, q.height) }); if (color) { g.globalCompositeOperation = 'source-in'; g.fillStyle = color; g.fillRect(0, 0, W, c.height) } return c }
     const dark = layer('rgba(20,9,22,.5)'), lit = layer(EDGE[n.endsWith('-teal') ? 'teal' : 'red']), body = layer(''), out = document.createElement('canvas'); out.width = W; out.height = body.height; const g = out.getContext('2d')!
     // Small figures get more shadow and hardly any light: a bright outline on each soldier turns a company into knitting
-    const small = keys.length > 64 && list[0].f.texture.frame.height < 160
-    for (const [dx, dy] of [[1, 2.4], [2.4, 1.2], [-1, 1.6], ...(small ? [[-2, -0.6], [1.6, -1.4]] : [])]) g.drawImage(dark, dx, dy); g.globalAlpha = small ? 0.25 : 1; g.drawImage(lit, -1.3, -1.3); g.globalAlpha = 1; g.drawImage(body, 0, 0)
+    const small = keys.length > 64 && list[0].f.texture.frame.height * list[0].f.scale < 160, z = 1 / list[0].f.scale // the edge keeps its width in the world when sprites are baked finer
+    for (const [dx, dy] of [[1, 2.4], [2.4, 1.2], [-1, 1.6], ...(small ? [[-2, -0.6], [1.6, -1.4]] : [])]) g.drawImage(dark, dx * z, dy * z); g.globalAlpha = small ? 0.25 : 1; g.drawImage(lit, -1.3 * z, -1.3 * z); g.globalAlpha = 1; g.drawImage(body, 0, 0)
     const source = Texture.from(out).source; source.autoGenerateMipmaps = true
     list.forEach(({ k, f }, i) => { const q = f.texture.frame, w = q.width + PAD * 2, h = q.height + PAD * 2; this.frames.set(k, { texture: new Texture({ source, frame: new Rectangle(at[i][0], at[i][1], w, h) }), ax: (f.ax * q.width + PAD) / w, ay: (f.ay * q.height + PAD) / h, scale: f.scale }) })
   }
   /** Every picture the field may need, once each. */
   sources() { return new Set([...[...this.frames.values()].map(f => f.texture.source), ...Object.values(this.books).flat().map(b => b.frames[0].source)]) }
+  /** Name of a random frame of a set: the dead never lie twice the same way. */
+  any(set: string) { let l = this.names.get(set); if (!l) { l = [...this.frames.keys()].filter(k => k.startsWith(`${set}/`)).map(k => k.slice(set.length + 1)); this.names.set(set, l) } return l[Math.floor(Math.random() * l.length)] ?? '00-00' }
   has(set: string) { return this.sets.has(set) }
   frame(key: string): Frame | undefined { return this.frames.get(key) }
   /** Sheet name for a definition in an army's colours, or of its closest kin, or ''. */

@@ -28,7 +28,7 @@ try {
     await check('title page, skirmish page, start', async () => { await press(p, 'Escarmouche'); await p.click('[data-level=mousse]'); await p.click('[data-map=estran]'); await press(p, 'Au combat'); await playing(p) })
     const field = await (await p.$('#field canvas')).boundingBox(), D = await p.evaluate(() => window.game.D), foot = `e.army === 0 && (e.def === ${D.pelerin} || e.def === ${D.harponneur})`
     const purse = () => p.evaluate(() => [window.game.sim.players[0].salt, window.game.sim.players[0].queues['Bâtiments'].length])
-    await check('build button starts a Condenseur and takes the salt', async () => { const a = await purse(); await p.click('[data-def=condenseur] .card'); await wait(250); const b = await purse(); assert.ok(b[0] < a[0] && b[1] === 1, `${a} -> ${b}`) })
+    await check('build button starts a Condenseur and takes the salt', async () => { const a = await purse(); await p.click('[data-def=condenseur] .card'); for (let k = 0; k < 20 && (await purse())[0] >= a[0]; k++) await wait(150); const b = await purse(); assert.ok(b[0] < a[0] && b[1] === 1, `${a} -> ${b}`) })
     await check('right click on the button cancels and pays back', async () => { await p.click('[data-def=condenseur] .card', { button: 'right' }); await wait(250); const b = await purse(); assert.ok(b[0] >= 5000 && b[1] === 0, String(b)) })
     await check('locked button gives a reason', async () => { await p.click('[data-def=forge] .card'); await wait(120); assert.match(await p.$eval('#feed', e => e.textContent), /Forge aux os : /) })
     const raise = async id => {

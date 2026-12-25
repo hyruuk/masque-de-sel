@@ -26,6 +26,8 @@ export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s
 
 interface Step { def: string; n?: number; text: string; busy?: string; ready?: string }
 const touch = matchMedia('(pointer:coarse)').matches
+/** An objective that no longer counts, because the other way was taken. */
+const shut = (p: { done: boolean; closed?: boolean }) => !!p.closed
 const shuffle = <T>(a: readonly T[]) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]] } return b }
 /** Hints that teach the gestures: for the first three missions and the first skirmish. The others stay. */
 const LESSONS: HintWhen[] = ['debut', 'selection', 'premierOrdre', 'inactif', 'armeePrete']
@@ -113,7 +115,7 @@ export class Hud {
     const base = p.queues['Bâtiments']; for (const e of base) if (e.ready && !this.wasReady.has(e.def)) { this.wasReady.add(e.def); this.sound.ui('ready'); this.notice('ready', true) }
     for (const i of this.wasReady) if (!base.some(e => e.def === i && e.ready)) this.wasReady.delete(i)
     this.salt += (p.salt - this.salt) * 0.5; if (Math.abs(p.salt - this.salt) < 3) this.salt = p.salt; $('salt').querySelector('b')!.textContent = Math.round(this.salt).toLocaleString('fr'); $('salt').classList.toggle('poor', p.salt < 100)
-    const pw = $('power'), low = p.used > p.made; pw.classList.toggle('low', low); pw.querySelector('span')!.textContent = `Énergie ${p.used} / ${p.made}${low ? ' : trop peu' : ''}`; pw.querySelector('u')!.style.width = `${Math.min(100, (p.used / Math.max(1, p.made)) * 100)}%`
+    const pw = $('power'), low = p.used > p.made; pw.classList.toggle('low', low); pw.querySelector('span')!.textContent = low ? `Trop peu : ${p.used} / ${p.made}` : `Énergie ${p.used} / ${p.made}`; pw.querySelector('u')!.style.width = `${Math.min(100, (p.used / Math.max(1, p.made)) * 100)}%`
     const r = $('rejeu'); r.hidden = p.rejeu < 0; if (p.rejeu >= 0) { r.style.setProperty('--done', `${100 - (p.rejeu / RULES.rejeuEvery) * 100}%`); if (p.rejeu === 0 && !r.classList.contains('ready')) this.notice('rejeuready', true); r.classList.toggle('ready', p.rejeu === 0); r.querySelector('span')!.textContent = p.rejeu ? clock(p.rejeu / TICK_RATE) : 'Rejeu' }
   }
 
@@ -227,7 +229,7 @@ export class Hud {
   }
   /** Where the first unfinished goal of a mission is, in px, or null when it has no place. */
   goalAt(): { x: number; y: number } | null {
-    const run = this.s?.run, m = this.s?.setup.mission; if (!run || !m || this.s!.over) return null; const i = m.goals.findIndex((g, k) => !g.optional && !run.progress[k].done), g = m.goals[i]?.goal; if (!g) return null
+    const run = this.s?.run, m = this.s?.setup.mission; if (!run || !m || this.s!.over) return null; const i = m.goals.findIndex((g, k) => !g.optional && !run.progress[k].done && !shut(run.progress[k])), g = m.goals[i]?.goal; if (!g) return null
     if (g.kind === 'reach') return { x: (g.x + 0.5) * CELL, y: (g.y + 0.5) * CELL }
     if (g.kind === 'destroy' && g.def) for (const e of this.s!.sim.entities.values()) if (e.army === 1 && DEFS[e.def].id === g.def) return { x: e.x / FP, y: e.y / FP }
     if (g.kind === 'relics') { const r = this.s!.sim.map.relics.find((_, k) => this.s!.sim.relicOwner[k] !== 0); if (r) return { x: (r.x + 0.5) * CELL, y: (r.y + 0.5) * CELL } }
@@ -235,8 +237,8 @@ export class Hud {
   }
   private goals() {
     const box = $('goals'), run = this.s!.run, m = this.s!.setup.mission; box.hidden = !m; if (!m || !run) return
-    const rows = m.goals.map((g, i) => { const p = run.progress[i]; return { done: p.done, text: g.text + (g.optional ? ' (facultatif)' : ''), n: g.goal.kind === 'survive' ? (p.value ? clock(Math.max(0, p.max - p.value)) : '') : p.max > 1 ? `${p.value} / ${p.max}` : '' } }), key = JSON.stringify(rows); if (box.dataset.key === key) return
-    box.dataset.key = key; const ul = el('ul'); for (const r of rows) { const li = el('li', r.done ? 'done' : '', `${r.text} `); if (r.n && !r.done) li.append(el('b', '', r.n)); ul.append(li) } box.replaceChildren(el('h2', '', m.title), ul)
+    const rows = m.goals.map((g, i) => { const p = run.progress[i]; return { done: p.done, closed: shut(p), text: g.text + (g.optional ? ' (facultatif)' : ''), n: g.goal.kind === 'survive' ? (p.value ? clock(Math.max(0, p.max - p.value)) : '') : p.max > 1 ? `${p.value} / ${p.max}` : '' } }), key = JSON.stringify(rows); if (box.dataset.key === key) return
+    box.dataset.key = key; const ul = el('ul'); for (const r of rows) { const li = el('li', r.closed ? 'closed' : r.done ? 'done' : '', `${r.text} `); if (r.closed) li.setAttribute('aria-label', `${r.text} : route abandonnée`); if (r.n && !r.done && !r.closed) li.append(el('b', '', r.n)); ul.append(li) } box.replaceChildren(el('h2', '', m.title), ul)
   }
 
   /** Events of one tick, for notices and the minimap. */

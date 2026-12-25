@@ -19,11 +19,13 @@ export class Body implements Entity {
   cx = 0; cy = 0; primed = 0
   // movement
   readonly size: number; readonly layer: number; readonly hard: number; readonly air: boolean
+  readonly room: number; readonly grip: number // room: half the space it wants round itself; grip: how close to an enemy's edge it must stay to fight
   moving = false; vx = 0; vy = 0; wx = 0; wy = 0; hasW = false; think = 0
   gx = 0; gy = 0; short = 0; way: Way | null = null // where it is going now
   pack: Pack | null = null; left = 0; crew = -1 // left: px to go; crew: hull it walks to
   fx = 0; fy = 0; ax = 0; ay = 0 // pushes of this tick, sidestep for the next
-  slip = 0; shoved = 0; stall = 0; mx = 0; my = 0; atEnd = 0
+  flank = 0; hand = 1 // until when, and on which side, it walks round the friends in front
+  slip = 0; squeeze = 0; shoved = 0; stall = 0; mx = 0; my = 0; atEnd = 0
   // orders
   tx = 0; ty = 0; tway: Way | null = null; pend = false; list: Task[] = []
   foe: Body | null = null; chase: Body | null = null; repath = 0; ban = -1; banUntil = 0; lx = 0; ly = 0
@@ -35,6 +37,7 @@ export class Body implements Entity {
     this.id = id; this.def = def; this.d = d; this.army = army; this.hp = d.hp
     this.x = this.px = Math.round(x * FP); this.y = this.py = Math.round(y * FP)
     this.air = !!d.air; this.layer = d.hover ? 1 : 0; this.size = sizeOf(d.radius); this.hard = Math.min(d.radius, this.size * (CELL / 2) - 5)
+    this.room = d.radius < 40 ? d.radius : d.radius * (d.traits.includes('harvest') ? 1.08 : d.air || (d.weapon && d.weapon.range < 150) ? 1.1 : 1.3); this.grip = d.weapon ? d.weapon.range * 0.85 : 1e4
   }
   get mobile(): boolean { return this.d.kind === 'unit' }
   /** Distance in px from a point (px) to the edge of this body. */

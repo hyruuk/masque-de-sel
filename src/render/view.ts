@@ -31,6 +31,7 @@ export class WorldView {
     this.art = makeFx(); this.actors.sortableChildren = true; this.decals.isRenderGroup = true; this.glows.blendMode = 'add'; this.post = new Post(app, this.art, Texture.WHITE.source)
     this.fx = new Effects(this.art, sheets, this.post, { decals: this.decals, actors: this.actors, air: this.air, glow: this.glows }, (x, y, pad) => this.shows(x, y, pad))
     this.scene.addChild(this.root); this.post.scene.addChild(this.scene); app.stage.addChild(this.post.view, this.bars, this.overlay); app.stage.eventMode = 'none'
+    this.post.texel = sheets.frame('pelerin-red/00-00')?.scale ?? 1
     // Sent to the graphics card now, behind the loading page, not at the first shot of a battle. A phone keeps loading as it goes, to save memory.
     if (!matchMedia('(pointer: coarse)').matches) for (const s of sheets.sources()) { s.autoGarbageCollect = false; (app.renderer as WebGLRenderer).texture.initSource(s) }
   }
@@ -106,11 +107,11 @@ export class WorldView {
     if (d.kind === 'building') { this.collapse(f, v); return }
     if (d.radius < 30) { this.fx.decal(this.art.bloods[Math.floor(Math.random() * 2)], f.x, f.y, 34 + Math.random() * 16, 0.9); this.remains('mort', f, 0xe0d2c8); return }
     this.fx.burst(f.x, f.y, d.id === 'ossuaire' ? 2 : 1.25); this.fx.shake = Math.max(this.fx.shake, 9); this.remains(this.sheets.look(d.id).remains, f, 0xc0b0a8)
-    const big = d.id === 'ossuaire' ? 1.7 : 1; this.fx.leave(f.x, f.y, (54 + Math.random() * 26) * big, 11 + Math.random() * 7); this.fx.leave(f.x + (Math.random() * 90 - 45) * big, f.y + (Math.random() * 50 - 25) * big, 30 + Math.random() * 16, 6 + Math.random() * 6)
+    const big = d.id === 'ossuaire' ? 1.7 : 1; this.fx.leave(f.x - 10, f.y - 20, (54 + Math.random() * 26) * big, 11 + Math.random() * 7); this.fx.leave(f.x + (Math.random() * 90 - 45) * big, f.y + (8 + Math.random() * 18) * big, 24 + Math.random() * 14, 6 + Math.random() * 6)
   }
   private remains(kind: string, f: SimEvent, tint: number) {
     const r = REMAINS[kind], army = f.army === 1 ? 'teal' : 'red', set = [r?.army ? `${kind}-${army}` : kind, kind.startsWith('epave') ? 'epave-teal' : ''].find(n => n && this.sheets.has(n)); if (!set) return
-    const s = this.stand(set, f.x, f.y, r?.mid ?? 0.6, this.decals, `00-0${Math.floor(Math.random() * (r?.heads ?? 4))}`); s.tint = set === 'epave-teal' ? 0x8a7a72 : tint; this.fx.keep(s); if (kind.startsWith('epave')) { this.wreckage.push({ s, x: f.x, y: f.y }); if (this.wreckage.length > 60) this.wreckage.shift() }
+    const s = this.stand(set, f.x, f.y, r?.mid ?? 0.6, this.decals, this.sheets.any(set)); s.tint = set === 'epave-teal' ? 0x8a7a72 : tint; this.fx.keep(s); if (kind.startsWith('epave')) { this.wreckage.push({ s, x: f.x, y: f.y }); if (this.wreckage.length > 60) this.wreckage.shift() }
   }
   private collapse(f: SimEvent, v?: Actor) {
     const d = DEFS[f.def], w = d.w! * CELL, h = d.h! * CELL, q = this.sheets.frame(`${this.sheets.sheet(d.id, f.army)}/00-00`); this.fx.shake = Math.max(this.fx.shake, 14)
@@ -165,7 +166,7 @@ export class WorldView {
     for (const v of all) {
       const i = Math.floor((v.gx + v.ox) / C), j = Math.floor((v.gy + v.oy) / C); let px = 0, py = 0
       for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const o of grid.get((i + a) * 4096 + j + b) ?? []) { if (o === v) continue; const dx = v.gx + v.ox - o.gx - o.ox, dy = (v.gy + v.oy - o.gy - o.oy) * 0.84, d = Math.hypot(dx, dy) || 0.1, gap = v.r + o.r - d; if (gap > 0) { const m = (gap * o.r) / (v.r + o.r) / d; px += dx * m; py += dy * m } }
-      v.ox += (px - v.ox * 0.12) * q; v.oy += (py - v.oy * 0.12) * q; const l = Math.hypot(v.ox, v.oy), m = v.r < 30 ? 60 : 24; if (l > m) { v.ox *= m / l; v.oy *= m / l }
+      v.ox += (px - v.ox * 0.12) * q; v.oy += (py - v.oy * 0.12) * q; const l = Math.hypot(v.ox, v.oy), m = v.r < 30 ? 12 : 4; if (l > m) { v.ox *= m / l; v.oy *= m / l }
     }
   }
 
@@ -205,12 +206,12 @@ export class WorldView {
     const foot = d.radius < 30 && d.kind === 'unit', dx = (e.x - e.px) / FP, dy = (e.y - e.py) / FP, moving = Math.hypot(dx, dy) > 0.4, want = ((e.facing / 65536) * HEADS + (loose && !moving ? ((e.id * 29) % 5) * 0.4 - 0.8 : 0) + HEADS) % HEADS
     const turn = ((want - v.head + HEADS * 1.5) % HEADS) - HEADS / 2; v.head = (v.head + Math.sign(turn) * Math.min(Math.abs(turn), dt * (foot ? 30 : 14)) + HEADS) % HEADS
     if (v.look.walk > 1 && moving) v.phase = (v.phase + dt * (v.look.pace || 9)) % (v.look.walk || 1)
-    const set = this.sheets.sheet(e.deployed && v.look.deployed && this.sheets.has(`${v.look.deployed}-red`) ? v.look.deployed : d.id, e.army), hd = String(Math.round(v.head) % HEADS).padStart(2, '0'), fr = d.kind === 'building' ? '00-00' : `${v.look.walk > 1 ? `0${Math.floor(v.phase)}` : '00'}-${hd}`, key = `${set}/${fr}`, mid = v.look.mid, up = d.kind === 'building' ? e.built / 1000 : 1
+    const set = this.sheets.sheet(e.deployed && v.look.deployed && this.sheets.has(`${v.look.deployed}-red`) ? v.look.deployed : d.id, e.army), hd = String(Math.round(v.head) % HEADS).padStart(2, '0'), walk = v.look.walk || 1, step = walk > 1 ? Math.floor(v.phase) : 0, kinds = (v.look as { kinds?: number }).kinds ?? 1, at = (n: number) => `${String(n).padStart(2, '0')}-${hd}`, fr = d.kind === 'building' ? '00-00' : at(((e.id * 7) % kinds) * walk + step), plain = at(step), key = `${set}/${fr}`, mid = v.look.mid, up = d.kind === 'building' ? e.built / 1000 : 1
     if (up < 1 || key !== v.key) {
-      const f = this.sheets.frame(key) ?? this.sheets.frame(`${set}/00-${hd}`) ?? this.sheets.frame(`${set}/00-00`)
+      const f = this.sheets.frame(key) ?? this.sheets.frame(`${set}/${plain}`) ?? this.sheets.frame(`${set}/00-${hd}`) ?? this.sheets.frame(`${set}/00-00`)
       if (!f) { v.body.texture = Texture.WHITE; v.body.anchor.set(0.5, 0.8); v.body.width = v.body.height = d.radius * 1.6 || 200; v.key = key }
       else {
-        if (v.key !== key) { const s = this.sheets.frame(`${set}-ombre/${fr}`) ?? this.sheets.frame(`${set}-ombre/00-${hd}`); if (s) this.dress(v.shade, s); else v.shade.texture = Texture.EMPTY }
+        if (v.key !== key) { const s = this.sheets.frame(`${set}-ombre/${fr}`) ?? this.sheets.frame(`${set}-ombre/${plain}`) ?? this.sheets.frame(`${set}-ombre/00-${hd}`); if (s) this.dress(v.shade, s); else v.shade.texture = Texture.EMPTY }
         if (up < 1) {
           const r = f.texture.frame, p = Math.max(0.03, Math.min(1, up * 1.06)); if (!v.crop) v.crop = new Texture({ source: f.texture.source, frame: r.clone(), dynamic: true })
           v.crop.frame.y = r.y + r.height * (1 - p); v.crop.frame.height = r.height * p; v.crop.update(); v.body.texture = v.crop; v.body.scale.set(f.scale); v.body.anchor.set(f.ax, (f.ay - (1 - p)) / p); v.key = ''
@@ -219,14 +220,14 @@ export class WorldView {
     }
     v.flash = Math.max(0, v.flash - dt * 7); const back = v.flash * 7, ang = (v.head / HEADS) * TAU, sway = d.id === 'ossuaire' && moving ? Math.abs(Math.sin(this.time * 2.6)) * 5 : 0, f1 = Math.max(0, e.hp / d.hp)
     v.body.position.set(x - Math.cos(ang) * back, y * K - (mid + z) * LIFT + Math.sin(ang) * back * K - sway); v.shade.position.set(x + z * 34, y * K - mid * LIFT + z * 26); v.body.zIndex = d.air ? y + 20000 : y
-    v.body.alpha = v.alpha * (e.hidden ? 0.45 : 1); v.shade.alpha = v.alpha * up * (d.air ? 0.6 : 1); v.body.tint = e.revenant ? 0x86a4ff : d.kind === 'building' && f1 < 0.5 ? 0xc4b0a8 : 0xffffff; if (e.revenant) { v.body.alpha *= 0.62; v.shade.alpha *= 0.3; if (Math.random() < dt * 5) this.fx.puff(x, y, 0.7, 44, 1.4, 0xcfe0ff, 0.55, Math.random() * 30 - 15, 34) }
+    v.body.alpha = v.alpha * (e.hidden ? 0.45 : 1); v.shade.alpha = v.alpha * up * (d.air ? 0.6 : 1); v.body.tint = e.revenant ? 0x86a4ff : !foot && f1 < 0.5 ? (f1 < 0.25 ? 0xa8948c : 0xc8b6ae) : 0xffffff; if (e.revenant) { v.body.alpha *= 0.62; v.shade.alpha *= 0.3; if (Math.random() < dt * 5) this.fx.puff(x, y, 0.7, 44, 1.4, 0xcfe0ff, 0.55, Math.random() * 30 - 15, 34) }
     if (e.revenant) this.lamp(x, y, 0.4, 130, 0x7a8cff, 0.55)
     if (v.foot) { v.foot.visible = true; v.foot.position.set(x + d.radius * 0.18, y * K + d.radius * 0.1); v.foot.alpha = v.body.alpha * 0.85 }
     if (d.kind === 'building') this.building(e, v, x, y, up, f1, dt)
     else {
       if (moving && !foot && !d.air && Math.random() < dt * 9) this.fx.puff(x - Math.cos(ang) * d.radius, y + Math.sin(ang) * d.radius * 0.6, 0.1, 62, 1.5, 0xd2b299, 0.42, 8, 9)
       if (moving && !foot && !d.air && (v.trail += Math.hypot(dx, dy) * dt * 20) > 26) { v.trail = 0; const m = Math.atan2(dy * K, dx); this.fx.decal(this.art.track, x, y, d.radius * 0.62, 0.38, m || 0.001) }
-      if (!foot && f1 < 0.45) { this.fx.column(`u${e.id}`, x, y, (v.look.top * 0.45) + z, 46, 0.85, 0x8c8286, y + 2); if (f1 < 0.25) this.fx.burn(`u${e.id}`, x - Math.cos(ang) * d.radius * 0.4, y + Math.sin(ang) * d.radius * 0.4, v.look.top * 0.35 + z, 26, y + 2) }
+      if (!foot && f1 < 0.45) { this.fx.column(`u${e.id}`, x, y, (v.look.top * 0.45) + z, 46, 0.85, 0x8c8286, y + 2); if (f1 < 0.33) this.fx.hull(`u${e.id}`, x, y, d.radius, v.look.top + z * 2, ang, Math.min(1, 1.3 - f1 * 3)) }
       if (e.order === 'harvest' && !moving && d.traits.includes('harvest') && Math.random() < dt * 14) this.fx.puff(x + Math.cos(ang) * 90, y - Math.sin(ang) * 90, 0.2, 46, 0.9, 0xdffcf6, 0.6, Math.random() * 60 - 30, 40)
       if (e.deployed) this.ring(x, y, d.radius * 1.3, COLORS.brass, 0.5)
     }
@@ -255,7 +256,7 @@ export class WorldView {
     if (!v.alpha || !v.seen) return
     const spot = (i: number): [number, number, number] => [x + (((e.id * 37 + i * 61) % 100) / 100 - 0.5) * w * 0.6, y + (((e.id * 53 + i * 29) % 100) / 100 - 0.5) * h * 0.4, 0.6 + (((i * 47 + e.id) % 10) / 9) * v.look.top * 0.35]
     if (hp < 0.66) { const n = hp < 0.33 ? 4 : hp < 0.5 ? 3 : 1; for (let i = 0; i < n; i++) { const [px, py, pz] = spot(i); this.fx.column(`b${e.id}:${i}`, px, py, pz + 0.4, 60 + ((e.id * 7 + i * 23) % 40), hp < 0.4 ? 0.95 : 0.65, 0x90868a, y + 2) } }
-    if (hp < 0.5) for (let i = 0; i < (hp < 0.25 ? 5 : hp < 0.37 ? 3 : 2); i++) { const [px, py, pz] = spot(i); this.fx.burn(`b${e.id}:${i}`, px, py, pz, 38 + ((e.id * 13 + i * 31) % 45), y + 3 + i) }
+    if (hp < 0.5) for (let i = 0; i < (hp < 0.25 ? 5 : hp < 0.37 ? 3 : 2); i++) { const [px, py, pz] = spot(i), back = i % 2 === 0; this.fx.burn(`b${e.id}:${i}`, px, back ? y - h * 0.3 : py, back ? v.look.top * 0.26 : pz, back ? 62 + ((e.id * 13 + i * 31) % 40) : 24 + ((e.id * 13 + i * 31) % 18), back ? y - 1 : y + 3 + i) } // big ones rise from behind the roof, small ones come out of the front
     ;(v.look.smoke ?? []).forEach(([cx, cy, cz], i) => this.fx.column(`c${e.id}:${i}`, x + cx * PPU, y - cy * PPU, cz, 46, 0.5, 0xd8c8c4, y + 1))
     const dim = d.id === 'phare' && e.army === this.me && this.sim!.players[this.me].used > this.sim!.players[this.me].made ? 0.1 : 1
     for (const [cx, cy, cz, r, c] of v.look.lights ?? []) this.lamp(x + cx * PPU, y - cy * PPU, cz * 0.8, r * 1.35, c, 0.6 * dim * (0.85 + 0.15 * Math.sin(this.time * 7 + e.id + cx)))

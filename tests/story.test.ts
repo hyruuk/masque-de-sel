@@ -24,7 +24,7 @@ const speech = (where: string, lines: Line[]) => {
 for (const m of MISSIONS) test(`mission ${m.id}`, () => {
   const map = MAPS[m.map]
   assert.ok(map, `no map ${m.map}`)
-  for (const marks of [[], ['lettre-signee', 'cadeaux-gardes', 'corps-garde'], ['corps-rendu']]) {
+  for (const marks of [[], ['lettre-signee', 'cadeaux-gardes', 'corps-garde', 'hermance-partie', 'vanne-ouverte', 'verite-dite'], ['corps-rendu', 'hermance-morte', 'verite-tue'], ['masque-ote']]) {
     keep('test', marks, marks.length * 100); speech('briefing', m.briefing); speech('victory', m.victory); speech('defeat', m.defeat)
     assert.ok(m.briefing.length >= 8 && m.briefing.length <= 14, `briefing: ${m.briefing.length} lines`)
   }
@@ -40,8 +40,8 @@ for (const m of MISSIONS) test(`mission ${m.id}`, () => {
     if (g.kind === 'reach') assert.ok(open(map, g.x, g.y), `reach ${g.x},${g.y}`)
   }
   for (const [i, t] of m.triggers.entries()) {
-    assert.ok(t.say || t.spawn || t.mark, `trigger ${i} does nothing`)
-    assert.ok(t.at !== undefined || t.goal !== undefined || t.event, `trigger ${i} never fires`)
+    assert.ok(t.say || t.spawn || t.mark || t.fate, `trigger ${i} does nothing`)
+    assert.ok(t.at !== undefined || t.goal !== undefined || t.event || t.seen, `trigger ${i} never fires`)
     if (t.goal !== undefined) assert.ok(m.goals[t.goal], `trigger ${i}: goal ${t.goal}`)
     if (t.say) speech(`trigger ${i}`, t.say)
   }
@@ -50,13 +50,13 @@ for (const m of MISSIONS) test(`mission ${m.id}`, () => {
     const d = DEFS[D[g.def]], left = g.x - Math.floor(d.w! / 2), top = g.y - Math.floor(d.h! / 2)
     for (let y = top; y < top + d.h!; y++) for (let x = left; x < left + d.w!; x++) { assert.ok(open(map, x, y), `${g.def} at ${g.x},${g.y} covers ${x},${y}`); assert.ok(!ground.has(`${x},${y}`), `${g.def} overlaps at ${x},${y}`); ground.add(`${x},${y}`) }
   }
-  for (const c of m.convoys ?? []) for (const p of c.path) assert.ok(open(map, p.x, p.y), `path ${p.x},${p.y}`)
-  for (const g of [...m.start, ...(m.convoys ?? []).flatMap(c => c.troops), ...m.triggers.flatMap(t => t.spawn ?? [])]) { assert.ok(g.def in D, g.def); assert.ok(open(map, g.x, g.y), `${g.def} at ${g.x},${g.y}`) }
+  for (const c of [...m.convoys ?? [], ...m.patrols ?? []]) for (const p of c.path) assert.ok(open(map, p.x, p.y), `path ${p.x},${p.y}`)
+  for (const g of [...m.start, ...[...m.convoys ?? [], ...m.patrols ?? []].flatMap(c => c.troops), ...m.loop?.squad ?? [], ...m.triggers.flatMap(t => t.spawn ?? [])]) { assert.ok(g.def in D, g.def); assert.ok(open(map, g.x, g.y), `${g.def} at ${g.x},${g.y}`) }
 })
 
 for (const m of MISSIONS) test(`mission ${m.id} starts, with everyone on open ground`, () => {
   const sim = new World(MAPS[m.map], 1, missionSetup(m)), run = new MissionRun(sim, m)
-  assert.equal(sim.entities.size, m.start.filter(g => !g.if).reduce((n, g) => n + g.n, 0))
+  assert.equal(sim.entities.size, [...m.start.filter(g => !g.if), ...(m.patrols ?? []).flatMap(c => c.troops), ...m.loop?.squad ?? []].reduce((n, g) => n + g.n, 0))
   for (const e of sim.entities.values()) assert.ok(open(sim.map, Math.floor(e.x / FP / CELL), Math.floor(e.y / FP / CELL)), `${DEFS[e.def].id} in the rocks`)
   for (let t = 0; t < 60; t++) { sim.step(); run.update() }
   assert.equal(run.status, 'playing')
@@ -88,12 +88,12 @@ test('no line is said twice in the campaign', () => {
 })
 
 // A player who only sends everyone at the next goal (but does not storm a tower with the unarmed cart to protect), and trains Pèlerins and Harponneurs in turn when allowed, must win the missions without an AI.
-for (const m of MISSIONS.filter(m => !m.ai)) for (const past of m.start.some(g => g.if) ? [[], m.start.flatMap(g => g.if ?? [])] : [[]]) test(`mission ${m.id} can be won by a blunt player${past.length ? `, after ${past}` : ''}`, () => {
+for (const m of MISSIONS.filter(m => !m.ai && !m.loop)) for (const past of m.start.some(g => g.if) ? [[], m.start.flatMap(g => g.if ?? [])] : [[]]) test(`mission ${m.id} can be won by a blunt player${past.length ? `, after ${past}` : ''}`, () => {
   forget(); if (past.length) keep('test', past, 0)
   const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, m), said: Line[] = []
   while (run.status === 'playing' && sim.tick < 600 * 20) {
     if (sim.tick % 60 === 0) {
-      const next = m.goals.findIndex((g, i) => !g.optional && !run.progress[i].done), g = m.goals[next]?.goal
+      const next = m.goals.findIndex((g, i) => !g.optional && !run.progress[i].done && !run.progress[i].closed), g = m.goals[next]?.goal
       const foe = g?.kind === 'destroy' ? [...sim.entities.values()].find(e => e.army === 1 && DEFS[e.def].id === g.def) : undefined
       const to = g?.kind === 'reach' ? g : g?.kind === 'relics' ? { x: sim.map.relics[0].x, y: sim.map.relics[0].y + 1 } : foe && { x: foe.x / FP / CELL, y: foe.y / FP / CELL }
       const units = [...sim.entities.values()].filter(e => e.army === 0 && DEFS[e.def].kind === 'unit' && e.order === 'idle' && !(foe && DEFS[e.def].id === m.bearer)).map(e => e.id)
@@ -123,4 +123,62 @@ test('lettre-de-course is lost by a player who does nothing', () => {
   const m = MISSIONS.find(m => m.id === 'lettre-de-course')!, sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, m)
   while (run.status === 'playing' && sim.tick < 300 * 20) { sim.step(); run.update() }
   assert.equal(run.status, 'lost'); assert.equal(run.progress[0].value, 0)
+})
+
+test('a road not taken is closed, not done, and the mission is still won', () => {
+  const m = MISSIONS.find(m => m.id === 'piece-a-conviction')!, ways = m.goals.flatMap((g, i) => g.goal.kind === 'reach' ? [{ i, ...g.goal }] : [])
+  assert.equal(ways.length, 2)
+  for (const [k, way] of ways.entries()) {
+    const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, start: [{ def: m.bearer!, army: 0, x: way.x, y: way.y, n: 1 }], triggers: [] }), other = ways[1 - k].i
+    while (run.status === 'playing' && sim.tick < 100 * 20) { sim.step(); run.update() }
+    assert.equal(run.status, 'won'); assert.ok(run.progress[way.i].done && !run.progress[way.i].closed)
+    assert.deepEqual(run.progress[other], { done: false, value: 0, max: 1, closed: true })
+  }
+})
+
+const all = (sim: World, army: number, def?: string) => [...sim.entities.values()].filter(e => e.army === army && DEFS[e.def].kind === 'unit' && (!def || DEFS[e.def].id === def))
+const walk = (sim: World, units: number[], to: { x: number; y: number }) => sim.order({ kind: 'amove', player: 0, army: 0, units, x: Math.round((to.x + 0.5) * CELL), y: Math.round((to.y + 0.5) * CELL) })
+
+test('pluie: nobody fires unasked before the alarm, and the Harponneurs give us away', () => {
+  forget(); const m = MISSIONS.find(m => m.id === 'pluie')!, sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, m)
+  let alarm = -1, shots = 0
+  while (sim.tick < 60 * 20 && alarm < 0) {
+    if (sim.tick === 20) walk(sim, all(sim, 0).map(e => e.id), { x: 34, y: 11 })
+    sim.step(); shots += sim.events.filter(e => e.kind === 'shot' && e.army === 0).length
+    if (run.update().say.some(l => l.who === 'foule')) alarm = sim.tick
+  }
+  assert.ok(alarm > 0, 'never seen'); assert.equal(shots, 0)
+})
+
+test('diner: one Pénitent, three lighthouses, two shadows', () => {
+  for (const choice of [3, 4, 5]) {
+    forget(); const m = MISSIONS.find(m => m.id === 'diner')!, sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, m), long = m.loop!.seconds * 20, way = m.goals[choice].goal
+    while (run.status === 'playing' && sim.tick < 400 * 20) {
+      const me = all(sim, 0).filter(e => !e.revenant).map(e => e.id), told = run.progress[2].done, lap = Math.floor(sim.tick / long)
+      if (me.length && (told ? sim.tick % 40 === 0 : sim.tick % long === 20)) walk(sim, me, told && way.kind === 'reach' ? way : { x: sim.map.relics[lap % 3].x, y: sim.map.relics[lap % 3].y + 1 })
+      sim.step(); run.update()
+    }
+    assert.equal(run.status, 'won', `${sim.tick / 20} s ${JSON.stringify(run.progress)}`)
+    assert.equal(run.progress.filter(p => p.closed).length, 2); assert.equal([...run.marks].length, 1)
+  }
+  forget(); const m = MISSIONS.find(m => m.id === 'diner')!, sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, m)
+  while (run.status === 'playing' && sim.tick < 500 * 20) { sim.step(); run.update() }
+  assert.equal(run.status, 'lost')
+})
+
+test('noces: a held lighthouse sends guests, nobody shoots the bride unasked, and her fate is remembered', () => {
+  const m = MISSIONS.find(m => m.id === 'noces')!
+  for (const shoot of [false, true]) {
+    forget(); const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, start: [{ def: 'nef', army: 0, x: 14, y: 50, n: 1 }, { def: 'harponneur', army: 0, x: 80, y: 24, n: 12 }, { def: 'pelerin', army: 0, x: 36, y: 11, n: 1 }, { def: 'condenseur', army: 1, x: 44, y: 14, n: 1 }] })
+    let bride = -1
+    while (run.status === 'playing' && sim.tick < 120 * 20) {
+      sim.step(); run.update()
+      const c = all(sim, 1, 'carene')[0]; if (c && bride < 0) bride = c.id
+      if (shoot && c && sim.tick % 20 === 0) sim.order({ kind: 'attack', player: 0, army: 0, units: all(sim, 0, 'harponneur').map(e => e.id), target: c.id })
+    }
+    assert.equal(run.status, 'won'); assert.ok(bride > 0); assert.ok(run.marks.has(shoot ? 'hermance-morte' : 'hermance-partie'), [...run.marks].join())
+  }
+  forget(); const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, triggers: [], start: [{ def: 'nef', army: 0, x: 14, y: 50, n: 1 }, { def: 'pelerin', army: 0, x: 36, y: 11, n: 1 }, { def: 'nef', army: 1, x: 81, y: 13, n: 1 }] })
+  while (sim.tick < 61 * 20) { sim.step(); run.update() }
+  assert.equal(all(sim, 0, 'harponneur').length, 3)
 })

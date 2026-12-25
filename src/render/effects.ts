@@ -8,7 +8,7 @@ const rnd = (a = 1, b = 0) => b + Math.random() * (a - b), any = <T>(l: T[]) => 
 export interface Particle { s: Sprite; age: number; life: number; tick: (p: Particle, k: number, dt: number) => void }
 /** A fire or smoke column that lasts as long as someone asks for it each frame. */
 interface Tongue { s: Sprite; next: Sprite | null; book: Book; f: number; rate: number; dx: number; dy: number; kx: number; ky: number }
-interface Lasting { tongues: Tongue[]; a: number; asked: boolean; x: number; y: number; z: number; size: number; strength: number; seed: number; fire: boolean; order: number; heart?: Sprite }
+interface Lasting { tongues: Tongue[]; a: number; asked: boolean; x: number; y: number; z: number; size: number; strength: number; seed: number; fire: boolean; order: number; heart?: Sprite; foot?: Sprite }
 export interface Layers { decals: Container; actors: Container; air: Container; glow: Container }
 
 /** Fire, smoke, light, sparks, debris and marks on the ground. x, y = ground pixels, z = height in cells. */
@@ -76,6 +76,14 @@ export class Effects {
   }
   /** Keeps a fire burning. `size` = its width in pixels; `order` = what it stands in front of. */
   burn(key: string, x: number, y: number, z: number, size: number, order = y, strength = 1) { this.ask(key, true, x, y, z, size, strength, order, 0xffffff) }
+  /** A hull on fire: flames behind it that rise over its back, smaller ones out of its hatches, and its own light on its plates. `heat` 0 to 1. */
+  hull(key: string, x: number, y: number, r: number, top: number, turn: number, heat: number) {
+    const c = Math.cos(turn), s = Math.sin(turn), at = (f: number, side: number): [number, number] => [x + (c * f - s * side) * r, y - (s * f + c * side) * r]
+    const [bx, by] = at(-0.55, 0.1), [hx, hy] = at(-0.1, -0.15), [px, py] = at(0.4, 0.3)
+    this.burn(`${key}b`, bx, by - r * 0.3, top * 0.42, r * 0.78, y - r * 0.8, 0.45 + 0.5 * heat)
+    this.burn(`${key}h`, hx, hy, top * 0.5, r * 0.3, y + 2, 0.4 + 0.6 * heat); if (heat > 0.5) this.burn(`${key}p`, px, py, top * 0.36, r * 0.25, y + 3, heat)
+    const w = this.time * 8 + x, fl = 0.8 + 0.14 * Math.sin(w) + 0.09 * Math.sin(w * 2.7); this.light(x, y, top * 0.4, r * 2.8, 0xff8238, 0.62 * heat * fl); this.light(bx, by, top * 0.5, r * 1.3, 0xffb070, 0.6 * heat * fl)
+  }
   /** Keeps a column of smoke rising; `size` 100 = about four cells tall. */
   column(key: string, x: number, y: number, z: number, size: number, alpha: number, tint = 0xffffff, order = y) { this.ask(`s${key}`, false, x, y, z, size, alpha, order, tint) }
   /** A fire on the ground that lasts `t` seconds. */
@@ -112,7 +120,7 @@ export class Effects {
     const due = this.waits.filter(w => w.at <= this.time); if (due.length) { this.waits = this.waits.filter(w => w.at > this.time); for (const w of due) w.f() }
     this.embers = this.embers.filter(f => { const left = f.until - this.time; if (left < 0) return false; if (this.shows(f.x, f.y)) { this.burn(f.key, f.x, f.y, 0, f.size, f.y, Math.min(1, left)); if (f.size > 44) this.column(f.key, f.x, f.y - 4, 0.5, f.size * 1.35, 0.95 * Math.min(1, left / 2), 0x8c8286) } return true })
     for (const [key, b] of this.lasting) {
-      const on = b.asked; b.asked = false; b.a = Math.max(0, Math.min(1, b.a + (on ? dt * 2.5 : -dt * 1.2))); if (!b.a && !on) { for (const t of b.tongues) { this.drop(t.s); if (t.next) this.drop(t.next) } if (b.heart) this.drop(b.heart); this.lasting.delete(key); continue }
+      const on = b.asked; b.asked = false; b.a = Math.max(0, Math.min(1, b.a + (on ? dt * 2.5 : -dt * 1.2))); if (!b.a && !on) { for (const t of b.tongues) { this.drop(t.s); if (t.next) this.drop(t.next) } if (b.heart) this.drop(b.heart); if (b.foot) this.drop(b.foot); this.lasting.delete(key); continue }
       const a = b.a * b.strength, grow = b.fire ? 0.35 + 0.65 * a : 0.7 + 0.3 * b.a, px = b.x, py = b.y * K - b.z * LIFT
       b.tongues.forEach((t, i) => {
         t.f = (t.f + t.rate * dt) % t.book.frames.length; const n = Math.floor(t.f), s = t.s; s.texture = t.book.frames[n]; s.position.set(px + t.dx, py + t.dy); s.scale.set(t.kx * grow, t.ky * grow); s.zIndex = b.order + 1 + i * 0.1 + Math.max(0, t.dy); s.alpha = Math.min(1, a * (b.fire ? 1.6 : 1))
@@ -121,6 +129,8 @@ export class Effects {
       if (!b.fire) continue
       // The hottest tongue is drawn once more as pure light: a white core in an orange fire
       const lead = b.tongues[0].s; if (!b.heart) b.heart = this.take(lead.texture, this.layers.glow); b.heart.texture = lead.texture; b.heart.anchor.copyFrom(lead.anchor); b.heart.position.copyFrom(lead.position); b.heart.scale.copyFrom(lead.scale); b.heart.tint = 0xffe2b0; b.heart.alpha = 0.6 * a
+      // Soot rolls over the foot of the flames, so a fire comes out of something instead of standing on it
+      if (!b.foot) { b.foot = this.take(any(this.art.puffs), this.layers.actors); b.foot.tint = 0x2e2325; b.foot.rotation = b.seed } const sway = Math.sin(this.time * 1.7 + b.seed); b.foot.position.set(px + sway * b.size * 0.08, py - b.size * 0.06); b.foot.scale.set((b.size / 128) * (1.5 + sway * 0.12), (b.size / 128) * (0.95 - sway * 0.08)); b.foot.zIndex = b.order + 1.6; b.foot.alpha = 0.75 * a
       const w = this.time * 9 + b.seed, fl = 0.8 + 0.12 * Math.sin(w) + 0.1 * Math.sin(w * 2.3 + 1) + 0.06 * Math.sin(w * 5.1)
       this.light(b.x + Math.sin(w * 1.3) * 3, b.y + 12, b.z, 70 + b.size * 2.7, 0xff9048, a * fl * 0.46); this.light(b.x, b.y, b.z + b.size / 90, 24 + b.size * 1.3, 0xffb878, a * fl * 0.45)
       if (Math.random() < dt * (2 + b.size * 0.07) * a) this.fleck(b.x, b.y, b.z + b.size / 70, b.size * 0.5)

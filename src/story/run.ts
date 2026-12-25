@@ -26,10 +26,15 @@ type Group = Mission['start'][number]
 export type StoryTrigger = Omit<Trigger, 'say'> & When & {
   say?: StoryLine[]
   mark?: string // remembered if the mission is won
-  to?: { x: number; y: number } // our spawned troops walk there
+  to?: { x: number; y: number } // the spawned troops walk there
   follow?: boolean // our spawned troops appear by the bearer and follow it, whatever the player says
   gift?: boolean // our spawned troops are on loan
   reclaim?: string // every gift still alive turns enemy; this mark if five or more did
+  seen?: boolean // `at` counts from the moment the enemy sees one of ours
+  loop?: number // waits for the start of this loop, see `loop` below
+  toll?: number // salt taken from us
+  runaway?: boolean // the spawned enemies flee to `to` and never fight
+  fate?: { alive: string; dead: string } // mark, by what became of the runaways
 }
 export interface StoryMission extends Mission {
   start: (Group & When)[]; triggers: StoryTrigger[]
@@ -37,6 +42,18 @@ export interface StoryMission extends Mission {
   bearer?: string
   /** One of the required `reach` goals is enough: the player picks. The others are still due. */
   either?: boolean
+  /** Enemy rounds: they walk the path and start again. */
+  patrols?: ({ troops: Omit<Group, 'army'>[]; path: { x: number; y: number }[] } & When)[]
+  /** Whoever holds this lighthouse (index in map.relics) receives these troops, every `every` seconds. */
+  guests?: { relic: number; every: number; troops: { def: string; n: number }[] }[]
+  /** Until the enemy sees us, our troops fire only on an explicit attack order, and walk instead of attack-moving. */
+  hush?: boolean
+  /** The last n goals of the list count only once every required goal before them is met. */
+  last?: number
+  /** Le Rejeu, by loops of so many seconds: our squad starts again, and its last two loops play again beside it, by themselves.
+   *  Lost after `most` loops. Time stops looping once the goals before `last` are met.
+   *  `relics` goals then count the lighthouses where one of ours stands at this very moment. */
+  loop?: { seconds: number; most: number; squad: Omit<Group, 'army'>[] }
   /** Enemy columns: they appear at `at` seconds and follow `path`. If one `cargo` reaches the end, the mission is lost. */
   convoys?: { at: number; cargo: string; troops: Omit<Group, 'army'>[]; path: { x: number; y: number }[] }[]
 }
@@ -44,7 +61,10 @@ export interface StoryMission extends Mission {
 export const heard = (lines: StoryLine[]): Line[] => lines.filter(l => (!l.if || remembers(l.if)) && (!l.unless || !remembers(l.unless))).map(({ who, text, mood }) => ({ who, text, mood }))
 
 export type Status = 'playing' | 'won' | 'lost'
-export interface Progress { done: boolean; value: number; max: number }
+/** closed: the road not taken. Neither done nor due any more. */
+export interface Progress { done: boolean; value: number; max: number; closed?: boolean }
+/** The few private fields of a sim Body that missions need (src/sim/body.ts). */
+type Inner = Entity & { ready: number; tx: number; ty: number; revenant: boolean; fades: number; ban: number; banUntil: number }
 export const missionSetup = (m: Mission) => ({ salt: m.salt, bases: [false, false] as [boolean, boolean] })
 /** May the player order this in the mission? (AI players are not concerned.) */
 export const allowed = (m: Mission, def: string) => !m.allow || m.allow.includes(def)
@@ -71,6 +91,8 @@ export class MissionRun {
   private gifts: number[] = []; private flock: number[] = []; private columns: { at: number; cargo: string; path: { x: number; y: number }[]; troops: Omit<Group, 'army'>[]; ids: number[]; leg: number }[] = []
   private sim: Sim
   private met: number[] // tick when each goal was first met, -1 before
+  private runaways: { ids: number[]; to: { x: number; y: number } }[] = []; private rounds: { ids: number[]; path: { x: number; y: number }[]; leg: number }[] = []; private glimpsed = 0; private exposed = -1
+  private lap = 0; private squad: number[] = []; private tape: ({ x: number; y: number } | null)[][] = []; private tapes: ({ x: number; y: number } | null)[][][] = []; private ghosts: { ids: number[]; tape: ({ x: number; y: number } | null)[][] }[] = []
   private holdFrom = -1; private fired = new Set<number>(); private waves = new Set<number>(); private hadBase = false; private seen = new Set<string>()
 
   constructor(sim: Sim, mission: StoryMission) {
@@ -80,6 +102,8 @@ export class MissionRun {
     for (const e of sim.entities.values()) if (e.army === 0 && DEFS[e.def].kind === 'building') this.hadBase = true
     for (const c of mission.convoys ?? []) this.columns.push({ ...c, leg: -1, ids: [] })
     this.halt(0, this.carriers().map(e => e.id)) // a Racleuse starts harvesting by itself: this one has another job
+    for (const c of mission.patrols ?? []) if (this.holds(c)) this.rounds.push({ path: c.path, leg: -1, ids: c.troops.flatMap(g => this.put({ ...g, army: 1 })) })
+    if (mission.loop) this.squad = mission.loop.squad.flatMap(g => this.put({ ...g, army: 0 }))
     this.progress = mission.goals.map((_, i) => this.measure(i))
   }
   private holds(w: When) { const yes = (m: string) => this.marks.has(m) || remembers(m, this.mission.id); return (!w.if || yes(w.if)) && (!w.unless || !yes(w.unless)) }
@@ -99,24 +123,33 @@ export class MissionRun {
       if (e.kind === 'underattack') this.seen.add('basehit')
       if (e.kind === 'nomoney') this.seen.add('lowsalt')
     }
+    if (mission.hush && this.exposed < 0) this.silence()
+    if (this.runaways.length && sim.tick % 5 === 0) this.spare()
+    if (mission.loop) this.rewind(mission.loop.seconds)
     // Goals every 5 ticks: nobody sees a quarter of a second, and it costs nothing.
     if (sim.tick % 5 === 0) {
       mission.goals.forEach((_, i) => { const p = this.progress[i] = this.measure(i); if (p.done && this.met[i] < 0) this.met[i] = sim.tick })
+      if (mission.either) mission.goals.forEach((_, i) => { this.progress[i] = this.measure(i) }) // one more look, or the road before the one taken stays open
       if (sim.tick % 200 === 0) this.march([...this.waves].filter(id => { const e = sim.entities.get(id); if (!e) this.waves.delete(id); return e && (mission.bearer || e.order === 'idle') }))
-      if (sim.tick % 20 === 0) this.roll()
+      if (sim.tick % 20 === 0) { this.roll(); this.patrol(); this.flee() }
+      if (this.exposed < 0 && (mission.hush || mission.triggers.some(t => t.seen))) this.spot()
+      for (const g of mission.guests ?? []) if (sim.tick % (g.every * TICK_RATE) === 0 && sim.tick) { const a = sim.relicOwner[g.relic], at = sim.map.relics[g.relic]; if (a === 0 || a === 1) for (const t of g.troops) this.put({ def: t.def, n: t.n, army: a, x: Math.floor(at.x), y: Math.floor(at.y) + 3 }) }
       if (sim.tick % 80 === 0) { this.flock = this.flock.filter(id => sim.entities.has(id)); const b = this.carriers()[0]; if (b) this.go('amove', 0, this.flock, b.x / FP, b.y / FP) }
     }
     mission.triggers.forEach((t, i) => {
       if (this.fired.has(i)) return
-      const from = t.goal === undefined ? 0 : this.met[t.goal]
-      if (from < 0 || (t.event && !this.seen.has(t.event)) || sim.tick < from + (t.at ?? 0) * TICK_RATE || !this.holds(t)) return
+      const from = t.seen ? this.exposed : t.goal === undefined ? 0 : this.met[t.goal]
+      if (from < 0 || (t.event && !this.seen.has(t.event)) || sim.tick < from + (t.at ?? 0) * TICK_RATE || !this.holds(t) || (t.loop && this.lap < t.loop)) return
       this.fired.add(i)
       if (t.mark) this.marks.add(t.mark)
       if (t.reclaim) this.reclaim(t.reclaim)
+      if (t.toll) sim.players[0].salt = Math.max(0, sim.players[0].salt - t.toll)
+      if (t.fate) this.marks.add(this.runaways.some(q => q.ids.some(id => sim.entities.has(id))) ? t.fate.alive : t.fate.dead)
       if (t.say) say.push(...t.say.filter(l => this.holds(l)).map(({ who, text, mood, first }) => ({ who, text, mood, ...(first && { first }) })))
       const fresh: number[] = []
       for (const g of t.spawn ?? []) {
         const b = t.follow ? this.carriers()[0] : undefined, ids = this.put(b ? { ...g, x: Math.floor(b.x / FP / CELL), y: Math.floor(b.y / FP / CELL) } : g)
+        if (t.runaway && t.to) { this.runaways.push({ ids, to: t.to }); this.flee(); continue }
         if (g.army === 1) { fresh.push(...ids); continue }
         if (t.gift) this.gifts.push(...ids)
         if (t.follow) this.flock.push(...ids)
@@ -128,7 +161,7 @@ export class MissionRun {
       let units = 0, base = 0
       for (const e of sim.entities.values()) if (e.army === 0) { if (DEFS[e.def].kind === 'building') base++; else units++ }
       const canTrain = !mission.allow || mission.allow.length > 0
-      if ((this.hadBase ? !base || (!units && !canTrain) : !units) || (mission.bearer && !this.carriers().length) || this.escaped()) this.status = 'lost'
+      if ((this.hadBase ? !base || (!units && !canTrain) : !units && !mission.loop) || (mission.bearer && !this.carriers().length) || this.escaped() || (mission.loop && this.lap >= mission.loop.most)) this.status = 'lost'
       else if (this.settled(mission.goals.length, i => this.progress[i].done)) { this.status = 'won'; keep(mission.id, [...this.marks], sim.players[0].losses) }
     }
     return { say, status: this.status }
@@ -148,6 +181,58 @@ export class MissionRun {
       this.go('amove', 1, told.filter(e => !carts.includes(e)).map(e => e.id), (to.x + 0.5) * CELL, (to.y + 0.5) * CELL)
     }
   }
+  private patrol(): void {
+    for (const c of this.rounds) {
+      const men = c.ids.map(id => this.sim.entities.get(id)).filter(e => !!e) as Entity[], fresh = c.leg < 0 || men.some(e => this.near(e, c.path[c.leg], 1.5))
+      if (fresh) c.leg = (c.leg + 1) % c.path.length
+      const to = c.path[c.leg]; this.go('amove', 1, men.filter(e => fresh || e.order === 'idle').map(e => e.id), (to.x + 0.5) * CELL, (to.y + 0.5) * CELL)
+    }
+  }
+  private flee(): void { // every second: an AI may have other plans for them
+    for (const c of this.runaways) this.go('move', 1, c.ids.filter(id => { const e = this.sim.entities.get(id); return !!e && !this.near(e, c.to, 2) }), (c.to.x + 0.5) * CELL, (c.to.y + 0.5) * CELL)
+  }
+  private silence(): void {
+    for (const e of this.sim.entities.values()) if (e.army === 0 && e.order !== 'attack') {
+      const u = e as Inner; u.ready = Math.max(u.ready, this.sim.tick + 3)
+      if (e.order === 'amove') this.go('move', 0, [e.id], u.tx, u.ty)
+      else if (e.order === 'idle') this.sim.order({ kind: 'hold', player: this.player(0), army: 0, units: [e.id] }) // idle troops walk up to what they see
+    }
+  }
+  /** The alarm goes off when one of ours stays in sight for two seconds: a guard needs a moment to believe his eyes. */
+  private spot(): void {
+    const { sim } = this; let seen = false
+    for (const e of sim.entities.values()) if (e.army === 0 && !e.hidden && sim.sees(1, e.id)) { seen = true; break }
+    this.glimpsed = seen ? this.glimpsed + 5 : 0
+    if (this.glimpsed < 2 * TICK_RATE) return
+    this.exposed = sim.tick; if (!this.mission.hush) return
+    this.halt(0, [...sim.entities.values()].filter(e => e.army === 0 && e.order === 'hold').map(e => e.id))
+    const guards = this.rounds.flatMap(c => c.ids); this.rounds = []; for (const id of guards) this.waves.add(id); this.march(guards)
+  }
+  /** Nobody of ours shoots at a runaway without being told to. */
+  private spare(): void {
+    const ids = this.runaways.flatMap(c => c.ids).filter(id => this.sim.entities.has(id))
+    if (ids.length) for (const e of this.sim.entities.values()) if (e.army === 0 && e.order !== 'attack') { const u = e as Inner; u.ban = ids[0]; u.banUntil = this.sim.tick + 20 }
+  }
+  /** Each second is recorded; at the end of a loop everybody fades, then the last two recordings and a new squad set out. */
+  private rewind(seconds: number): void {
+    const { sim } = this, long = seconds * TICK_RATE, t = sim.tick % long
+    if (this.told()) { // the truth is out: no more loops, but always somebody to walk away with it
+      if (!this.squad.some(id => sim.entities.has(id))) this.squad = this.mission.loop!.squad.flatMap(g => this.put({ ...g, army: 0 }))
+      return
+    }
+    if (t === 0 && sim.tick) {
+      this.tapes = [...this.tapes, this.tape].slice(-2); this.tape = []; this.lap++
+      for (const id of [...this.squad, ...this.ghosts.flatMap(g => g.ids)]) { const u = sim.entities.get(id) as Inner | undefined; if (u) { u.revenant = true; u.fades = 0 } }
+      const again = () => this.mission.loop!.squad.flatMap(g => this.put({ ...g, army: 0 }))
+      this.ghosts = this.tapes.map(tape => { const ids = again(); for (const id of ids) { const u = sim.entities.get(id) as Inner; u.revenant = true; u.fades = sim.tick + long + 40 } return { ids, tape } })
+      this.squad = again()
+    }
+    if (t % TICK_RATE) return
+    this.tape.push(this.squad.map(id => { const e = sim.entities.get(id); return e ? { x: e.x / FP, y: e.y / FP } : null }))
+    for (const g of this.ghosts) { const step = g.tape[Math.min(t / TICK_RATE + 1, g.tape.length - 1)]; g.ids.forEach((id, i) => { const p = step?.[i]; const was = g.tape[t / TICK_RATE]?.[i]; if (p && sim.entities.has(id) && !(was && Math.hypot(was.x - p.x, was.y - p.y) < 8 && sim.entities.get(id)!.order === 'amove')) this.go('amove', 0, [id], p.x, p.y) }) }
+  }
+  /** Are all the goals before the `last` ones met? */
+  private told(): boolean { const { goals, last } = this.mission; return goals.slice(0, goals.length - (last ?? 0)).every((g, i) => g.optional || this.met[i] >= 0) }
   private near(e: Entity, p: { x: number; y: number }, r: number) { return Math.hypot(e.x / FP / CELL - p.x - 0.5, e.y / FP / CELL - p.y - 0.5) <= r }
   private escaped(): boolean { return this.columns.some(c => c.leg === c.path.length - 1 && c.ids.some(id => { const e = this.sim.entities.get(id); return !!e && DEFS[e.def].id === c.cargo && this.near(e, c.path[c.leg], 3) })) }
 
@@ -173,9 +258,14 @@ export class MissionRun {
   private measure(i: number): Progress {
     const { sim, mission } = this, g: Goal = mission.goals[i].goal
     const keep = (value: number, max: number): Progress => ({ done: this.met[i] >= 0 || value >= max, value: this.met[i] >= 0 ? max : Math.min(value, max), max })
+    if (g.kind === 'relics' && mission.loop) {
+      const n = sim.map.relics.filter((q, k) => { if (sim.relicOwner[k] !== 0) return false; for (const e of sim.entities.values()) if (e.army === 0 && this.near(e, q, 4)) return true; return false }).length
+      return keep(n, g.count)
+    }
+    if (mission.last && i >= mission.goals.length - mission.last && !this.told()) return { done: false, value: 0, max: 1 }
     if (g.kind === 'relics') { let n = 0; for (const o of sim.relicOwner) if (o === 0) n++; return { done: n >= g.count, value: Math.min(n, g.count), max: g.count } }
-    // The road not taken: closed as soon as the other one is, so that no arrow points to it.
-    if (g.kind === 'reach' && mission.either && mission.goals.some((o, j) => j !== i && o.goal.kind === 'reach' && this.met[j] >= 0)) return { done: true, value: 1, max: 1 }
+    // The road not taken: closed as soon as the other one is, for good.
+    if (g.kind === 'reach' && mission.either && mission.goals.some((o, j) => j !== i && o.goal.kind === 'reach' && this.met[j] >= 0)) return { done: false, value: 0, max: 1, closed: true }
     if (g.kind === 'survive') {
       if (this.holdFrom < 0 && this.settled(i, j => this.met[j] >= 0)) this.holdFrom = sim.tick
       return keep(this.holdFrom < 0 ? 0 : Math.floor((sim.tick - this.holdFrom) / TICK_RATE), g.seconds)

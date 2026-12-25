@@ -5,6 +5,8 @@ export interface Look {
   mid: number
   /** Walk frames (FF of `FF-HH`): 1 = does not walk. */
   walk: number
+  /** Different people in the set, picked by unit id: frame number = person * walk + step. */
+  kinds?: number
   /** Walk frames per second at the def's normal speed. */
   pace: number
   /** Headings (HH): 16 for units, 1 for buildings (always `00-00`). */

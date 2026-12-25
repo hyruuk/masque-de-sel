@@ -722,7 +722,7 @@ def penitent(loc, rot=0, army='red', step=None):
     for k in range(4): [tube([(-.2, s * .5, 1.55 + k * .14), (.25, s * .46, 1.5 + k * .14), (.47, s * .06, 1.42 + k * .14)], .04, M('bone'), .025) for s in (-1, 1)]
     cyl(.16, .16, .05, (.4, 0, 1.45), M('lamp'), (0, math.pi / 2, 0), 12)
     # Cowl over a caged skull; mantle hanging down the back.
-    coat(2.32, 1.42, .13, .6, cloth, .18, .72, 3); ball(.27, (.1, 0, 2.28), cloth, (1.15, .95, 1.05), 3); ball(.2, (.24, 0, 2.22), dark, (.9, .85, 1.0), 2); ball(.15, (.32, 0, 2.18), M('bone'), (.75, .85, 1.2), 2); [ball(.035, (.43, s * .055, 2.23), M('lamp'), sub=1) for s in (-1, 1)]; tube([(.0, 0, 2.5), (-.25, 0, 2.55), (-.45, 0, 2.3)], .12, cloth, .02)
+    coat(2.32, 1.42, .13, .6, cloth, .18, .72, 3); ball(.27, (.1, 0, 2.28), cloth, (1.15, .95, 1.05), 3); ball(.2, (.24, 0, 2.22), dark, (.9, .85, 1.0), 2); ball(.15, (.32, 0, 2.18), M('bone'), (.75, .85, 1.2), 2); [ball(.035, (.43, s * .055, 2.23), M('lamp'), sub=1) for s in (-1, 1)]; cyl(.27, .015, .62, (.06, 0, 2.3), cloth, (0, -.75, 0), 14, .02)
     for z in (2.08, 2.18): ring(.21, .018, (.24, 0, z), dark)
     ring(.42, .05, (0, 0, 1.98), dark, (0, .15, 0)); chain((-.35, -.45, 1.9), (.42, .2, 1.45), 9, iron, .02, .06); chain((-.35, .45, 1.9), (.42, -.2, 1.45), 9, iron, .02, .06)
     for s in (-1, 1):  # arms swing against the legs; long curved blades
@@ -749,7 +749,7 @@ def goeland(loc, rot=0, army='red', z=4.0):
                 for j in range(6): bm.faces.new((G[i][j], G[i + 1][j], G[i + 1][j + 1], G[i][j + 1]))
             finish(bm, cloth if k in (1, 3) else linen, smooth=True, solid=.015)
         tube([(-1.0, 0, .1), (-1.35, s * .22, .14), (-1.6, s * .38, .16)], .025, bone, .01); plate([(0, 0), (.62, .0), (.5, .3)], .015, (-1.0, 0, .12), cloth, (math.pi / 2, 0, math.pi - s * .1 if s > 0 else math.pi + .5), 0)
-        cyl(.04, .035, .6, (.35, s * .24, -.1), M('iron'), (0, math.pi / 2, 0), 8, 0); cyl(.05, .05, .1, (.9, s * .24, -.1), M('brass'), (0, math.pi / 2, 0), 8, 0); tube([(.1, s * .5, .3), (0, s * .1, -.18)], .012, dark)
+        cyl(.04, .035, .6, (.35, s * .24, -.1), M('iron'), (0, math.pi / 2, 0), 8, 0); cyl(.05, .05, .1, (.9, s * .24, -.1), M('brass'), (0, math.pi / 2, 0), 8, 0)
     ball(.17, (1.0, 0, .12), bone, (1.25, .85, .9), 3); tube([(1.1, 0, .12), (1.38, 0, .1), (1.52, 0, -.02)], .085, bone, .012); [ball(.05, (1.08, s * .12, .16), dark, sub=1) for s in (-1, 1)]
     box((.55, .2, .14), (-.15, 0, .18), M('leather'), bevel=.05); ball(.095, (.22, 0, .3), cloth, sub=2); lantern((-.55, 0, -.2), .8)
     return g

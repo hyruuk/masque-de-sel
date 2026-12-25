@@ -6,7 +6,7 @@ Then: python3 terrain.py tiles MAP   checks that every strip is there, then cuts
 Same camera and sun as bake.py: 62 px per unit, 50 degrees."""
 import sys, os, math, random, json, glob
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); sys.path.insert(0, HERE)
-K = math.sin(math.radians(50)); PPU = 62; MARGIN = 32; SEA = -.32; QUALITY = 88
+K = math.sin(math.radians(50)); PPU = 62; MARGIN = 32; SEA = -.32; QUALITY = 93; CALM = {'naufrage': (.74, .93)}  # saturation and value of the final tiles: the client warms and lifts them
 
 def box_of(w, h, *crop):
     """Cells to paint for a picture: the frame, what leans into it from the south, what throws its shadow from the west."""
@@ -22,12 +22,13 @@ if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'sheets':
     sys.exit()
 
 if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'tiles':
-    import shutil; from PIL import Image
+    import shutil; from PIL import Image, ImageEnhance
     Image.MAX_IMAGE_PIXELS = None
     for id in sys.argv[2:]:
         m = json.load(open(f'{ROOT}/maps/{id}.json')); W, H = m['w'] * PPU, round(m['h'] * PPU * K); full = Image.new('RGB', (W, H)); strips = [f'{ROOT}/captures/sol/{id}-strip-{k}.png' for k in range(math.ceil(H / 1024))]
         if not all(map(os.path.exists, strips)): sys.exit(f'{id}: strips missing')
         for k, f in enumerate(strips): full.paste(Image.open(f).convert('RGB').crop((0, MARGIN, W, 1024 + MARGIN)), (0, 1024 * k))
+        if id in CALM: sat, val = CALM[id]; full = ImageEnhance.Brightness(ImageEnhance.Color(full).enhance(sat)).enhance(val)
         out = f'{ROOT}/public/sprites/{id}'; new = f'{ROOT}/captures/sol/{id}-tiles'; shutil.rmtree(new, True); os.makedirs(new)
         for y in range(0, H, 1024):
             for x in range(0, W, 1024): full.crop((x, y, min(W, x + 1024), min(H, y + 1024))).save(f'{new}/{x // 1024}-{y // 1024}.webp', quality=QUALITY, method=6)

@@ -11,5 +11,6 @@ export const RULES = {
   bounty: 0.1, ranks: [2, 5, 10], rankDamage: 0.12, rankArmor: 0.08, mendEvery: 20, // price destroyed over own price for each rank; each rank hits harder and suffers less, the last one mends
   hullCost: 360, hullLife: 600, hullReach: 78, hullHold: 30, hullHp: 0.35, hullSeek: 220, // vehicles at least this dear can be boarded once destroyed
   lastStand: 4, // an army that lost buildings and has this many left can hide none of them
+  joinReach: 640, // px: troops on the attack, blocked or nearly there, join a fight their side can see this far
   packReach: 560, packAhead: 130, packPace: 0.6, // troops sent together wait for each other
 } as const
