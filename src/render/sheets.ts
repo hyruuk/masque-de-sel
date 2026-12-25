@@ -8,8 +8,8 @@ export interface Frame { texture: Texture; ax: number; ay: number; scale: number
 /** Looping fires and smoke columns, one-shot blasts. Baked by fx/bake.py. `foot` = where it stands, from the top of a frame. */
 export interface Book { frames: Texture[]; fps: number; foot: number; w: number; h: number }
 const BOOKS = import.meta.glob('./fx/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
-/** Flat white copies of the unit sheets, at this fraction of their size, for edges and halos. */
-const FLAT = 0.5
+/** Units are repacked at load with a drawn edge: dark on the shadow side, lit on the sun side, so they stand out of a crowd at no cost per frame. */
+const PAD = 5, EDGE: Record<string, string> = { red: 'rgba(255,190,140,.62)', teal: 'rgba(196,226,200,.55)' }
 interface Index { [name: string]: { size: number; scale: number; frames: Record<string, number[]> } }
 
 /** Until a model exists, its closest kin stands in, with a written name on the field (see WorldView). */
@@ -19,7 +19,7 @@ const PLAIN: Look = { mid: 0.6, walk: 1, pace: 9, heads: 16, scale: 1, top: 2.4,
 async function image(url: string): Promise<HTMLImageElement> { const i = new Image(); i.src = url; await i.decode(); return i }
 
 export class Sheets {
-  private frames = new Map<string, Frame>(); private sets = new Set<string>(); private resolved = new Map<string, string>(); private icons = new Map<string, string>(); private flats = new Map<string, Frame>()
+  private frames = new Map<string, Frame>(); private sets = new Set<string>(); private resolved = new Map<string, string>(); private icons = new Map<string, string>()
   readonly books: Record<'fire' | 'blast' | 'plume', Book[]> = { fire: [], blast: [], plume: [] }
   static async load(progress: (f: number) => void): Promise<Sheets> {
     const s = new Sheets(), index = (await (await fetch('sprites/sprites.json')).json()) as Index, names = Object.keys(index).filter(n => n !== 'plate'); let done = 0
@@ -27,7 +27,7 @@ export class Sheets {
       try {
         const source = Texture.from(await image(`sprites/${n}.webp`)).source; source.autoGenerateMipmaps = true; source.scaleMode = 'linear'
         for (const [f, [x, y, w, h, ox, oy]] of Object.entries(index[n].frames)) s.frames.set(`${n}/${f}`, { texture: new Texture({ source, frame: new Rectangle(x, y, w, h) }), ax: (index[n].size / 2 - ox) / w, ay: (index[n].size / 2 - oy) / h, scale: index[n].scale ?? 1 })
-        s.sets.add(n); if (Object.keys(index[n].frames).length >= 16 && !n.endsWith('-ombre')) s.flat(n, index[n], source.resource as CanvasImageSource, source.width, source.height)
+        s.sets.add(n); if (Object.keys(index[n].frames).length >= 16 && !n.endsWith('-ombre')) s.edge(n, Object.keys(index[n].frames), source.resource as HTMLImageElement)
       } catch { console.warn(`sprite sheet missing: ${n}`) }
       progress(++done / names.length)
     }))
@@ -38,12 +38,19 @@ export class Sheets {
     }))
     return s
   }
-  private flat(n: string, q: Index[string], img: CanvasImageSource, w: number, h: number) {
-    const c = document.createElement('canvas'); c.width = Math.ceil(w * FLAT); c.height = Math.ceil(h * FLAT); const g = c.getContext('2d')!; g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, w * FLAT, h * FLAT); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
-    const source = Texture.from(c).source; for (const f of Object.keys(q.frames)) { const o = this.frames.get(`${n}/${f}`)!, r = o.texture.frame; this.flats.set(`${n}/${f}`, { ...o, texture: new Texture({ source, frame: new Rectangle(r.x * FLAT, r.y * FLAT, r.width * FLAT, r.height * FLAT) }), scale: o.scale / FLAT }) }
+  private edge(n: string, keys: string[], img: HTMLImageElement) {
+    const list = keys.map(k => ({ k: `${n}/${k}`, f: this.frames.get(`${n}/${k}`)! })).sort((a, b) => b.f.texture.frame.height - a.f.texture.frame.height), W = Math.min(4096, Math.max(img.width + PAD * 24, 256)), at: [number, number][] = []; let x = 0, y = 0, row = 0
+    for (const { f } of list) { const w = f.texture.frame.width + PAD * 2, h = f.texture.frame.height + PAD * 2; if (x + w > W) { x = 0; y += row; row = 0 } at.push([x, y]); x += w; row = Math.max(row, h) }
+    const layer = (color: string) => { const c = document.createElement('canvas'); c.width = W; c.height = y + row; const g = c.getContext('2d')!; list.forEach(({ f }, i) => { const q = f.texture.frame; g.drawImage(img, q.x, q.y, q.width, q.height, at[i][0] + PAD, at[i][1] + PAD, q.width, q.height) }); if (color) { g.globalCompositeOperation = 'source-in'; g.fillStyle = color; g.fillRect(0, 0, W, c.height) } return c }
+    const dark = layer('rgba(20,9,22,.5)'), lit = layer(EDGE[n.endsWith('-teal') ? 'teal' : 'red']), body = layer(''), out = document.createElement('canvas'); out.width = W; out.height = body.height; const g = out.getContext('2d')!
+    // Small figures get more shadow and hardly any light: a bright outline on each soldier turns a company into knitting
+    const small = keys.length > 64 && list[0].f.texture.frame.height < 160
+    for (const [dx, dy] of [[1, 2.4], [2.4, 1.2], [-1, 1.6], ...(small ? [[-2, -0.6], [1.6, -1.4]] : [])]) g.drawImage(dark, dx, dy); g.globalAlpha = small ? 0.25 : 1; g.drawImage(lit, -1.3, -1.3); g.globalAlpha = 1; g.drawImage(body, 0, 0)
+    const source = Texture.from(out).source; source.autoGenerateMipmaps = true
+    list.forEach(({ k, f }, i) => { const q = f.texture.frame, w = q.width + PAD * 2, h = q.height + PAD * 2; this.frames.set(k, { texture: new Texture({ source, frame: new Rectangle(at[i][0], at[i][1], w, h) }), ax: (f.ax * q.width + PAD) / w, ay: (f.ay * q.height + PAD) / h, scale: f.scale }) })
   }
-  /** White silhouette of a unit frame. */
-  shape(key: string): Frame | undefined { return this.flats.get(key) }
+  /** Every picture the field may need, once each. */
+  sources() { return new Set([...[...this.frames.values()].map(f => f.texture.source), ...Object.values(this.books).flat().map(b => b.frames[0].source)]) }
   has(set: string) { return this.sets.has(set) }
   frame(key: string): Frame | undefined { return this.frames.get(key) }
   /** Sheet name for a definition in an army's colours, or of its closest kin, or ''. */

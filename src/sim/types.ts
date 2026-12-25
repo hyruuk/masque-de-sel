@@ -96,7 +96,7 @@ export interface Sim {
   checksum(): number
 }
 /** `src/sim/ai.ts` exports `createAI(army, level, seed): AI`. It reads only what its army sees and acts only through `sim.order`. */
-export interface AI { think(sim: Sim): void }
+export interface AI { think(sim: Sim): void; readonly visits: number } // visits: small announced parties sent so far
 export type AILevel = 'mousse' | 'corsaire' | 'amiral'
 
 // Story. `src/story/missions.ts` exports `MISSIONS: Mission[]`.

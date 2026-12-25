@@ -192,7 +192,7 @@ export class Hud {
     if (!told('armeePrete') && !m && armed >= 14) return 'armeePrete'; if (!told('inactif') && this.idle > 75 && base) return 'inactif'
     return null
   }
-  private hurt = -999
+  private hurt = -999; private farOff = -1e9
   private get teaching() { const m = this.s?.setup.mission; return m ? MISSIONS.findIndex(q => q.id === m.id) < 3 : this.lessons }
   /** A quiet moment: nothing said, nobody shooting for a while, no attack on us. */
   private chatter(dt: number) {
@@ -247,7 +247,9 @@ export class Hud {
       if (e.kind === 'boarded') { this.notice(e.army === me ? 'boarded' : 'boardedlost', true); continue }
       if (e.kind === 'relic') { if (e.army === me) this.notice('relic', true); else if (e.army >= 0) this.notice('reliclost'); continue }
       if (e.army !== me) continue; const d = DEFS[e.def]
-      if (e.kind === 'underattack') { const home = this.close(e.x, e.y); if (home) this.hurt = this.s!.sim.tick; this.notice(d?.traits.includes('harvest') ? 'harvesterhit' : home ? 'underattack' : 'troopshit'); this.alert(e.x, e.y) }
+      if (e.kind === 'underattack') { const home = this.close(e.x, e.y); if (home) this.hurt = this.s!.sim.tick; const far = !home && !d?.traits.includes('harvest')
+        if (!far) this.notice(home ? 'underattack' : 'harvesterhit'); else if (!this.onScreen(e) && performance.now() - this.farOff > 45000) { this.farOff = performance.now(); this.notice('troopshit') } // no need to tell what is under the eyes
+        this.alert(e.x, e.y) }
       else if (e.kind === 'bounty') { if (e.amount >= 60) this.notice('bounty') }
       else if (e.kind === 'promoted') { if (e.amount > 1) this.notice('promoted') }
       else if (e.kind === 'death') { if (d.kind === 'building') { this.notice('buildinglost', true); this.alert(e.x, e.y) } else { this.notice('unitlost'); if (d.id === 'racleuse') this.did.add('racleusePerdue') } }

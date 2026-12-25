@@ -90,7 +90,7 @@ export class Screens {
       const foot = el('div', 'foot'), next = m && won ? MISSIONS[MISSIONS.indexOf(m) + 1] : null; foot.append(this.btn('Menu', () => this.host.title(), 'left'), this.btn('Rejouer', () => this.host.restart(), next ? '' : 'main')); if (next) foot.append(this.btn('Mission suivante', () => this.briefing(next), 'main'))
       const o = m ? null : SKIRMISH[s.setup.level], last = el('div', 'last'); if (o) { const w = el('div'); w.append(el('b', '', o.name), el('p', '', won ? o.victory : o.defeat)); last.append(face(o.who), w) }
       const tale = el('ol', 'tale'), sheet = el('div', 'sheet'); for (const q of s.story.tell(s.sim)) tale.append(el('li', '', q)); sheet.append(tale, t)
-      this.show(this.page(won ? 'Victoire' : 'Défaite', last, el('p', '', won ? `La plage est à toi, en ${clock(s.seconds)}.` : `Le sel garde tout. Il gardera ça aussi. ${clock(s.seconds)}.`), sheet, foot), true)
+      this.show(this.page(won ? 'Victoire' : 'Défaite', last, el('p', '', won ? `La plage est à toi, en ${clock(s.seconds)}.` : `${s.reason ? s.reason + ' ' : ''}Le sel garde tout. Il gardera ça aussi. ${clock(s.seconds)}.`), sheet, foot), true)
     }
     const lines = m ? (won ? m.victory : m.defeat) : []; if (m && lines.length) this.dialogue(m, lines, table); else table()
   }

@@ -12,12 +12,12 @@ type Squad = { units: number[]; kind: 'assault' | 'raid'; state: 'march' | 'figh
 type Style = 'rusher' | 'economist' | 'raider'
 type Role = 'scout' | 'loot' | 'relic' | 'squad'
 /** What each level may do. No level gets extra resources. */
-type Skill = { pace: number; harvesters: number; salines: number; phares: number; firstAttack: number; mass: number; counter: number; caution: number; raids: boolean; focus: boolean; relics: number; idle: number; tech: number; party: number; most: number; rest: number; breath: number } // rest: seconds between attacks // breath: seconds between two recruits // party: most units in the first attack, plus half as many each time
+type Skill = { pace: number; harvesters: number; salines: number; phares: number; firstAttack: number; mass: number; counter: number; caution: number; raids: boolean; focus: boolean; relics: number; idle: number; tech: number; party: number; most: number; rest: number; breath: number; visits: readonly (readonly [number, number])[] } // rest: seconds between attacks // breath: seconds between two recruits // party: most units in the first attack, plus half as many each time
 
 const SKILL: Record<AILevel, Skill> = {
-  mousse: { pace: 4, harvesters: 2, salines: 1, phares: 1, firstAttack: 150, mass: 0.08, counter: 0, caution: 0, raids: false, focus: false, relics: 1, idle: 0.6, tech: 900, party: 4, most: 15, rest: 100, breath: 13 },
-  corsaire: { pace: 2, harvesters: 8, salines: 2, phares: 3, firstAttack: 310, mass: 1, counter: 0.6, caution: 0.55, raids: true, focus: false, relics: 2, idle: 0.08, tech: 260, party: 16, most: 80, rest: 50, breath: 0 },
-  amiral: { pace: 1, harvesters: 10, salines: 3, phares: 4, firstAttack: 150, mass: 1.1, counter: 1, caution: 0.75, raids: true, focus: true, relics: 4, idle: 0, tech: 220, party: 999, most: 95, rest: 25, breath: 0 },
+  mousse: { pace: 4, harvesters: 2, salines: 1, phares: 2, firstAttack: 860, mass: 0.3, counter: 0, caution: 0, raids: false, focus: false, relics: 1, idle: 0.6, tech: 900, party: 4, most: 26, rest: 100, breath: 6, visits: [[120, 3], [220, 4], [330, 6], [470, 7]] },
+  corsaire: { pace: 2, harvesters: 8, salines: 2, phares: 3, firstAttack: 310, mass: 1, counter: 0.6, caution: 0.55, raids: true, focus: false, relics: 2, idle: 0.08, tech: 260, party: 16, most: 80, rest: 50, breath: 0, visits: [] },
+  amiral: { pace: 1, harvesters: 10, salines: 3, phares: 4, firstAttack: 150, mass: 1.1, counter: 1, caution: 0.75, raids: true, focus: true, relics: 4, idle: 0, tech: 220, party: 999, most: 95, rest: 25, breath: 0, visits: [] },
 }
 /** Buildings wanted in this order, before the free choices of midgame. Power is added when needed. */
 const OPENING: Record<Style, string[]> = {
@@ -76,13 +76,13 @@ class Brain implements AI {
   private posts = new Map<number, number[]>() // relic index -> its garrison
   private looters = new Map<number, number>() // unit -> wreck index
   private orders = new Map<number, { key: string; at: number }>()
-  private saving = 0; private recruited = -9999; private lastAttack = 0; private attacks = 0; private alarm = -9999; private nextBuild = 0; private idleUntil = 0
+  private saving = 0; private recruited = -9999; private lastAttack = 0; private attacks = 0; visits = 0; private span = 1 /* how far apart the two homes are: neighbours need more hands at the door */; private alarm = -9999; private nextBuild = 0; private idleUntil = 0
   private grave: { x: number; y: number; at: number }[] = []; private lastPos = new Map<number, P>()
   private badSpot = new Map<string, number>(); private rallied = new Set<number>(); private repairs = new Map<number, { hp: number; at: number }>()
   private gridW = 0; private gridH = 0; private grid = new Float64Array(0); private worn = new Float64Array(0)
 
   constructor(army: 0 | 1, level: AILevel, seed: number) {
-    this.me = army; this.foe = army === 0 ? 1 : 0; this.skill = SKILL[level]
+    this.me = army; this.foe = army === 0 ? 1 : 0; this.skill = { ...SKILL[level] }
     this.seed = (seed * 2654435761 + 12345) >>> 0
     const styles: Style[] = ['rusher', 'economist', 'raider']
     this.style = styles[((seed % 3) + 3) % 3]
@@ -155,6 +155,7 @@ class Brain implements AI {
     this.look()
     const nef = this.buildings.find(b => b.def === D.nef) ?? this.buildings[0] ?? this.units[0]
     this.home = nef ? cell(nef) : map.starts[this.me] ?? { x: 0, y: 0 }
+    if (this.skill.breath && map.starts.length > 1) { this.span = Math.min(1.5, (far(map.starts[0], map.starts[1]) / 58) ** 2); if (this.span < 0.7) this.skill.phares++ }
     this.guess = [...map.starts].sort((a, b) => far(b, this.home) - far(a, this.home))[0] ?? { x: map.w - this.home.x, y: map.h - this.home.y }
     this.rallyAt = this.towards(this.home, this.guess, 13)
   }
@@ -294,7 +295,8 @@ class Brain implements AI {
       ideal = 0; margin = 3
       const spare = this.fields.filter(f => f.known && f.left > 500 && !this.buildings.some(b => b.def === def && far(cell(b), f) < 14))
       const pool = spare.length ? spare : this.fields.filter(f => f.known)
-      goal = pool.sort((a, b) => Math.min(...this.buildings.map(o => far(cell(o), a))) - Math.min(...this.buildings.map(o => far(cell(o), b))))[0] ?? this.home
+      const reach = (f: Field) => this.has('saline') ? Math.min(...this.buildings.map(o => far(cell(o), f))) : far(this.home, f) - Math.min(4, f.left / 5000) // the first one serves the field at the door, whatever else was built
+      goal = pool.sort((a, b) => reach(a) - reach(b))[0] ?? this.home
       veins = this.fields.includes(goal as Field) ? (goal as Field).spots.filter(i => this.saltSeen[i] !== 0).map(i => sim.map.salt[i]) : []
     } else if (d.id === 'phare') {
       // guard the building that lacks one most, on the enemy's side
@@ -353,7 +355,7 @@ class Brain implements AI {
         continue
       }
       if (this.units.length >= skill.most * (tab === 'Infanterie' ? 0.85 : 1)) continue
-      if (now - this.recruited < skill.breath * S) continue
+      if (now - this.recruited < skill.breath * this.span * S * (1 + Math.max(0, now / S - 480) / 200)) continue // the beginner's enemy tires, so that no game drags on
       const def = this.pick(tab)
       if (def < 0) continue
       // money kept for the next building, unless the base is under attack; a trickle of infantry always passes
@@ -479,6 +481,13 @@ class Brain implements AI {
   private muster(): void {
     const { sim, skill } = this, now = sim.tick, t = now / S, home = this.reserve
     if (!home.length) return
+    const visit = skill.visits[this.visits]
+    if (visit && t > visit[0]) { // a small party on foot, announced by its master: straight to our enemy's door
+      const cost = (id: number) => DEFS[this.own.get(id)!.def].cost, foot = home.filter(id => armed(DEFS[this.own.get(id)!.def])).sort((a, b) => cost(a) - cost(b) || a - b).slice(0, visit[1])
+      if (foot.length < Math.min(3, visit[1])) return
+      this.visits++; for (const id of foot) this.roles.set(id, 'squad')
+      this.squads.push({ units: foot, kind: 'assault', state: 'march', path: this.route(this.centre(foot), this.guess), goal: this.guess, target: -1, since: now, start: this.strength(foot), quiet: now }); return
+    }
     if (now - this.alarm < 8 * S && this.buildings.length) return
     const force = this.strength(home)
     if (skill.raids && t > skill.firstAttack * 0.8 && !this.squads.some(s => s.kind === 'raid')) {

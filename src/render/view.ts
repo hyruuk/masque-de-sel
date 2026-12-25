@@ -1,4 +1,4 @@
-import { type Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js'
+import { type Application, Container, Graphics, Sprite, Text, Texture, type WebGLRenderer } from 'pixi.js'
 import { DEFS } from '../sim/defs.ts'
 import { CELL, FP, type Army, type Entity, type Ghost, type Sim, type SimEvent } from '../sim/types.ts'
 import { Effects } from './effects.ts'
@@ -11,10 +11,8 @@ import { K, LIFT, PPU, type Frame, type Sheets } from './sheets.ts'
 
 const HEADS = 16, TAU = Math.PI * 2
 export const COLORS = { bone: 0xf0dcb4, red: 0xff5a48, teal: 0x45e6dc, brass: 0xd6a75a, good: 0xb7c26a, bad: 0xd8442e, salt: 0xa8f0ea }
-/** Edge light of each army, brighter than its cloth. */
-const RIM = [0xffa184, 0x74fff0, 0xe8d8b8]
-/** `edge` is a lit outline from the upper left, `halo` a dark one: together they cut a unit out of the crowd. ox, oy = drawn beside its true place, to give each other room. */
-interface Actor { body: Sprite; shade: Sprite; edge: Sprite | null; halo: Sprite | null; foot: Sprite | null; ox: number; oy: number; gx: number; gy: number; r: number; trail: number; head: number; phase: number; key: string; flash: number; alpha: number; crop: Texture | null; scaffold: Sprite | null; look: Look; seen: boolean; shots: number }
+/** ox, oy = drawn beside its true place, so that units give each other room. */
+interface Actor { body: Sprite; shade: Sprite; foot: Sprite | null; ox: number; oy: number; gx: number; gy: number; r: number; trail: number; head: number; phase: number; key: string; flash: number; alpha: number; crop: Texture | null; scaffold: Sprite | null; look: Look; seen: boolean; shots: number }
 interface Collapse { s: Sprite; f: Frame; tex: Texture; bottom: number; age: number; x: number; y: number; w: number; h: number }
 export interface Camera { x: number; y: number; zoom: number }
 
@@ -30,9 +28,11 @@ export class WorldView {
   private box = { l: 0, r: 0, t: 0, b: 0 }
 
   constructor(readonly app: Application, readonly sheets: Sheets) {
-    this.art = makeFx(); this.actors.sortableChildren = true; this.glows.blendMode = 'add'; this.post = new Post(app, this.art, Texture.WHITE.source)
+    this.art = makeFx(); this.actors.sortableChildren = true; this.decals.isRenderGroup = true; this.glows.blendMode = 'add'; this.post = new Post(app, this.art, Texture.WHITE.source)
     this.fx = new Effects(this.art, sheets, this.post, { decals: this.decals, actors: this.actors, air: this.air, glow: this.glows }, (x, y, pad) => this.shows(x, y, pad))
     this.scene.addChild(this.root); this.post.scene.addChild(this.scene); app.stage.addChild(this.post.view, this.bars, this.overlay); app.stage.eventMode = 'none'
+    // Sent to the graphics card now, behind the loading page, not at the first shot of a battle. A phone keeps loading as it goes, to save memory.
+    if (!matchMedia('(pointer: coarse)').matches) for (const s of sheets.sources()) { s.autoGarbageCollect = false; (app.renderer as WebGLRenderer).texture.initSource(s) }
   }
   get height() { return this.sim ? this.sim.map.h * CELL * K : 1 }
   get width() { return this.sim ? this.sim.map.w * CELL : 1 }
@@ -74,7 +74,7 @@ export class WorldView {
     if (id === 'penitent') { this.fx.sparks(x, y, 5, 0xffd090, 0.5); return }
     const lob = id === 'bombarde' ? 260 : 0, t = this.fx.take(this.art.tracer, this.glows); t.anchor.set(1, 0.5); t.rotation = sa; t.position.set(x, y0); t.scale.set(heavy ? 0.9 : id === 'veuve' ? 1.2 : 0.5, heavy ? 0.8 : 0.35); if (id === 'harponneur') t.tint = 0xd8d0c8
     this.fx.add(t, life, (p, k) => { const px = p.s.x, py = p.s.y; p.s.position.set(x + (x1 - x) * k, y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * lob); if (lob) p.s.rotation = Math.atan2(p.s.y - py, p.s.x - px); if (heavy) this.post.lamp(p.s.x, p.s.y + 24, 120, 0xffa050, 0.55) })
-    if (heavy) { for (let i = 0; i < 5; i++) this.fx.puff(x + Math.cos(a) * i * 16, y + Math.sin(a) * i * 16, gz, 78, 1.3, 0xb9a494, 0.55, Math.cos(a) * 50 + 14, 16); if (v && d.kind === 'unit') v.flash = 1; if (id === 'ossuaire' || id === 'bombarde') this.fx.shake = Math.max(this.fx.shake, 4) } else if (Math.random() < 0.5) this.fx.puff(x, y, gz, 34, 0.7, 0xc8b8a8, 0.4)
+    if (heavy) { for (let i = 0; i < 5; i++) this.fx.puff(x + Math.cos(a) * i * 16, y + Math.sin(a) * i * 16, gz, 78, 1.3, 0xb9a494, 0.55, Math.cos(a) * 50 + 14, 16); if (v && d.kind === 'unit') v.flash = 1; if (id === 'ossuaire' || id === 'bombarde') this.fx.shake = Math.max(this.fx.shake, 4) } else if (Math.random() < 0.22) this.fx.puff(x, y, gz, 40, 0.8, 0xc8b8a8, 0.5)
   }
   private event(f: SimEvent) {
     const d = DEFS[f.def]
@@ -85,7 +85,7 @@ export class WorldView {
       if (d?.id === 'brulesel') { if (Math.random() < 0.35) this.fx.leave(f.x + Math.random() * 40 - 20, f.y + Math.random() * 30 - 15, 26 + Math.random() * 26, 1.6 + Math.random()); if (Math.random() < 0.2) this.fx.decal(this.art.scorches[0], f.x, f.y, 44, 0.5) }
       else if (d?.id === 'corne') this.fx.pop(f.x, f.y, 0.4, 120, 0x9fe8ff, 0.3, 0.6)
       else if (d?.weapon?.splash) { this.fx.burst(f.x, f.y, d.id === 'ossuaire' || d.id === 'bombarde' ? 1.2 : d.id === 'phare' || d.id === 'penitent' ? 0.55 : 0.78); if (d.id === 'ossuaire' || d.id === 'bombarde') this.fx.shake = Math.max(this.fx.shake, 4) }
-      else { this.fx.puff(f.x, f.y, 0.4, 30, 0.6, 0xd8c0a8, 0.5); if (Math.random() < 0.4) this.fx.pop(f.x, f.y, 0.6, 26, 0xffb060, 0.1) }
+      else if (Math.random() < 0.35) { this.fx.puff(f.x, f.y, 0.4, 34, 0.7, 0xd8c0a8, 0.55); this.fx.sparks(f.x, f.y, 1, 0xffb060, 0.4) }
     } else if (f.kind === 'heal') { const s = this.fx.take(this.art.glow, this.glows), x = f.tx || f.x, y = f.ty || f.y; s.tint = 0x9af0a0; s.scale.set(0.16); s.position.set(x + Math.random() * 24 - 12, y * K - 30); this.fx.add(s, 0.8, (p, k, dt) => { p.s.y -= 40 * dt; p.s.alpha = 1 - k }) }
     else if (f.kind === 'deposit') { for (let i = 0; i < 5; i++) this.fx.puff(f.x + Math.random() * 40 - 20, f.y, 0.8, 50, 1.1, 0xeafffb, 0.6, Math.random() * 40 - 20, 30) }
     else if (f.kind === 'loot') { this.fx.sparks(f.x, f.y, 14, COLORS.salt, 0.7); this.fx.pop(f.x, f.y, 0.5, 200, COLORS.salt, 0.7, 0.8) }
@@ -159,23 +159,23 @@ export class WorldView {
   private lamp(x: number, y: number, z: number, r: number, color: number, a: number) { this.fx.light(x, y, z, r, color, a) }
   /** Units drawn on top of each other step aside a little; the simulation knows nothing of it. */
   private spread(dt: number) {
-    const grid = new Map<number, Actor[]>(), all: Actor[] = [], C = 90
+    const grid = new Map<number, Actor[]>(), all: Actor[] = [], C = 100
     for (const v of this.units.values()) if (v.r && v.body.visible) { all.push(v); const k = Math.floor((v.gx + v.ox) / C) * 4096 + Math.floor((v.gy + v.oy) / C), l = grid.get(k); if (l) l.push(v); else grid.set(k, [v]) }
     const q = Math.min(1, dt * 7)
     for (const v of all) {
       const i = Math.floor((v.gx + v.ox) / C), j = Math.floor((v.gy + v.oy) / C); let px = 0, py = 0
-      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const o of grid.get((i + a) * 4096 + j + b) ?? []) { if (o === v) continue; const dx = v.gx + v.ox - o.gx - o.ox, dy = v.gy + v.oy - o.gy - o.oy, d = Math.hypot(dx, dy) || 0.1, gap = v.r + o.r - d; if (gap > 0) { const m = (gap * o.r) / (v.r + o.r) / d; px += dx * m; py += dy * m } }
-      v.ox += (px - v.ox * 0.12) * q; v.oy += (py - v.oy * 0.12) * q; const l = Math.hypot(v.ox, v.oy), m = v.r < 30 ? 34 : 22; if (l > m) { v.ox *= m / l; v.oy *= m / l }
+      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const o of grid.get((i + a) * 4096 + j + b) ?? []) { if (o === v) continue; const dx = v.gx + v.ox - o.gx - o.ox, dy = (v.gy + v.oy - o.gy - o.oy) * 0.84, d = Math.hypot(dx, dy) || 0.1, gap = v.r + o.r - d; if (gap > 0) { const m = (gap * o.r) / (v.r + o.r) / d; px += dx * m; py += dy * m } }
+      v.ox += (px - v.ox * 0.12) * q; v.oy += (py - v.oy * 0.12) * q; const l = Math.hypot(v.ox, v.oy), m = v.r < 30 ? 60 : 24; if (l > m) { v.ox *= m / l; v.oy *= m / l }
     }
   }
 
   private make(e: Entity): Actor {
     const d = DEFS[e.def], body = new Sprite(), shade = new Sprite(); this.actors.addChild(body); this.shades.addChild(shade);
-    const unit = d.kind === 'unit', back = () => { const s = new Sprite(Texture.EMPTY); this.actors.addChild(s); return s }, foot = unit && !d.air ? new Sprite(this.art.contact) : null; if (foot) { foot.anchor.set(0.5); foot.scale.set((d.radius * 3.1) / 64, (d.radius * 3.1 * K) / 64); this.shades.addChild(foot) }
-    return { body, shade, edge: unit ? back() : null, halo: unit ? back() : null, foot, ox: 0, oy: 0, gx: 0, gy: 0, r: !unit || d.air ? 0 : d.radius < 30 ? 21 : d.radius * 1.05, trail: 0, head: (e.facing / 65536) * HEADS, phase: Math.random() * 6, key: '', flash: 0, alpha: this.time < 0.1 ? 1 : 0, crop: null, scaffold: null, look: this.sheets.look(d.id), seen: false, shots: 0 }
+    const unit = d.kind === 'unit', foot = unit && !d.air && d.radius >= 30 ? new Sprite(this.art.contact) : null; if (foot) { foot.anchor.set(0.5); foot.scale.set((d.radius * 3.1) / 64, (d.radius * 3.1 * K) / 64); this.shades.addChild(foot) }
+    return { body, shade, foot, ox: 0, oy: 0, gx: 0, gy: 0, r: !unit || d.air ? 0 : d.radius < 30 ? 26 : d.radius * 1.3, trail: 0, head: (e.facing / 65536) * HEADS, phase: Math.random() * 6, key: '', flash: 0, alpha: this.time < 0.1 ? 1 : 0, crop: null, scaffold: null, look: this.sheets.look(d.id), seen: false, shots: 0 }
   }
-  private free(id: number, v: Actor) { v.body.destroy(); v.shade.destroy(); v.edge?.destroy(); v.halo?.destroy(); v.foot?.destroy(); v.scaffold?.destroy(); v.crop?.destroy(); this.units.delete(id); this.selected.delete(id) }
-  private hide(v: Actor) { v.body.visible = v.shade.visible = false; if (v.edge) v.edge.visible = v.halo!.visible = false; if (v.foot) v.foot.visible = false; if (v.scaffold) v.scaffold.visible = false; }
+  private free(id: number, v: Actor) { v.body.destroy(); v.shade.destroy(); v.foot?.destroy(); v.scaffold?.destroy(); v.crop?.destroy(); this.units.delete(id); this.selected.delete(id) }
+  private hide(v: Actor) { v.body.visible = v.shade.visible = false; if (v.foot) v.foot.visible = false; if (v.scaffold) v.scaffold.visible = false; }
 
   /** `a` blends the last two ticks, so motion is smooth at any refresh rate. */
   draw(a: number, dt: number, cam: Camera, w: number, h: number) {
@@ -214,22 +214,18 @@ export class WorldView {
         if (up < 1) {
           const r = f.texture.frame, p = Math.max(0.03, Math.min(1, up * 1.06)); if (!v.crop) v.crop = new Texture({ source: f.texture.source, frame: r.clone(), dynamic: true })
           v.crop.frame.y = r.y + r.height * (1 - p); v.crop.frame.height = r.height * p; v.crop.update(); v.body.texture = v.crop; v.body.scale.set(f.scale); v.body.anchor.set(f.ax, (f.ay - (1 - p)) / p); v.key = ''
-        } else { this.dress(v.body, f); v.key = key; v.crop?.destroy(); v.crop = null; const q = this.sheets.shape(`${set}/${fr}`) ?? this.sheets.shape(`${set}/00-${hd}`); if (v.edge && q) { this.dress(v.edge, q); this.dress(v.halo!, q) } }
+        } else { this.dress(v.body, f); v.key = key; v.crop?.destroy(); v.crop = null }
       }
     }
     v.flash = Math.max(0, v.flash - dt * 7); const back = v.flash * 7, ang = (v.head / HEADS) * TAU, sway = d.id === 'ossuaire' && moving ? Math.abs(Math.sin(this.time * 2.6)) * 5 : 0, f1 = Math.max(0, e.hp / d.hp)
     v.body.position.set(x - Math.cos(ang) * back, y * K - (mid + z) * LIFT + Math.sin(ang) * back * K - sway); v.shade.position.set(x + z * 34, y * K - mid * LIFT + z * 26); v.body.zIndex = d.air ? y + 20000 : y
-    v.body.alpha = v.alpha * (e.hidden ? 0.45 : 1); v.shade.alpha = v.alpha * up * (d.air ? 0.6 : 1); v.body.tint = e.revenant ? 0xa8c4ff : d.kind === 'building' && f1 < 0.5 ? 0xc4b0a8 : 0xffffff; if (e.revenant) { v.body.alpha *= 0.62; v.shade.alpha *= 0.3; if (Math.random() < dt * 5) this.fx.puff(x, y, 0.7, 44, 1.4, 0xcfe0ff, 0.55, Math.random() * 30 - 15, 34) }
-    if (v.edge && v.halo) {
-      const t = 1.15 / Math.max(0.5, zoom), p = v.body.position, on = v.body.alpha; v.edge.visible = v.halo.visible = true; v.edge.position.set(p.x - t, p.y - t); v.halo.position.set(p.x + t, p.y + t * 1.2)
-      v.edge.zIndex = v.body.zIndex - 0.02; v.halo.zIndex = v.body.zIndex - 0.04; v.edge.tint = e.revenant ? 0xb8d0ff : RIM[e.army] ?? RIM[2]; v.edge.alpha = on * 0.62; v.halo.tint = 0x150a18; v.halo.alpha = on * 0.62
-      if (e.revenant) this.lamp(x, y, 0.4, 110, 0x86a8ff, 0.35)
-    }
+    v.body.alpha = v.alpha * (e.hidden ? 0.45 : 1); v.shade.alpha = v.alpha * up * (d.air ? 0.6 : 1); v.body.tint = e.revenant ? 0x86a4ff : d.kind === 'building' && f1 < 0.5 ? 0xc4b0a8 : 0xffffff; if (e.revenant) { v.body.alpha *= 0.62; v.shade.alpha *= 0.3; if (Math.random() < dt * 5) this.fx.puff(x, y, 0.7, 44, 1.4, 0xcfe0ff, 0.55, Math.random() * 30 - 15, 34) }
+    if (e.revenant) this.lamp(x, y, 0.4, 130, 0x7a8cff, 0.55)
     if (v.foot) { v.foot.visible = true; v.foot.position.set(x + d.radius * 0.18, y * K + d.radius * 0.1); v.foot.alpha = v.body.alpha * 0.85 }
     if (d.kind === 'building') this.building(e, v, x, y, up, f1, dt)
     else {
       if (moving && !foot && !d.air && Math.random() < dt * 9) this.fx.puff(x - Math.cos(ang) * d.radius, y + Math.sin(ang) * d.radius * 0.6, 0.1, 62, 1.5, 0xd2b299, 0.42, 8, 9)
-      if (moving && !foot && !d.air && (v.trail += Math.hypot(dx, dy) * dt * 20) > 26) { v.trail = 0; const m = Math.atan2(dy * K, dx); this.fx.decal(this.art.track, x, y, d.radius * 0.62, 0.55, m || 0.001) }
+      if (moving && !foot && !d.air && (v.trail += Math.hypot(dx, dy) * dt * 20) > 26) { v.trail = 0; const m = Math.atan2(dy * K, dx); this.fx.decal(this.art.track, x, y, d.radius * 0.62, 0.38, m || 0.001) }
       if (!foot && f1 < 0.45) { this.fx.column(`u${e.id}`, x, y, (v.look.top * 0.45) + z, 46, 0.85, 0x8c8286, y + 2); if (f1 < 0.25) this.fx.burn(`u${e.id}`, x - Math.cos(ang) * d.radius * 0.4, y + Math.sin(ang) * d.radius * 0.4, v.look.top * 0.35 + z, 26, y + 2) }
       if (e.order === 'harvest' && !moving && d.traits.includes('harvest') && Math.random() < dt * 14) this.fx.puff(x + Math.cos(ang) * 90, y - Math.sin(ang) * 90, 0.2, 46, 0.9, 0xdffcf6, 0.6, Math.random() * 60 - 30, 40)
       if (e.deployed) this.ring(x, y, d.radius * 1.3, COLORS.brass, 0.5)

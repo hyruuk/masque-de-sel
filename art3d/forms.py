@@ -64,12 +64,13 @@ def grade(top, low=(.6, .56, .7), high=(1.08, 1.04, .98), skip=()):
         f = n.math('ADD', n.math('MULTIPLY', n.ramp(p.outputs[2], -.1, top), .72), n.math('MULTIPLY', n.ramp(q.outputs[2], -.6, .9), .28)); n.put(s, n.mix(1.0, src, n.mix(f, (*low, 1), (*high, 1)), 'MULTIPLY')); m['graded'] = 1
 
 
-def heat(name='coals', crust='#120806', body='#c42c02', core='#ffb347', strength=1.5, scale=6.0, isle=.0):
+def heat(name='coals', crust='#120806', body='#c42c02', core='#ffb347', strength=1.5, scale=6.0, isle=.0, lumps=False):
     """Coals and molten salt: black crust, deep orange in the cracks, a few small hot cores. Never an even glow."""
     if name in MATS: return MATS[name]
     m = bpy.data.materials.new(name); m.use_nodes = True; n = N(m); b = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'); g, tc = n.new('ShaderNodeNewGeometry'), n.new('ShaderNodeTexCoord'); co = tc.outputs['Object']
     v = n.new('ShaderNodeTexVoronoi', feature='DISTANCE_TO_EDGE'); n.link(co, v.inputs['Vector']); v.inputs['Scale'].default_value = scale; a = n.noise(co, scale * .45, 4); up = n.new('ShaderNodeSeparateXYZ'); n.link(g.outputs['Normal'], up.inputs[0])
-    h = n.math('ADD', n.math('SUBTRACT', 1.0, n.ramp(v.outputs[0], .0, .22)), n.math('MULTIPLY', n.math('SUBTRACT', a, .5), 2.6)); h = n.math('ADD', h, n.math('MULTIPLY', n.math('SUBTRACT', g.outputs['Random Per Island'], .5), isle)); hot = n.ramp(h, .15, .85); core_ = n.ramp(h, .95, 1.35)
+    ao = n.new('ShaderNodeAmbientOcclusion', samples=6); ao.inputs['Distance'].default_value = .16; gap = n.math('SUBTRACT', 1.0, n.ramp(ao.outputs['AO'], .25, .85))  # light comes from between the coals
+    h = n.math('ADD', n.math('MULTIPLY', gap, 1.25) if lumps else n.math('SUBTRACT', 1.0, n.ramp(v.outputs[0], .0, .22)), n.math('MULTIPLY', n.math('SUBTRACT', a, .5), 2.6 if not lumps else 1.6)); h = n.math('ADD', h, n.math('MULTIPLY', n.math('SUBTRACT', g.outputs['Random Per Island'], .5), isle)); hot = n.ramp(h, .15, .85); core_ = n.ramp(h, .95, 1.35)
     b.inputs['Base Color'].default_value = c4(crust); b.inputs['Roughness'].default_value = .9; n.put(b.inputs['Emission Color'], n.mix(core_, n.mix(hot, c4('#3c0600'), c4(body)), c4(core))); n.put(b.inputs['Emission Strength'], n.math('MULTIPLY', n.math('ADD', n.math('MULTIPLY', hot, .75), n.math('MULTIPLY', core_, 1.5)), strength)); MATS[name] = m
     return m
 
@@ -245,8 +246,10 @@ def paving(nx, ny, mat, seed=0, rubble=None):
             if b - a < .12: continue
             wild = noise.noise(Vector((cx * .7 + o, cy * .7, 1.3)))
             if e < .55 + wild * .5 and r.random() < .75 - e * .6 + (.4 if min(X - abs(cx), .9) + min(Y - abs(cy), .9) < .8 else 0): continue
-            zz = -.035 + r.uniform(-.02, .02) - .06 * max(0, .7 - e); tx, ty = r.uniform(-.03, .03), r.uniform(-.03, .03); P = lambda u, v, d: Vector((u, v, zz + d + (u - cx) * tx + (v - cy) * ty)); _brick(bm, P, a + .012, b - .012, y + .012, y + h - .012, -.12, .05, .022)
+            zz = -.03 + r.uniform(-.018, .018) - .085 * max(0, .75 - e); k = 1 + 2.2 * max(0, .7 - e); tx, ty = r.uniform(-.05, .05) * k, r.uniform(-.06, .06) * k; P = lambda u, v, d: Vector((u, v, zz + d + (u - cx) * tx + (v - cy) * ty)); _brick(bm, P, a + .012, b - .012, y + .012, y + h - .012, -.12, .05, .022)
         y += h; j += 1
+    if not mat.get('faded'):  # what lies below the ground is hidden by it
+        q = N(mat); b = next(x for x in mat.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'); ge = q.new('ShaderNodeNewGeometry'); se = q.new('ShaderNodeSeparateXYZ'); q.link(ge.outputs['Position'], se.inputs[0]); a = q.noise(ge.outputs['Position'], 7, 6, .7); q.put(b.inputs['Alpha'], q.ramp(q.math('ADD', se.outputs[2], q.math('MULTIPLY', q.math('SUBTRACT', a, .5), .09)), -.004, .012)); mat['faded'] = 1
     return finish(bm, mat)
 
 
@@ -259,6 +262,8 @@ def dirt(nx, ny, seed=0, n=None):
         for j in range(7): q = j / 6; G.append([bm.verts.new((x + math.cos(t + a) * w * q * (1 + .3 * noise.noise(Vector((math.cos(t) * 1.3 + o, math.sin(t) * 1.3, q)))), y + math.sin(t) * d * q * (1 + .3 * noise.noise(Vector((math.cos(t) * 1.3, math.sin(t) * 1.3 + o, q)))), h * (1 - q * q) ** 1.5 - .012 + .02 * noise.noise(Vector((q * 3 * math.cos(t) + o, q * 3 * math.sin(t), 2))) * (1 - q))) for t in [2 * math.pi * i / 18 for i in range(18)]])
         for p, q in zip(G, G[1:]): [bm.faces.new((p[i], p[(i + 1) % 18], q[(i + 1) % 18], q[i])) for i in range(18)]
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4); finish(bm, sand, smooth=True)
+    if not sand.get('faded'):  # thins out into the real ground instead of ending on an outline
+        q = N(sand); b = next(x for x in sand.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'); ge = q.new('ShaderNodeNewGeometry'); se = q.new('ShaderNodeSeparateXYZ'); q.link(ge.outputs['Position'], se.inputs[0]); a = q.noise(ge.outputs['Position'], 9, 5, .7); q.put(b.inputs['Alpha'], q.ramp(q.math('ADD', q.math('MULTIPLY', se.outputs[2], 14.0), q.math('SUBTRACT', a, .5)), .05, .75)); sand['faded'] = 1
     for k in range(int(.8 * (nx + ny))): sd = r.choice((-1, 1)); q = r.uniform(.05, .14); p = (r.uniform(-X, X) * .95, sd * (Y - r.uniform(.05, .4)), 0) if r.random() < .6 else (sd * (X - r.uniform(.05, .4)), r.uniform(-Y, Y) * .95, 0); box((q * 1.4, q, q * .7), p, MATS['flags'], (r.uniform(-.4, .4), r.uniform(-.4, .4), r.random() * 3), .015)
 
 

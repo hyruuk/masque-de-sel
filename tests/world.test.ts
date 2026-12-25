@@ -290,3 +290,9 @@ test('formation: armour in front, healers behind, and nobody runs ahead of the p
   say(w, 0, { kind: 'amove', units: ids, x: c(28), y: c(9) }); run(w, 220); const xs = ids.map(id => at(w, id).x); assert.ok(Math.max(...xs) - Math.min(...xs) < 7, `spread ${xs.map(x => x.toFixed(1))}`)
   run(w, 500); const [heal, foot, , tank] = ids.map(id => at(w, id).x); assert.ok(tank > foot && foot > heal, `${tank} ${foot} ${heal}`)
 })
+test('last stand: once an army has lost three buildings and keeps four at most, the other side sees where they are', () => {
+  const w = field(), own = w.spawn(D.nef, 0, c(28), c(5)) /* out of sight of the doomed ones */, left = [[52, 6], [58, 12], [52, 34], [58, 34]].map(([x, y]) => w.spawn(D.condenseur, 1, c(x), c(y))), doomed = [14, 22, 30].map(y => w.spawn(D.condenseur, 1, c(14), c(y)))
+  run(w, 40); assert.ok(left.every(id => !w.ghosts(0).some(g => g.id === id)), 'nothing given away before')
+  for (const id of doomed) { const e = w.entities.get(id)!; e.hp = 1; w.spawn(D.carene, 0, e.x / FP + 260, e.y / FP) }
+  run(w, 300); assert.ok(doomed.every(id => !w.entities.has(id))); assert.deepEqual(w.ghosts(0).map(g => g.id).sort(), [...left].sort()); assert.ok(!w.ghosts(1).some(g => g.id === own), 'only for the loser')
+})

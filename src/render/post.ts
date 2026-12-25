@@ -17,12 +17,13 @@ vec2 fogAt(vec2 p) {
   return mix(mix(texture(uFog, b).rg, texture(uFog, vec2(a.x, b.y)).rg, s0.x), mix(texture(uFog, vec2(b.x, a.y)).rg, texture(uFog, a).rg, s0.x), s0.y);
 }
 float n(vec2 p) { return texture(uNoise, p).r; }
-float bank(vec2 c) { vec2 d = vec2(uTime * 0.0035, uTime * 0.0012); return n(c * 0.021 + d) * 0.52 + n(c * 0.052 - d * 1.7) * 0.31 + n(c * 0.12 + d * 2.6) * 0.17; }
+float bank(vec2 c) { vec2 d = vec2(uTime * 0.0035, uTime * 0.0012); return n(c * 0.014 + d) * 0.60 + n(c * 0.041 - d * 1.7) * 0.29 + n(c * 0.12 + d * 2.6) * 0.11; }
 void main() {
   vec2 cell = (vUV * uView.xy - uCam.xy) / uCam.z / uGrid.zw;
   float h = bank(cell), up = bank(cell + vec2(-0.9, -1.2)), m2 = n(cell * 0.11 - vec2(uTime * 0.009, -uTime * 0.004));
-  vec2 f = fogAt(cell + (vec2(h, m2) - 0.5) * 3.4 + (n(cell * 0.31) - 0.5) * vec2(1.0, -1.0));
-  float seen = smoothstep(0.1, 0.92, f.r + (h - 0.5) * 0.3 * f.r), lit = smoothstep(0.08, 0.94, f.g);
+  float wide = n(cell * 0.037 + 0.31); // long bays and capes, so no stretch of the edge looks like the next
+  vec2 f = fogAt(cell + (vec2(h, m2) - 0.5) * 3.0 + (vec2(wide, n(cell.yx * 0.045)) - 0.5) * 3.2 + (n(cell * 0.31) - 0.5) * vec2(1.0, -1.0));
+  float seen = smoothstep(0.08, 0.62 + 0.6 * wide, f.r + (h - 0.5) * 0.3 * f.r), lit = smoothstep(0.08, 0.94, f.g), sure = smoothstep(0.3, 0.75, fogAt(cell).g); seen = max(seen, sure); lit = max(lit, sure); // the bank never covers what is in sight
   float relief = clamp(0.46 + (h - 0.5) * 0.5 + (h - up) * 1.7, 0.0, 1.0);
   float sun = smoothstep(0.34, 0.62, n(cell * 0.0125 + vec2(uTime * 0.0022, uTime * 0.0007)) * 0.75 + h * 0.25);
   finalColor = vec4(seen, lit, relief, sun);
@@ -42,12 +43,12 @@ void main() {
   vec3 e = texture(uTexture, vUV + vec2(px.x, 0.0)).rgb, w = texture(uTexture, vUV - vec2(px.x, 0.0)).rgb, s = texture(uTexture, vUV + vec2(0.0, px.y)).rgb, n = texture(uTexture, vUV - vec2(0.0, px.y)).rgb;
   vec2 rise = vec2(dot(e - w, Y), dot(s - n, Y)); // brightness read as height: rough, but enough to give a lamp a side
   c = max(c + (c - (n + s + e + w) * 0.25) * 0.5, 0.0);
-  vec4 air = texture(uAir, vUV); vec2 lp = 9.0 / uView.xy;
-  vec3 L = texture(uLight, vUV).rgb; float lx = dot(texture(uLight, vUV + vec2(lp.x, 0.0)).rgb - texture(uLight, vUV - vec2(lp.x, 0.0)).rgb, Y), ly = dot(texture(uLight, vUV + vec2(0.0, lp.y)).rgb - texture(uLight, vUV - vec2(0.0, lp.y)).rgb, Y);
+  vec4 air = texture(uAir, vUV);
+  vec3 L = texture(uLight, vUV).rgb; vec2 lp = 12.0 / uView.xy; float here = dot(L, Y), lx = dot(texture(uLight, vUV + vec2(lp.x, 0.0)).rgb, Y) - here, ly = dot(texture(uLight, vUV + vec2(0.0, lp.y)).rgb, Y) - here;
   vec2 to = vec2(lx, ly); to /= length(to) + 0.02; float side = clamp(1.0 - dot(rise, to) * 3.2, 0.3, 2.2);
-  c *= mix(vec3(0.74, 0.76, 0.90), vec3(1.16, 1.10, 1.02), air.a);
-  L = 1.0 - exp(-L * 1.25); float own = max(c.r, max(c.g, c.b)); // what already shines takes no more light
-  c *= 1.0 + (L * L * 1.9 + L * 0.7) * side * (1.0 - 0.94 * smoothstep(0.42, 0.85, own)); c += L * 0.035;
+  c *= mix(vec3(0.84, 0.84, 0.96), vec3(1.24, 1.17, 1.06), air.a);
+  L = 0.86 * (1.0 - exp(-L * 1.3)); float own = max(c.r, max(c.g, c.b)); // what already shines takes no more light
+  c *= 1.0 + (L * L * 1.9 + L * 0.7) * side * (1.0 - 0.94 * smoothstep(0.36, 0.8, own)); c += L * 0.035;
   c += texture(uGlow, vUV).rgb * 0.5;
   // Dust in the air: thicker far away and where the sun comes through
   float far = 1.0 - vUV.y, dust = (0.045 + 0.10 * far * far) * (0.45 + air.b * 0.9) * (0.55 + 0.65 * air.a);
@@ -74,7 +75,7 @@ export class Post {
   private scenes = RenderTexture.create({ width: 8, height: 8 }); private light = RenderTexture.create({ width: 8, height: 8 }); private air = RenderTexture.create({ width: 8, height: 8 }); private glow = [0, 1].map(() => RenderTexture.create({ width: 8, height: 8 }))
   private group = new UniformGroup({ uCam: { value: new Float32Array(4), type: 'vec4<f32>' }, uGrid: { value: new Float32Array(4), type: 'vec4<f32>' }, uView: { value: new Float32Array(4), type: 'vec4<f32>' }, uTime: { value: 0, type: 'f32' } })
   private steps = [0, 1].map(() => new UniformGroup({ uStep: { value: new Float32Array(4), type: 'vec4<f32>' } }))
-  private passes: { mesh: Mesh<MeshGeometry, Shader>; root: Container; target: RenderTexture }[]; private pool: Sprite[] = []; private n = 0; private size = ''; on = false
+  private passes: { mesh: Mesh<MeshGeometry, Shader>; root: Container; target: RenderTexture }[]; private pool: Sprite[] = []; private n = 0; private size = ''; private fine = 1; on = false
   constructor(private readonly app: Application, private readonly art: FxArt, blank: TextureSource) {
     art.noise.source.addressMode = 'repeat'; this.lights.addChild(this.lamps)
     const quad = (fragment: string, resources: Record<string, unknown>) => { const g = new MeshGeometry({ positions: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) }); return new Mesh({ geometry: g, shader: new Shader({ glProgram: GlProgram.from({ vertex, fragment }), resources }) }) }
@@ -92,7 +93,9 @@ export class Post {
   close(blank: Texture) { this.passes[0].mesh.shader!.resources.uFog = blank.source; this.on = false }
   /** Starts a frame. */
   begin(w: number, h: number, sx: number, sy: number, zoom: number, time: number) {
-    const u = this.group.uniforms; (u.uCam as Float32Array).set([sx, sy, zoom, 0]); (u.uView as Float32Array).set([w, h, 1 / w / this.app.renderer.resolution, 1 / h / this.app.renderer.resolution]); u.uTime = time; this.group.update(); this.view.scale.set(w, h)
+    // Seen from afar on a plain screen, the world is drawn larger and reduced: finer mipmaps, smooth edges. A dense screen needs none of it.
+    const k = this.app.renderer.resolution, room = Math.sqrt(4.2e6 / (w * h)) / k, need = 1.25 / (zoom * k); this.fine = k * Math.max(1, Math.floor(Math.min(1.5, room, need) * 4) / 4)
+    const u = this.group.uniforms; (u.uCam as Float32Array).set([sx, sy, zoom, 0]); (u.uView as Float32Array).set([w, h, 1 / w / this.fine, 1 / h / this.fine]); u.uTime = time; this.group.update(); this.view.scale.set(w, h)
     this.lamps.scale.set(zoom); this.lamps.position.set(sx, sy); for (let i = this.n; i < this.pool.length; i++) this.pool[i].visible = false; this.n = 0
   }
   /** Lights the ground and whatever stands near this point of the picture (world pixels, already projected). */
@@ -101,7 +104,7 @@ export class Post {
     this.n++; s.visible = true; s.position.set(x, y); s.scale.set(r / 64, (r / 64) * 0.82); s.tint = color; s.alpha = Math.min(1, a)
   }
   private run() {
-    const r = this.app.renderer, { width: w, height: h } = this.app.screen, k = r.resolution, key = `${w}x${h}x${k}`
+    const r = this.app.renderer, { width: w, height: h } = this.app.screen, k = this.fine, key = `${w}x${h}x${k}`
     if (key !== this.size) {
       this.size = key; const q = (t: RenderTexture, d: number) => t.resize(Math.max(2, Math.ceil(w / d)), Math.max(2, Math.ceil(h / d)), 1); this.scenes.resize(w, h, k); q(this.light, 3); q(this.air, 3); for (const g of this.glow) q(g, 3)
       ;(this.steps[0].uniforms.uStep as Float32Array)[0] = 3 / w; (this.steps[1].uniforms.uStep as Float32Array)[1] = 3 / h; for (const s of this.steps) s.update()

@@ -3,7 +3,7 @@ import type { FxArt } from './fxart.ts'
 import type { Post } from './post.ts'
 import { K, LIFT, type Book, type Sheets } from './sheets.ts'
 
-const TAU = Math.PI * 2, MAX_PARTS = 1400, WIND = 30
+const TAU = Math.PI * 2, MAX_PARTS = 900, WIND = 30
 const rnd = (a = 1, b = 0) => b + Math.random() * (a - b), any = <T>(l: T[]) => l[Math.floor(Math.random() * l.length)]
 export interface Particle { s: Sprite; age: number; life: number; tick: (p: Particle, k: number, dt: number) => void }
 /** A fire or smoke column that lasts as long as someone asks for it each frame. */
@@ -36,7 +36,7 @@ export class Effects {
     this.add(s, life, (p, k, dt) => { p.s.x += (vx * (1 - k * 0.5) + WIND * k) * dt; p.s.y -= vz * (1 - k * 0.6) * dt; p.s.rotation += spin * dt; p.s.scale.set((size / 128) * (0.4 + grow * Math.sqrt(k))); p.s.alpha = alpha * Math.min(1, k * 7) * (1 - k) ** 1.3 })
   }
   /** Dust thrown out along the ground. */
-  ring(x: number, y: number, r: number, n: number, tint = 0xc09a80, alpha = 0.5) { for (let i = 0; i < n; i++) { const a = ((i + rnd()) / n) * TAU, q = rnd(1.2, 0.7); this.puff(x + Math.cos(a) * r * 0.4, y + Math.sin(a) * r * 0.4, 0.05, r * rnd(1.1, 0.7), rnd(1.7, 1), tint, alpha, Math.cos(a) * r * q * 1.5, -Math.sin(a) * r * q * K * 1.1 + 8) } }
+  ring(x: number, y: number, r: number, n: number, tint = 0x9c7d6c, alpha = 0.4) { for (let i = 0; i < n; i++) { const a = ((i + rnd()) / n) * TAU, q = rnd(1.2, 0.7); this.puff(x + Math.cos(a) * r * 0.4, y + Math.sin(a) * r * 0.4, 0.05, r * rnd(1.1, 0.7), rnd(1.7, 1), tint, alpha, Math.cos(a) * r * q * 1.5, -Math.sin(a) * r * q * K * 1.1 + 8) } }
   sparks(x: number, y: number, n: number, color = 0xffb060, force = 1, z = 0.5) {
     for (let i = 0; i < n; i++) {
       const e = this.take(this.art.streak, this.layers.glow), a = rnd(TAU), q = rnd(330, 60) * force, vx = Math.cos(a) * q, size = rnd(0.42, 0.16); let vy = Math.sin(a) * q * K * 0.5 - rnd(400, 120) * force; e.tint = color; e.anchor.set(0.85, 0.5); e.position.set(x, y * K - z * LIFT)
@@ -60,7 +60,7 @@ export class Effects {
     let b = this.lasting.get(key)
     if (!b) {
       const books = this.sheets.books[fire ? 'fire' : 'plume']; if (!books.length) return
-      const m = () => (Math.random() < 0.5 ? -1 : 1), q = size / 52, tongues: Tongue[] = []
+      const m = () => (Math.random() < 0.5 ? -1 : 1), q = (size / 52) * (128 / books[0].w), tongues: Tongue[] = []
       if (!fire) tongues.push(this.tongue(any(books), 0, 0, (size / 100) * rnd(1.15, 0.85), (size / 100) * rnd(1.15, 0.9), true))
       else {
         // One main fire, then smaller ones beside and before it: never twice the same outline
@@ -88,10 +88,10 @@ export class Effects {
   burst(x: number, y: number, size: number, scorch = true) {
     const b = any(this.sheets.books.blast), one = (dx: number, dy: number, q: number) => {
       if (!b) return; const book = any(this.sheets.books.blast), s = this.take(book.frames[0], this.layers.actors, y + dy + 40), m = Math.random() < 0.5 ? -1 : 1; s.anchor.set(0.5, book.foot); s.position.set(x + dx, (y + dy) * K); s.scale.set(q * m, q); const n = book.frames.length, speed = rnd(1.15, 0.9)
-      this.add(s, n / book.fps / speed, (p, k) => { p.s.texture = book.frames[Math.min(n - 1, Math.floor(k * n))]; p.s.alpha = Math.min(1, (1 - k) * 2.2); p.s.x += WIND * 0.4 * k * 0.016 })
+      this.add(s, n / book.fps / speed, (p, k) => { p.s.texture = book.frames[Math.min(n - 1, Math.floor(k * n))]; p.s.alpha = Math.min(1, (1 - k) * 2.2); const q = Math.max(0, Math.min(1, (k - 0.22) * 3.4)); p.s.tint = (Math.round(255 - 60 * q) << 16) | (Math.round(255 - 72 * q) << 8) | Math.round(255 - 66 * q); p.s.x += WIND * 0.4 * k * 0.016 })
     }
     one(0, 0, size * 1.15); if (size > 1.15) { this.later(0.09, () => one(rnd(70, 30) * size, rnd(10, -30), size * 0.7)); this.later(0.17, () => one(-rnd(70, 30) * size, rnd(24, -10), size * 0.8)) }
-    this.pop(x, y, 0.8, 95 * size, 0xfff2d8, 0.14, 1); this.flare(x, y, 0.5, 380 * size, 0xff9850, 0.8, 0.8); this.flare(x, y, 0.4, 170 * size, 0xffc078, 0.35, 0.8)
+    this.pop(x, y, 0.8, 95 * size, 0xfff2d8, 0.14, 1); this.flare(x, y, 0.5, 380 * size, 0xff9850, 0.55, 0.8); this.flare(x, y, 0.4, 170 * size, 0xffc078, 0.35, 0.8)
     if (scorch) this.decal(any(this.art.craters), x, y, 62 * size, 0.92); this.sparks(x, y, Math.round(14 * size)); this.debris(x, y, Math.round(6 * size), Math.sqrt(size))
     this.ring(x, y, 78 * size, Math.round(8 * size)); if (size > 0.7) for (let i = 0; i < 2; i++) this.leave(x + rnd(46, -46) * size, y + rnd(36, -36) * size, rnd(34, 18), rnd(4.5, 1.5))
   }
@@ -103,7 +103,7 @@ export class Effects {
   /** One gust of a flame thrower. */
   jet(x: number, y: number, z: number, x1: number, y1: number) {
     const books = this.sheets.books.fire; if (!books.length) return; const x0 = x, y0 = y * K - z * LIFT, dx = x1 - x, dy = y1 - y0, a = Math.atan2(dy, dx) + Math.PI / 2
-    for (let i = 0; i < 4; i++) { const b = any(books), s = this.take(b.frames[0], this.layers.actors, y + 60), j = rnd(16, -16), f = rnd(b.frames.length), m = Math.random() < 0.5 ? -1 : 1; s.anchor.set(0.5, 0.7); s.rotation = a + rnd(0.3, -0.3); s.alpha = 0; this.add(s, 0.4 + i * 0.06, (p, k) => { p.s.texture = b.frames[Math.floor(f + p.age * 40) % b.frames.length]; p.s.position.set(x0 + dx * k + j * k, y0 + dy * k + j * k * 0.5); p.s.scale.set((0.35 + k * 0.9) * m, 0.4 + k * 0.7); p.s.alpha = Math.min(1, k * 10) * (1 - k) ** 0.7 }) }
+    for (let i = 0; i < 4; i++) { const b = any(books), s = this.take(b.frames[0], this.layers.actors, y + 60), j = rnd(16, -16), f = rnd(b.frames.length), m = Math.random() < 0.5 ? -1 : 1; s.anchor.set(0.5, 0.7); s.rotation = a + rnd(0.3, -0.3); s.alpha = 0; this.add(s, 0.4 + i * 0.06, (p, k) => { p.s.texture = b.frames[Math.floor(f + p.age * 40) % b.frames.length]; p.s.position.set(x0 + dx * k + j * k, y0 + dy * k + j * k * 0.5); const z = 128 / b.w; p.s.scale.set((0.35 + k * 0.9) * m * z, (0.4 + k * 0.7) * z); p.s.alpha = Math.min(1, k * 10) * (1 - k) ** 0.7 }) }
     this.flare(x + dx * 0.4, y + (y1 / K - y) * 0.4, 0.3, 260, 0xff7a30, 0.4, 0.8); if (Math.random() < 0.4) this.puff(x1, y1 / K, 0.6, 70, 1.6, 0x4a3e3e, 0.45)
   }
 

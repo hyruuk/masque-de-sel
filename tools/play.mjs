@@ -3,6 +3,8 @@
 import puppeteer from 'puppeteer-core'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
+import { mkdirSync } from 'node:fs'
+mkdirSync('captures', { recursive: true })
 const want = new Set(process.argv.slice(2)), run = k => !want.size || want.has(k), wait = ms => new Promise(r => setTimeout(r, ms))
 const server = await preview({ preview: { port: 0 }, build: { outDir: process.env.OUT ?? 'dist' } }), url = server.resolvedUrls.local[0], errors = [], failed = []; let passed = 0
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=gl-egl'] })

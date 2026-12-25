@@ -15,22 +15,22 @@ UNITS = {}  # name: (maker(army, step), army, frame size in units, height of the
 def unit(name, make, span, look=None, heads=16):
     mid, walk = LOOKS[look or name]; UNITS[name + '-red'] = (make, 'red', span, mid, walk, heads)
 O = (0, 0, 0)
-unit('pelerin', lambda a, t: A.pelerin(O, 0, a, False, t + .001), 4.8); unit('harponneur', lambda a, t: A.pelerin(O, 0, a, True, t + .001), 5.2)
-for n, s in (('pelerin', 4.8), ('harponneur', 5.2)): UNITS[n + '-teal'] = ((lambda q: lambda a, t: A.pelerin(O, 0, a, q, t + .001))(n != 'pelerin'), 'teal', s, *LOOKS[n], 16)
-unit('fossoyeuse', lambda a, t: A.dame(O, 0, a, t + .001), 4.4); unit('veuve', lambda a, t: A.dame(O, 0, a, t + .001, True), 5.6)
-unit('racleuse', lambda a, t: A.racleuse(O, 0, a), 8.2); unit('skiff', lambda a, t: A.skiff(O, 0, a), 8.4); unit('brulesel', lambda a, t: A.brulesel(O, 0, a), 7.4); unit('carene', lambda a, t: A.carene(O, 0, a), 7.4)
-UNITS['carene-teal'] = (lambda a, t: A.carene(O, 0, a), 'teal', 7.4, LOOKS['carene'][0], 1, 16)
-unit('corne', lambda a, t: A.corne(O, 0, a), 8.4); unit('bombarde', lambda a, t: A.bombarde(O, 0, a), 8.0); unit('bombarde-ancre', lambda a, t: A.bombarde(O, 0, a, True), 9.0, 'bombarde')
+unit('pelerin', lambda a, t: A.pelerin(O, 0, a, False, t + .001), 5.8); unit('harponneur', lambda a, t: A.pelerin(O, 0, a, True, t + .001), 6.2)
+for n, s in (('pelerin', 5.8), ('harponneur', 6.2)): UNITS[n + '-teal'] = ((lambda q: lambda a, t: A.pelerin(O, 0, a, q, t + .001))(n != 'pelerin'), 'teal', s, *LOOKS[n], 16)
+unit('fossoyeuse', lambda a, t: A.dame(O, 0, a, t + .001), 5.4); unit('veuve', lambda a, t: A.dame(O, 0, a, t + .001, True), 6.6)
+unit('racleuse', lambda a, t: A.racleuse(O, 0, a), 10); unit('skiff', lambda a, t: A.skiff(O, 0, a), 10.4); unit('brulesel', lambda a, t: A.brulesel(O, 0, a), 9.6); unit('carene', lambda a, t: A.carene(O, 0, a), 9.8)
+UNITS['carene-teal'] = (lambda a, t: A.carene(O, 0, a), 'teal', 9.8, LOOKS['carene'][0], 1, 16)
+unit('corne', lambda a, t: A.corne(O, 0, a), 10.6); unit('bombarde', lambda a, t: A.bombarde(O, 0, a), 10); unit('bombarde-ancre', lambda a, t: A.bombarde(O, 0, a, True), 10.6, 'bombarde')
 unit('penitent', lambda a, t: A.penitent(O, 0, a, t), 9.6); unit('goeland', lambda a, t: A.goeland(O, 0, a), 13.6); unit('ossuaire', lambda a, t: A.ossuaire(O, 0, a, t), 16.0)
 for army in ('red', 'teal'):
     for n, f, span in (('nef', A.nef, 19), ('condenseur', A.condenseur, 13), ('saline', A.saline, 14), ('dortoir', A.dortoir, 12), ('phare', A.phare, 15), ('chantier', A.chantier, 13), ('forge', A.forge, 14), ('reliquaire', A.reliquaire, 17)):
         UNITS[f'{n}-{army}'] = ((lambda f: lambda a, t: f(O, 0, a))(f), army, span, LOOKS[n][0], 1, 0)
     UNITS['mort-' + army] = (lambda a, t: A.pelerin(O, 0, a), army, 3.2, .1, 1, 6)
-UNITS['epave-leger'] = (lambda a, t: A.char(A.brulesel(O, 0, a), 4, .3), 'red', 7.0, .6, 1, 4)
-UNITS['epave-lourd'] = (lambda a, t: A.char(A.carene(O, 0, a), 2, .25), 'red', 7.4, .6, 1, 4)
-UNITS['epave-colosse'] = (lambda a, t: A.char(A.ossuaire(O, 0, a), 5, .15), 'red', 14.0, 1, 1, 2)
-UNITS['ruine-petite'] = (lambda a, t: A.char(A.ruine(O, 0, a, 4, 3, 5), 1, 0, .4), 'red', 7.5, .6, 1, 0); UNITS['ruine-grande'] = (lambda a, t: A.char(A.ruine(O, 0, a, 6, 4, 3), 2, 0, .4), 'red', 9.5, .6, 1, 0)
-LAY = {'mort': ((0, 1.52, .3), (-.65, 0, .16)), 'epave-leger': ((.3, -.12, 0), (0, 0, -.16)), 'epave-lourd': ((.34, -.2, 0), (0, 0, -.26)), 'epave-colosse': ((.1, 1.25, 0), (-2.2, 0, .9))}
+UNITS['epave-leger'] = (lambda a, t: A.wreck('light', 4), 'red', 7.0, .6, 1, 4)
+UNITS['epave-lourd'] = (lambda a, t: A.wreck('heavy', 2), 'red', 7.4, .6, 1, 4)
+UNITS['epave-colosse'] = (lambda a, t: A.wreck('colossus', 5), 'red', 14.0, 1, 1, 2)
+UNITS['ruine-petite'] = (lambda a, t: A.ruine(O, 0, a, 4, 3, 5), 'red', 7.5, .6, 1, 0); UNITS['ruine-grande'] = (lambda a, t: A.ruine(O, 0, a, 6, 4, 3), 'red', 9.5, .6, 1, 0)
+LAY = {'mort': ((0, 1.52, .3), (-.65, 0, .16))}
 
 def stage():
     """Camera, low warm sun, violet dusk, a cool rim light for the model alone, and a sky that only polished metal sees."""
@@ -85,9 +85,9 @@ if __name__ == '__main__':
                 if o.type in ('MESH', 'CURVE'):
                     for c in o.bound_box: v = o.matrix_world @ Vector(c); r = max(r, math.hypot(v.x, v.y)); top = max(top, v.z)
             F.grade(min(top, 4.5) if not heads else top); ground, _ = split(sc, together); x0, x1, y1 = -r - .7, r + .7 + 1.09 * top, r + .7 + .5 * top; ground.parent = rig; ground.scale = ((x1 - x0) / 60, (y1 - x0) / 60, 1); ground.location = ((x0 + x1) / 2, (x0 + y1) / 2, -.012); turn = sc.world.node_tree.nodes['turn']
-            for h in todo:
-                if time.time() - START > BUDGET: print('PAUSED', name, done, flush=True); sys.exit(3)
-                a = -h * 2 * math.pi / heads if heads else 0; rig.rotation_euler.z = a; turn.inputs['Angle'].default_value = -a
-                for layer, tail, pc in ((('body', '', 100),) if together else (('shade', '-ombre', 50), ('body', '', 100))): sc.render.resolution_percentage = pc; sc.render.filepath = os.path.abspath(f'{out}/{name}/{fr:02d}-{h:02d}{tail}.png'); bpy.ops.render.render(layer=layer, write_still=True)
-                done += 1
+            for layer, tail, pc in ((('body', '', 100),) if together else (('shade', '-ombre', 50), ('body', '', 100))):  # one layer after the other: switching layers makes Cycles load everything again
+                sc.render.resolution_percentage = pc
+                for h in todo:
+                    if time.time() - START > BUDGET: print('PAUSED', name, done, flush=True); sys.exit(3)
+                    a = -h * 2 * math.pi / heads if heads else 0; rig.rotation_euler.z = a; turn.inputs['Angle'].default_value = -a; sc.render.filepath = os.path.abspath(f'{out}/{name}/{fr:02d}-{h:02d}{tail}.png'); bpy.ops.render.render(layer=layer, write_still=True); done += not tail
         print('BAKED', name, done, 'images', round(time.time() - t0), 's', flush=True)

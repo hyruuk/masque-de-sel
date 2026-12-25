@@ -16,10 +16,10 @@ def dress(army):
     """Surfaces for this army. The Sans-Rive patch wreckage: rust, faded red, old bone. Varangue paints and polishes: copper, patina, cream."""
     assets.dress(army); rich = army == 'teal'
     for k in ('iron', 'dark', 'bone', 'bonedark', 'leather', 'robe'): MATS.pop(k, None)
-    MATS.pop('brass', None); MATS.pop('window', None)
+    MATS.pop('brass', None); MATS.pop('window', None); MATS.pop('lamp', None); ember('lamp', '#a82c02', '#f56408', '#ffc878', 1.45, 6)
     surf('iron', ['#4a4650', '#66606a', '#565058', '#3f3c46'] if not rich else ['#5d5f68', '#70737c', '#4e515b', '#646872'], .7, .42, .55, '#d8cdbf', .8, .035, streak=.45, streak_col=RUSTY, rust=.42 if not rich else .1, dust=.35, bump=.45)
     surf('dark', ['#26232b', '#34303a', '#2d2a30'], .5, .5, .5, '#8d8590', .7, .03, rust=.25 if not rich else .05, dust=.4, bump=.35)
-    if rich: surf('paint' + army, ['#0d4744', '#155b57', '#1b6a64', '#10504f'], .2, .36, .45, '#c9b48c', .8, .04, streak=.6, streak_col='#0a2422', rust=.16, dust=.2, bump=.3)
+    if rich: surf('paint' + army, ['#093734', '#104845', '#165752', '#0c3f3e'], .2, .42, .45, '#c9b48c', .8, .04, streak=.6, streak_col='#0a2422', rust=.16, dust=.2, bump=.3)
     else: surf('paint' + army, ['#561013', '#701619', '#86211f', '#641317'], .15, .45, .7, '#8d7d78', .85, .04, streak=.5, streak_col='#2a0c0a', rust=.4, dust=.3, bump=.45)
     surf('cloth' + army, ['#560f12', '#74181a', '#8a2521'] if not rich else ['#0f5552', '#1a6f6a', '#2a8a80'], 0, .95, .15, None, grime=.6, streak=.35, streak_col='#260a0a' if not rich else '#0a2626', dust=.12, bump=.6)
     surf('bone', ['#cdb78f', '#dccba8', '#bfa57c', '#e5d8ba'], 0, .5, .35, '#fff3d6', .55, .04, grime=.8, streak=.3, streak_col='#5a3f28', dust=.1, bump=.45); surf('bonedark', ['#8f7853', '#a58c65', '#7a6444'], 0, .55, .4, '#e2d2ac', .6, .03, grime=.85, streak=.3, streak_col='#33210f', dust=.1, bump=.6)
@@ -27,9 +27,40 @@ def dress(army):
     surf('brass', ['#93733a', '#a88a50', '#7a5c2a'], .95, .34, .3, '#ffe9b8', .8, .025, grime=.85, patina='#3f8f7f' if not rich else None, dust=.05, bump=.2); surf('copper', ['#8d4a2c', '#a5603a', '#74391f'], .85, .36, .6, '#f0b58a', .75, .03, patina='#3c8878', streak=.4, streak_col='#4fa08e', dust=.1, bump=.25)
     surf('plank', ['#6b4a34', '#8a684b', '#a88d70', '#50372a', '#7f5437', '#937a62', '#b39c82', '#604535'] if not rich else ['#6e3f28', '#84502f', '#5f3522', '#94603a', '#7a4a30'], 0, .8 if not rich else .5, .9, '#cdae8a', .5, .02, streak=.3, grain=(1.6, 24, 24), dust=.35 if not rich else .1, bump=.55)
     surf('masonry', ['#7c6c68', '#968479', '#a99686', '#6b5e60', '#8d7468', '#b8a594', '#847a80'] if not rich else ['#8f8d90', '#a5a19e', '#b8b0a6', '#7d7d86', '#c4bbb0'], 0, .88, .85, '#e0cfbd', .55, .03, streak=.45, streak_col='#2b2024', dust=.35, bump=.5)
-    surf('mortar', ['#2a2326', '#3a3031'], 0, .95, .2, dust=.2); surf('slates', ['#3b3a50', '#55526c', '#474053', '#676178', '#343e4d', '#4d4a63'], .05, .5, .95, '#a9a3b8', .5, .015, streak=.2, dust=.4, bump=.3) if not rich else surf('slates', ['#8a4f33', '#a3653f', '#74402a', '#94583a'], .6, .4, .9, '#eab48a', .5, .015, patina='#3f8b7a', dust=.12, bump=.25)
-    surf('flags', ['#5f5049', '#75645a', '#867366', '#6a5a57', '#54474a'], 0, .92, .85, '#a8937f', .5, .03, dust=.55, bump=.6); surf('cream', ['#cfc3ad', '#b9ab95', '#dcd2bf'], .0, .5, .5, '#8a7f74', .6, .03, streak=.35, streak_col='#4d3a2c', dust=.2, bump=.25)
+    MATS.pop('timber', None); surf('timber', ['#5d412f', '#7a5a40', '#94775b', '#4a3428'] if not rich else ['#5f3622', '#7a4a2c', '#4f2c1c'], 0, .8 if not rich else .5, .8, '#c2a27e', .5, .025, streak=.5, streak_col='#23150f', dust=.25, bump=.55)
+    surf('mortar', ['#3d3335', '#4e4240'], 0, .95, .2, dust=.2); surf('slates', ['#2f2e42', '#48455d', '#3d3546', '#565066', '#2c3844', '#403d54', '#4c3f48'], .05, .5, .95, '#a9a3b8', .5, .015, streak=.2, dust=.4, bump=.3) if not rich else surf('slates', ['#4f3022', '#6b402a', '#40281f', '#7a4c33', '#5b3b30'], .45, .42, .85, '#d39a74', .5, .015, patina='#3f8b7a', dust=.12, bump=.25)
+    surf('flags', ['#54463f', '#66564b', '#756355', '#5d4e49', '#4a3e3e'], 0, .92, .85, '#a8937f', .5, .03, dust=.55, bump=.6); surf('cream', ['#cfc3ad', '#b9ab95', '#dcd2bf'], .0, .5, .5, '#8a7f74', .6, .03, streak=.35, streak_col='#4d3a2c', dust=.2, bump=.25)
     ember('window', '#3a0800', '#d13a04', '#ffb657', 1.05, 5); surf('rope', ['#8a7350', '#a58d66', '#705a3c'], 0, .95, .4, dust=.1, bump=.5)
+
+
+def crate(loc, s=.4, yaw=.2):
+    """Packing case: boards with gaps, corner battens, a strap."""
+    out = kit._parent; inner(1, loc).rotation_euler.z = yaw; h = s * .72; d = s * .82; pl = MATS['plank']; box((s * .94, d * .94, h * .96), (0, 0, 0), M('dark'), bevel=0); n = 3
+    for k in range(n): z = h * k / n; [box((s, .025, h / n * .9), (0, t * d * .48, z), pl, bevel=.006) for t in (-1, 1)]; [box((.025, d, h / n * .9), (t * s * .48, 0, z), pl, bevel=.006) for t in (-1, 1)]; box((s, d / n * .92, .025), (0, d * ((k + .5) / n - .5), h * .97), pl, bevel=.006)
+    [box((s * .12, .03, h * 1.03), (a * s * .45, b * d * .52, 0), M('timber'), bevel=.006) for a in (-1, 1) for b in (-1, 1)]; [box((s * .1, d * 1.06, .03), (a * s * .45, 0, h), M('timber'), bevel=.006) for a in (-1, 1)]; kit._parent = out
+
+
+def barrel(loc, r=.17, h=.42):
+    """Cask of separate staves with iron hoops."""
+    x, y, z = loc; bm = bmesh.new(); n = 14; R = lambda f: r * (.82 + .2 * math.sin(math.pi * f))
+    for k in range(n):
+        a0, a1 = 2 * math.pi * (k + .05) / n, 2 * math.pi * (k + .95) / n; g = [[bm.verts.new((x + q * math.cos(a), y + q * math.sin(a), z + h * f)) for q, a in ((R(f), a0), (R(f), a1), (R(f) * .8, a1), (R(f) * .8, a0))] for f in (0, .25, .5, .75, 1)]
+        for p, q in zip(g, g[1:]): [bm.faces.new((p[c], p[(c + 1) % 4], q[(c + 1) % 4], q[c])) for c in range(4)]
+        bm.faces.new(g[-1])
+    finish(bm, MATS['plank']); cyl(r * .74, r * .74, .01, (x, y, z + h * .92), M('timber'), seg=12, bevel=0); [ring(R(f) + .006, .016, (x, y, z + h * f), M('iron')) for f in (.14, .36, .68, .88)]
+
+
+def flame(loc, s=1.0, seed=1):
+    """Tongues of fire: deep orange body, a yellow heart low down, tips going dark red."""
+    m = MATS.get('fire')
+    if not m:
+        m = bpy.data.materials.new('fire'); MATS['fire'] = m; m.use_nodes = True; n = N(m); b = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'); g, tc, lw = n.new('ShaderNodeNewGeometry'), n.new('ShaderNodeTexCoord'), n.new('ShaderNodeLayerWeight'); se = n.new('ShaderNodeSeparateXYZ'); n.link(tc.outputs['Generated'], se.inputs[0]); core = n.math('MULTIPLY', n.math('SUBTRACT', 1.0, lw.outputs['Facing']), n.math('SUBTRACT', 1.05, se.outputs[2]))
+        n.put(b.inputs['Emission Color'], n.mix(n.ramp(core, .45, .85), n.mix(n.ramp(core, .02, .4), c4('#8a1200'), c4('#f04802')), c4('#ffc860'))); n.put(b.inputs['Emission Strength'], n.math('ADD', .75, n.math('MULTIPLY', core, 1.1))); b.inputs['Base Color'].default_value = (0, 0, 0, 1)
+    r = random.Random(seed); x, y, z = loc
+    for k in range(9): a, d = r.random() * 6.28, r.random() * .17 * s; h = r.uniform(.3, .8) * s * (1.15 - d / s * 2); tube([(x + d * math.cos(a), y + d * math.sin(a), z), (x + d * 1.4 * math.cos(a), y + d * 1.3 * math.sin(a), z + h * .4), (x + d * .7 * math.cos(a) - .07 * s, y + d * .6 * math.sin(a), z + h * .75), (x + d * .4 * math.cos(a) - .16 * s, y + d * .4 * math.sin(a), z + h)], .08 * s, m, .004)
+
+
+assets.crate, assets.barrel, assets.flame = crate, barrel, flame
 
 
 # ---- tanks -------------------------------------------------------------------
@@ -93,7 +124,13 @@ def carene_varangue(loc, rot=0):
     for s in (-1, 1): box((.18, .28, .28), (.45, s * .22, 1.45), dark, bevel=.03); lathe_(((.1, 0), (.105, .3), (.08, .34), (.07, 1.15), (.095, 1.18), (.095, 1.3), (.05, 1.31)), (.52, s * .22, 1.59), iron, q, 14); ring(.09, .022, (.98, s * .22, 1.59), brass, q)
     cyl(.17, .16, .16, (-.22, -.18, 1.84), paint, seg=14); lathe_(((.17, 0), (.12, .08), (0, .11)), (-.22, -.18, 2.0), brass, seg=14); box((.04, .2, .05), (-.05, -.18, 1.92), M('lamp'), bevel=0)
     lathe_(((.24, 0), (.2, .1), (.17, .14), (.155, .9), (.2, .96), (.2, 1.06), (.13, 1.06), (.12, .7)), (-1.0, 0, 1.28), dark, seg=18); cyl(.175, .172, .2, (-1.0, 0, 1.72), paint, seg=18, bevel=0); [ring(.18, .02, (-1.0, 0, z), brass) for z in (1.7, 1.94)]; [tube([(-1.0, 0, 2.05), (-1.35 if s else -.6, s * .4, 1.27)], .012, dark) for s in (-1, 1)]
-    box((.36, .5, .14), (-1.35, 0, .98), M('leather'), bevel=.04); cyl(.02, .016, 1.05, (-1.6, 0, .85), brass, (0, -.3, 0), 8, 0); flag(.7, .42, (-1.9, 0, 1.62), M('cloth', 'teal'), 4, .0); ball(.05, (-1.93, 0, 1.88), brass, sub=2); lantern((1.12, 0, 1.28), .7)
+    fr = lambda t, u, d=.02: Vector((1.86 - .75 * t, 0, .74 + .5 * t)).lerp(Vector((1.62 - .55 * t, .49 - .18 * t, .74 + .5 * t)), abs(u)) * 1.0  # points on the bow plates
+    for s in (-1, 1):  # glacis: overlapping plates, chain, spare links
+        for t0, t1 in ((.05, .46), (.5, .93)):
+            for u0, u1 in ((.06, .5), (.54, .97)): q = [fr(t, u) + Vector((.022, 0, .03)) for t, u in ((t0, u0), (t0, u1), (t1, u1), (t1, u0))]; bm = bmesh.new(); bm.faces.new([bm.verts.new((p.x, p.y * s, p.z)) for p in q]); finish(bm, paint, solid=.025); [ball(.02, (p.x + .015, p.y * s, p.z + .02), brass, sub=1) for p in [q[i].lerp(q[(i + 2) % 4], .14) for i in range(4)]]
+        P = [Vector((1.05 - .3 * t, s * (.98 - .372 * t), .74 + .5 * t)) for t in (.12, .88)]; Q = [Vector((1.62 - .55 * t, s * (.49 - .18 * t), .74 + .5 * t)) for t in (.12, .88)]; q = [P[0].lerp(Q[0], .08), P[0].lerp(Q[0], .92), P[1].lerp(Q[1], .92), P[1].lerp(Q[1], .08)]; off = Vector((.02, s * .03, .03)); bm = bmesh.new(); bm.faces.new([bm.verts.new(p + off) for p in q]); finish(bm, cream, solid=.02); bm = bmesh.new(); m0, m1 = q[0].lerp(q[1], .3), q[0].lerp(q[1], .7); n0, n1 = q[3].lerp(q[2], .3), q[3].lerp(q[2], .7); bm.faces.new([bm.verts.new(p + off * 2) for p in (m0, m1, n1, n0)]); finish(bm, paint, solid=.015)
+        links([(1.15, s * .5, 1.27), (1.35, s * .75, .95), (1.62, s * .56, .74)], iron, .05, .018)
+    box((.36, .5, .14), (-1.35, 0, .98), M('leather'), bevel=.04); [box((.3, .1, .05), (-.55 + .32 * k, .42, 1.3), dark, bevel=.015) for k in range(2)]; box((.34, .26, .05), (.82, 0, 1.3), dark, bevel=.02); tube([(.74, -.08, 1.36), (.82, 0, 1.4), (.9, .08, 1.36)], .015, brass); cyl(.02, .016, 1.05, (-1.6, 0, .85), brass, (0, -.3, 0), 8, 0); flag(.7, .42, (-1.9, 0, 1.62), M('cloth', 'teal'), 4, .0); ball(.05, (-1.93, 0, 1.88), brass, sub=2); lantern((1.12, 0, 1.28), .7)
     return g
 
 
@@ -114,7 +151,7 @@ def hat(loc, size, mat, trim, corners=3, turn=0.0, crown=.13):
         for i in range(A):
             t = 2 * math.pi * i / A; up = max(0.0, (rad - .09) / .095) ** 1.2; side = abs(math.sin(corners / 2 * t)) ** .9; q = rad * (1 - .28 * up * side) * (1 + .22 * up * max(0, math.cos(corners * t)) ** 2); p = Vector((q * math.cos(t + turn), q * math.sin(t + turn), z + .12 * up * side)) * size; rows[-1].append(bm.verts.new(p)); edge.append(p) if rad == .185 else None
     for a, b in zip(rows, rows[1:]): [bm.faces.new((a[i], b[i], b[(i + 1) % A], a[(i + 1) % A])) for i in range(A)]
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5); finish(bm, mat, loc, (0, -.16, 0), smooth=True, solid=.014); R = Matrix.Rotation(-.16, 3, 'Y'); tube([tuple(Vector(loc) + R @ p + Vector((0, 0, .008))) for p in edge + edge[:2]], .013 * size, trim)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5); finish(bm, mat, loc, (0, -.16, 0), smooth=True, solid=.014); R = Matrix.Rotation(-.16, 3, 'Y'); tube([tuple(Vector(loc) + R @ p + Vector((0, 0, .004))) for p in edge + edge[:2]], .009 * size, trim)
 
 
 def legs(step, w, cloth, boots, wide=.1):
@@ -148,14 +185,14 @@ def pelerin(loc, rot=0, army='red', spear=False, step=0.0):
         box((.16, .28, .3), (-.24, 0, .64), leather, (0, -.06, 0), .04); cyl(.065, .065, .36, (-.24, -.18, .99), belt, (-math.pi / 2, 0, 0), 10)
         cyl(.06, .055, .1, (.01, 0, .92), dark, seg=8)
     if red and not spear:
-        hat((-.05, 0, 1.15), 1.36, felt, belt); tube([(-.1, .1, 1.2), (-.24, .14, 1.34), (-.38, .12, 1.28)], .035, uni, .012)
+        hat((-.05, 0, 1.15), 1.36, felt, surf('braid', ['#8a6d3c', '#6f5630'], .3, .5, .3, dust=.1), crown=.17); tube([(-.08, .1, 1.24), (-.2, .15, 1.42), (-.4, .14, 1.4), (-.5, .12, 1.28)], .055, uni, .015)
         box((.14, .28, .24), (-.23, 0, .58), leather, (0, -.08, 0), .04); tube([(-.02, .2, .6), (-.22, .25, .4), (-.44, .27, .3)], .024, steel, .008)
     elif red:
         greatcoat(1.28, .82, .05, .22, uni, .1, .95, 3, 6, .08, .1); lathe_(((.14, 0), (.135, .08), (.1, .17), (.05, .25), (0, .31)), (-.02, 0, 1.06), uni, (0, -.42, 0), 14, smooth=True); tube([(-.09, 0, 1.27), (-.2, 0, 1.33), (-.3, 0, 1.22)], .045, uni, .012); coil((-.24, 0, .56), .13, .03, MATS['rope'], 3)
         for k in range(5): a = -.8 + k * .4; cyl(.016, 0, .08, (.1 + .06 * math.cos(a), .16 * math.sin(a), .86), bone, (0, 2.6, a), 5, 0)
     elif not spear:
         ball(.105, (.03, 0, 1.06), belt, (.95, .9, 1.1), 3); ball(.1, (.065, 0, 1.045), dark, (.75, .85, 1.0), 2); [ball(.026, (.13, s * .042, 1.075), brass, sub=1) for s in (-1, 1)]
-        cyl(.115, .14, .26, (-.005, 0, 1.12), uni, (0, -.08, 0), 14); cyl(.146, .146, .03, (-.026, 0, 1.37), brass, (0, -.08, 0), 14); box((.13, .2, .018), (.12, 0, 1.12), dark, (0, .3, 0), .006); box((.02, .09, .11), (.115, 0, 1.2), brass, (0, -.08, 0), .01); tube([(.07, 0, 1.38), (.06, 0, 1.5), (.02, 0, 1.56)], .042, belt, .02)
+        cyl(.115, .14, .26, (-.005, 0, 1.12), uni, (0, -.08, 0), 14); ring(.138, .016, (-.026, 0, 1.385), brass, (0, -.08, 0)); cyl(.13, .13, .03, (-.026, 0, 1.365), felt, (0, -.08, 0), 14); ring(.142, .014, (-.006, 0, 1.15), brass, (0, -.08, 0)); box((.13, .2, .018), (.12, 0, 1.12), dark, (0, .3, 0), .006); box((.02, .09, .11), (.115, 0, 1.2), brass, (0, -.08, 0), .01); tube([(.07, 0, 1.38), (.06, 0, 1.5), (.02, 0, 1.56)], .042, belt, .02)
     else:  # diving helmet: a brass globe with a lit port
         ball(.175, (.0, 0, 1.1), brass, sub=3); cyl(.2, .17, .07, (0, 0, .93), brass, seg=16); cyl(.1, .1, .07, (.125, 0, 1.1), dark, (0, math.pi / 2, 0), 14); ring(.098, .022, (.185, 0, 1.1), brass, (0, math.pi / 2, 0)); cyl(.078, .078, .012, (.19, 0, 1.1), glow('port', '#2fb8a8', .8), (0, math.pi / 2, 0), 14); box((.012, .018, .16), (.205, 0, 1.02), brass, bevel=0); box((.012, .16, .018), (.205, 0, 1.09), brass, bevel=0)
         [cyl(.055, .055, .04, (0, s * .16, 1.12), dark, (-s * math.pi / 2, 0, 0), 10) for s in (-1, 1)]; cyl(.04, .03, .06, (0, 0, 1.265), brass, seg=8); [lathe_(((0, 0), (.07, .03), (.075, .3), (.03, .37), (.03, .42)), (-.27, y, .55), brass if y > 0 else paint_(army), seg=10) for y in (-.08, .08)]; tube([(-.25, .08, .98), (-.3, .2, 1.1), (-.1, .19, 1.14)], .022, dark)
@@ -259,7 +296,7 @@ def nef(loc, rot=0, army='red'):
     for x, sd in ((-2.98, 5), (-2.12, 6)): banner(.4, 1.2, (x, -1.47, 2.2), M('cloth', army), 0, sd)
     # Masts and sails, rigging, crow's nest.
     for x, h, w, hs, sd in ((-.15, 4.9, 2.5, 1.75, 1), (1.85, 4.3, 2.1, 1.5, 2)):
-        cyl(.12, .06, h - zd, (x, .15, zd), wood, seg=10); yaw = math.pi / 2 - .95; dx, dy = math.cos(yaw), math.sin(yaw); zt = h - .35; tube([(x - dx * w * .56, .15 - dy * w * .56, zt + .06), (x, .15, zt), (x + dx * w * .56, .15 + dy * w * .56, zt - .08)], .055, wood); cloth(w, hs, (x + .06, .1, zt - .02), M('cloth', army), yaw, .42, .06 if rich else .5, sd, 4, holes=.0 if rich else .03); pale = MATS.get('emblem') or surf('emblem', ['#b5a486', '#9c8b6c'], 0, .95, .2, dust=0, grime=.4, bump=.3); em = inner(1, (x + .06, .1, zt - .02 - hs * .46)); em.rotation_euler.z = yaw; ring(hs * .22, .035, (0, -.5, 0), pale, (math.pi / 2, 0, 0)); tube([(0, -.51, hs * .36), (0, -.51, -hs * .34)], .028, pale); kit._parent = g
+        cyl(.12, .06, h - zd, (x, .15, zd), wood, seg=10); yaw = math.pi / 2 - .95; dx, dy = math.cos(yaw), math.sin(yaw); zt = h - .35; tube([(x - dx * w * .56, .15 - dy * w * .56, zt + .06), (x, .15, zt), (x + dx * w * .56, .15 + dy * w * .56, zt - .08)], .055, wood); cloth(w, hs, (x + .06, .1, zt - .02), M('cloth', army), yaw, .42, .06 if rich else .5, sd, 4, holes=.0 if rich else .03); pale = MATS.get('emblem') or surf('emblem', ['#b5a486', '#9c8b6c'], 0, .95, .2, dust=0, grime=.4, bump=.3); em = inner(1, (x + .06, .1, zt + .1 - hs * .3)); em.rotation_euler.z = yaw; ring(hs * .19, .035, (0, -.44, 0), pale, (math.pi / 2, 0, 0)); tube([(0, -.45, hs * .33), (0, -.45, -hs * .31)], .028, pale); kit._parent = g
         for y in (-1.05, 1.35): [tube([(x, .15, h - .25), (x + d, y, zd + .25)], .014, MATS['rope']) for d in (-.3, .05, .4)]
         lathe_(((.12, 0), (.26, .04), (.3, .26), (.27, .27), (.22, .06)), (x, .15, h - .75), wood, seg=12); finial((x, .15, h - .1), .6)
     tube([(1.85, .15, 3.9), (3.95, .15, 2.6)], .014, MATS['rope']); tube([(-.15, .15, 4.5), (1.85, .15, 3.9)], .014, MATS['rope'])
@@ -317,9 +354,320 @@ def phare(loc, rot=0, army='red'):
     for k in range(n): a0, a1 = 2 * math.pi * k / n + .015, 2 * math.pi * (k + 1) / n - .015; zz = zt + .05 + r.uniform(-.012, .012); v = [bm.verts.new((q * math.cos(a), q * math.sin(a), z)) for z in (zz - .04, zz) for q, a in ((.4, a0), (.9 + r.uniform(-.03, .03), a0), (.9 + r.uniform(-.03, .03), a1), (.4, a1))]; [bm.faces.new([v[i] for i in f]) for f in ((4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6))]
     finish(bm, MATS['plank']); [cyl(.02, .02, .34, (.84 * math.cos(k * math.pi / 7), .84 * math.sin(k * math.pi / 7), zt + .04), brass, seg=6, bevel=0) for k in range(14)]; ring(.84, .024, (0, 0, zt + .38), brass); ring(.84, .014, (0, 0, zt + .22), brass)
     # Lantern room: fire basket, tall glass bars, storm roof.
-    cyl(.4, .4, .12, (0, 0, zt + .05), iron, seg=16); lathe_(((.1, 0), (.24, .1), (.27, .2)), (0, 0, zt + .17), iron, seg=12); pile((0, 0, zt + .3), .22, .16, heat('coals', strength=1.6), 3, (.06, .1), 30, 1); flame((0, 0, zt + .32), 1.15, 5)
+    cyl(.4, .4, .12, (0, 0, zt + .05), iron, seg=16); lathe_(((.1, 0), (.24, .1), (.27, .2)), (0, 0, zt + .17), iron, seg=12); pile((0, 0, zt + .3), .22, .16, heat('coals', strength=1.6, lumps=True), 3, (.06, .1), 30, 1); flame((0, 0, zt + .32), 1.15, 5)
     for k in range(8): a = (k + .5) * math.pi / 4; box((.05, .04, .93), (.42 * math.cos(a), .42 * math.sin(a), zt + .12), brass, (0, 0, a), .008)
     [ring(.43, .025, (0, 0, zt + z), brass) for z in (.2, .55)]; ring(.45, .05, (0, 0, zt + 1.05), dark); spire2(.98, .9, (0, 0, zt + 1.05), sl, dark, brass if rich else dark, 6, 8, .04, curve=.05); finial((0, 0, zt + 1.85), .75)
     for k, a in enumerate((-2.2, -.95)): banner(.36, .95, (.93 * math.cos(a), .93 * math.sin(a), zt - .05), M('cloth', army), a + math.pi / 2, 3 + k)
     crate((.72, -.78, .02), .28, .5); barrel((-.75, -.72, .02), .13, .3); links([(-.55, -.62, 2.6), (-.72, -.8, 1.2), (-.8, -.85, .25)], iron, .05, .016)
+    return g
+
+
+def salt():
+    """Raw salt: broken, faceted, faintly violet in the shade."""
+    return MATS.get('salt') or surf('salt', ['#b9aea6', '#d3c9bf', '#a69a98', '#e2dad0'], 0, .6, .8, '#fffaf0', .5, .02, grime=.55, dust=0, bump=.5)
+
+
+def saline(loc, rot=0, army='red'):
+    """Refinery: a saw-tooth boiling house, evaporation pans under rakes, a bucket belt, hills of salt."""
+    g = group('saline', loc, rot); paving(6, 5, MATS['flags'], 3); dirt(6, 5, 3); iron, dark, bone, brass, wood, paint = (M(k) for k in ('iron', 'dark', 'bone', 'brass', 'timber', 'paint')); plank, st, mo, sl = (MATS[k] for k in ('plank', 'masonry', 'mortar', 'slates')); r = random.Random(4); sa = salt()
+    x0, x1, yf, yb = -2.75, .45, -.5, 2.0; house((x0 + x1) / 2, (yf + yb) / 2, x1 - x0, yb - yf, 1.6, st, mo, 5, front=[(.55, .3, .4, .92), (1.6, .02, .7, 1.15), (2.65, .3, .4, .92)], right=[(.6, .35, .4, .9), (1.6, .35, .4, .9)])
+    for x in (x0, -1.68 + .0, -.62, x1): box((.2, .3, 1.55), (x, yf - .1, 0), st, taper=.85, taper_y=.4); box((.24, .2, .08), (x, yf - .07, 1.5), st, bevel=.02)
+    coping([(x0 - .08, yb, 1.6), (x0 - .08, yf - .08, 1.6), (x1 + .08, yf - .08, 1.6), (x1 + .08, yb, 1.6)], st, 6, .26, .12); [lit(.36, .86, (x, yf - .04, .32), 0, None, st) for x in (x0 + .55, x1 - .55)]; lit(.64, 1.1, (x0 + 1.6, yf - .05, .05), 0, M('lamp'), st, deep=.16, door=True)
+    n = 3; w = (x1 - x0) / n
+    for k in range(n):  # saw teeth: slates to the west, tall glass to the east
+        xa = x0 + k * w; xr = xa + w * .8; rise = 1.0; L = yb - yf + .1; sl_ = math.hypot(w * .8, rise); P = lambda u, v, d, xa=xa: Vector((xa + v / sl_ * w * .8 - d * rise / sl_, yf - .05 + L - u, 1.68 + v / sl_ * rise + d * w * .8 / sl_ - .05 * math.sin(math.pi * u / L)))
+        slates(P, L, sl_, sl, 20 + k, .07); loft([[(xa, y, 1.62), (xr, y, 1.68 + rise - .03), (xa + w * .93, y, 1.62)] for y in (yf - .02, yb)], dark)
+        a = Vector((xr + .015, 0, 1.66 + rise)); b = Vector((xa + w * .95, 0, 1.7)); q = [(a.x, yf + .12, a.z - .1), (a.x, yb - .1, a.z - .1), (b.x, yb - .1, b.z + .05), (b.x, yf + .12, b.z + .05)]; bm = bmesh.new(); bm.faces.new([bm.verts.new(p) for p in q[::-1]]); finish(bm, M('window'))
+        [tube([(a.x + .02, yf + .12 + i * (L - .3) / 7, a.z - .06), (b.x + .02, yf + .12 + i * (L - .3) / 7, b.z)], .022, dark) for i in range(8)]; tube([((a.x + b.x) / 2 + .02, yf + .1, (a.z + b.z) / 2), ((a.x + b.x) / 2 + .02, yb - .1, (a.z + b.z) / 2)], .02, dark); [box((L / 9 * .96, .14, .08), (xr - .02, yf + (i + .5) * L / 9, 1.68 + rise - .03), st, (0, 0, math.pi / 2 + r.uniform(-.05, .05)), .02) for i in range(9)]
+    chimney(.36, .22, 3.8, (-2.2, 1.75, .05), st, mo, 7); chimney(.3, .19, 3.1, (-1.55, 1.75, .05), st, mo, 8)
+    # Pans: riveted iron on stone feet, living brine in one, raked salt in the other.
+    for x, y, wet in ((1.8, 1.25, True), (1.8, -1.2, False)):
+        [box((.3, .3, .2), (x + .85 * math.cos(a), y + .85 * math.sin(a), 0), st, (0, 0, a), .03) for a in (.6, 1.8, 2.9, 4.0, 5.2)]; lathe_(((.9, .14), (1.06, .16), (1.12, .5), (1.17, .52), (1.16, .56), (1.04, .55), (1.02, .3)), (x, y, 0), iron, seg=30); [ball(.03, (x + 1.11 * math.cos(a), y + 1.11 * math.sin(a), .4), brass, sub=1) for a in [k * math.pi / 11 for k in range(22)]]
+        if wet: cyl(1.03, 1.03, .02, (x, y, .42), M('brine'), seg=30, bevel=0); [crystal_cluster((x + .84 * math.cos(a), y + .84 * math.sin(a), .42), sa, k, .16) for k, a in enumerate((.4, 1.5, 2.2, 3.6, 4.9, 5.7))]
+        else: pile((x, y, .4), 1.02, .5, sa, 5, (.05, .13), 110, 1)
+        cyl(.1, .08, .62, (x, y, .42), dark, seg=10); lathe_(((.16, 0), (.16, .05), (.06, .12), (0, .13)), (x, y, 1.02), brass, seg=12); a = .5 + y
+        for t in (0, math.pi): c, s = math.cos(a + t), math.sin(a + t); tube([(x, y, .98), (x + c * 1.0, y + s * 1.0, .9)], .035, wood); [tube([(x + c * q, y + s * q, .95), (x + c * q, y + s * q, .5)], .016, iron) for q in (.35, .55, .75, .95)]
+        ring(1.12, .035, (x, y, .3), paint)
+    # Bucket belt from the heap into the house, on trestles.
+    p0, p1 = Vector((-.95, -1.95, .25)), Vector((.62, -.9, 1.55)); d = p1 - p0; ln = d.length; ang = math.atan2(d.y, d.x); nrm = Vector((-math.sin(ang), math.cos(ang), 0)); slope = math.asin(d.z / ln)
+    for t in (-1, 1): tube([tuple(p0 + nrm * t * .2), tuple(p1 + nrm * t * .2)], .035, wood)
+    for k in range(15): c = p0 + d * (k + .5) / 15; box((ln / 15 * .8, .34, .03), tuple(c), dark, (0, -slope, ang), .006); (pile(tuple(c + Vector((0, 0, .02))), .12, .09, sa, k, (.04, .07), 7, 1) if k % 2 else None)
+    for f in (.3, .62, .92): c = p0 + d * f; [tube([tuple(c + nrm * t * .2), (c.x + nrm.x * t * .3, c.y + nrm.y * t * .3, 0)], .035, wood) for t in (-1, 1)]; tube([(c.x - nrm.x * .26, c.y - nrm.y * .26, c.z * .45), (c.x + nrm.x * .26, c.y + nrm.y * .26, c.z * .6)], .025, wood)
+    cyl(.13, .13, .4, tuple(p1 - nrm * .2), iron, (math.pi / 2, 0, ang + math.pi), 12); tube([(.62, -.9, 1.5), (.5, -.4, 1.3), (.4, .1, 1.35)], .09, brass)
+    pile((-1.95, -1.6, 0), .82, .75, sa, 9, (.07, .18), 120, .8); pile((-1.0, -2.1, 0), .4, .3, sa, 10, (.05, .13), 60, .9)
+    [tube([(x, y, z), (x + .18, y - .22, z + .75)], .02, wood) for x, y, z in ((-1.7, -1.75, .4), (-2.35, -1.85, .25))]; banner(.42, 1.15, (x0 + 1.07, yf - .12, 1.5), M('cloth', army), 0, 3); banner(.42, 1.15, (x0 + 2.13, yf - .12, 1.5), M('cloth', army), 0, 4)
+    barrel((.72, -2.1, .02), .16, .4); barrel((1.05, -2.25, .02), .15, .36); crate((.42, -2.2, .02), .34, .3); lantern((x1 + .02, yf - .25, 1.15), 1.2); tube([(.45, 1.5, .8), (.75, 1.45, .8), (.8, 1.4, .45)], .1, brass)
+    return g
+
+
+def forge(loc, rot=0, army='red'):
+    """Bone forge: the furnace burns in the mouth of a leviathan's skull; molten iron runs out over its tongue."""
+    g = group('forge', loc, rot); paving(5, 4, MATS['flags'], 7); dirt(5, 4, 7); iron, dark, bone, brass, wood, paint = (M(k) for k in ('iron', 'dark', 'bone', 'brass', 'timber', 'paint')); st, mo, sl = (MATS[k] for k in ('masonry', 'mortar', 'slates')); r = random.Random(9); coal = heat('coals', strength=1.8, lumps=True)
+    house(0, .85, 4.1, 1.75, 1.55, st, mo, 5, front=[(.5, .4, .36, .78), (3.6, .4, .36, .78)], left=[(.85, .4, .36, .8)], right=[(.85, .4, .36, .8)]); coping([(-2.12, 1.7, 1.55), (-2.12, -.08, 1.55), (2.12, -.08, 1.55), (2.12, 1.7, 1.55)], st, 6, .24, .12); [lit(.32, .72, (x, -.07, .42), 0, None, st) for x in (-1.55, 1.55)]; gable(4.4, 1.05, 1.15, (0, .85, 1.63), sl, dark, 8, 0, .08, .14, st)
+    for x in (-2.0, 2.0): box((.26, .5, 1.45), (x, -.18, 0), st, taper=.85, taper_y=.4)
+    # Furnace throat and coals inside the jaw, soot spread on the wall above.
+    soot = surf('sooty', ['#17120f', '#241c1b', '#0f0b0d'], rough=.95, isle=.1, grime=.4, dust=.0); box((1.75, .7, 1.75), (0, -.2, 0), st, bevel=.05); plate(arch_profile(1.35, 1.55), .12, (0, -.62, 0), soot); plate(arch_profile(1.0, 1.2), .04, (0, -.65, .08), ember('furnace', '#2a0602', '#cf3604', '#ffc060', 1.3, 3.2)); pile((0, -.85, .05), .52, .38, coal, 4, (.07, .16), 70, .75); flame((-.12, -.8, .25), 1.1, 3); flame((.2, -.78, .2), .9, 6)
+    def skull_(p):
+        x, y, z = p; ax = np.abs(x); q = (ax, y, z); d = ell(p, (0, .25, .55), (.98, .72, .62)); d = smin(d, ell(p, (0, -.45, .28), (.56, .5, .36)), .25); d = smin(d, cap(q, (.12, -.52, .66), (.82, -.32, .72), .15, .12), .1)  # vault, snout, brow
+        d = smin(d, bend(q, [(.62, -.5, .28), (.98, -.35, .05), (1.06, -.15, -.35), (.95, -.3, -.95), (.78, -.55, -1.42)], .2, .13), .1); d = smax(d, -ell(q, (.45, -.72, .42), (.27, .3, .19)), .06); d = smax(d, -ell(q, (.13, -.95, .2), (.075, .2, .13)), .04); d = smax(d, -ell(q, (.98, .05, .35), (.17, .4, .26)), .07)
+        d = smin(d, cap(p, (0, -.35, 1.08), (0, .75, 1.12), .06, .09), .13); d = smin(d, bend(q, [(.62, .1, .95), (1.15, .14, 1.2), (1.58, .25, 1.75), (1.62, .38, 2.5), (1.3, .4, 3.15)], .23, .03), .1); L = np.sqrt((ax - .62) ** 2 + (y - .1) ** 2 + (z - .95) ** 2); d = d + .02 * np.sin(L * 30) * (L > .4) * (z > .9)
+        return d + .05 * (fbmf(p, 4) - .5) + .035 * np.clip(.05 - np.abs(nzf(p, 2.6, 7) - .5), 0, .05) / .05 * (z < 1.2)
+    sculpt(skull_, (-1.9, -1.15, -1.6), (1.9, 1.05, 3.3), .036, bone, (0, -.62, 1.5))
+    for t in (-1, 1):
+        ball(.17, (t * .45, -1.17, 1.93), soot, (1.1, .5, .8), 3); ball(.085, (t * .45, -1.27, 1.92), M('lamp'), sub=2)
+        for k in range(4): x = t * (.1 + k * .165); l = (.36, .27, .42, .3)[k]; tube([(x, -1.02 + k * .05, 1.5), (x * 1.04, -1.12 + k * .05, 1.5 - l * .6), (x * 1.0, -1.05 + k * .05, 1.5 - l)], .072, bone, .01)
+        for k in range(3): x = t * (.2 + k * .2); tube([(x, -1.18 + .06 * k, .02), (x * 1.03, -1.24 + .06 * k, .16), (x, -1.18 + .06 * k, .32 - .04 * k)], .065, bone, .01)
+        cyl(.05, .04, 1.95, (t * 2.18, -.75, 0), wood, seg=8); banner(.48, 1.2, (t * 2.18, -.8, 1.85), M('cloth', army), 0, 8 + t)
+    # Molten channel, casting bed, hanging crucible, anvil.
+    [box((.1, .85, .13), (t * .24, -1.55, 0), st, (0, 0, r.uniform(-.04, .04)), .02) for t in (-1, 1)]; box((.4, 1.0, .05), (0, -1.5, .02), heat('molten', '#2a0802', '#e04a06', '#ffd48a', 1.35, 3.2), bevel=.01); box((.62, .3, .14), (0, -1.88, 0), st, bevel=.02)
+    [tube([(1.45 + t * .5, -1.35, 0), (1.45 + t * .32, -1.35, 1.75)], .055, wood) for t in (-1, 1)]; tube([(1.0, -1.35, 1.72), (1.9, -1.35, 1.72)], .06, wood); links([(1.45, -1.35, 1.7), (1.45, -1.35, 1.05)], iron, .055, .018); lathe_(((0, 0), (.24, .03), (.31, .25), (.29, .5), (.33, .54), (.25, .53), (.24, .4)), (1.45, -1.35, .48), iron, seg=18); cyl(.25, .25, .02, (1.45, -1.35, .92), MATS['molten'], seg=16, bevel=0); ring(.31, .025, (1.45, -1.35, .78), brass)
+    box((.24, .24, .28), (.72, -1.72, .0), wood, bevel=.02); box((.5, .17, .17), (.72, -1.72, .28), iron, taper=1.15, bevel=.03); tube([(.95, -1.72, .4), (1.12, -1.72, .43)], .05, iron, .01); tube([(.6, -1.75, .48), (.9, -1.62, .5)], .02, wood); box((.09, .16, .09), (.62, -1.74, .46), iron, (0, 0, .4), .01)
+    chimney(.36, .25, 4.0, (-1.6, 1.2, .05), st, mo, 7); chimney(.24, .19, 3.5, (-.8, 1.45, .05), iron, dark, 8, False, True, 3, brass); chimney(.3, .22, 2.9, (1.5, 1.2, .05), st, mo, 9)
+    for k in range(34): x, y, a = -1.55 + r.gauss(0, .26), -1.4 + r.gauss(0, .2), r.random() * 3.1; l = r.uniform(.12, .32); z = .05 + .36 * max(0, 1 - math.hypot(x + 1.55, y + 1.4) / .5) * r.random(); tube([(x - l * math.cos(a), y - l * math.sin(a), z + r.uniform(0, .1)), (x, y, z + .07), (x + l * math.cos(a), y + l * math.sin(a), z)], .04, bone, .026)
+    leviathan((-1.35, -1.62, .22), .3, -1.2, -.1, .03, horns=False, eyes=False); leviathan((-1.95, -1.55, .2), .24, -2.3, .1, .03, horns=False, eyes=False, jaw=False); barrel((2.15, -1.6, .02), .15, .36); lantern((2.18, -.3, 1.1), 1.2); links([(-.95, -.55, 2.7), (-1.35, -.35, 2.1), (-1.9, -.3, 1.5)], iron, .07, .022, .12)
+    return g
+
+
+def condenseur(loc, rot=0, army='red'):
+    """Fog trap: a glass column of cold light in a cage of ribs, with nets spread to the wind."""
+    g = group('condenseur', loc, rot); paving(4, 3, MATS['flags'], 2); dirt(4, 3, 2); iron, dark, bone, brass, wood = (M(k) for k in ('iron', 'dark', 'bone', 'brass', 'timber')); st, mo, sl = (MATS[k] for k in ('masonry', 'mortar', 'slates')); rich = army == 'teal'
+    drum(1.05, .95, .5, (0, 0, 0), st, mo, 3); coping([(1.0 * math.cos(a), 1.0 * math.sin(a), .5) for a in [k * math.pi / 8 for k in range(17)]], st, 4, .24, .1, (.3, .4)); cyl(.8, .74, .16, (0, 0, .52), iron, seg=24)
+    m = MATS.get('glow') or bpy.data.materials.new('glow'); MATS['glow'] = m; m.use_nodes = True; n = N(m); b = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'); geo = n.new('ShaderNodeNewGeometry'); co = geo.outputs['Position']; lw = n.new('ShaderNodeLayerWeight'); lw.inputs[0].default_value = .35; f = n.math('SUBTRACT', 1.0, lw.outputs['Facing']); st_ = n.new('ShaderNodeVectorMath', operation='MULTIPLY'); n.link(co, st_.inputs[0]); st_.inputs[1].default_value = (5, 5, 1.5); q = n.math('MULTIPLY', n.ramp(n.noise(st_.outputs[0], 1.0, 5), .32, .68), f)
+    n.put(b.inputs['Emission Color'], n.mix(n.ramp(q, .55, .95), n.mix(n.ramp(q, .05, .5), c4('#02282b'), c4('#0a8f8d')), c4('#a8fff0'))); n.put(b.inputs['Emission Strength'], n.math('ADD', .3, n.math('MULTIPLY', q, 1.3))); b.inputs['Base Color'].default_value = c4('#06282b'); b.inputs['Roughness'].default_value = .1; cyl(.5, .5, 1.7, (0, 0, .66), m, seg=28, bevel=0)
+    for k in range(8): a = k * math.pi / 4 + .2; c, s = math.cos(a), math.sin(a); tube([(.74 * c, .74 * s, .6), (.7 * c, .7 * s, 1.3), (.6 * c, .6 * s, 2.0), (.42 * c, .42 * s, 2.5)], .055, bone if k % 2 else iron, .04)
+    [ring(q, .05, (0, 0, z), brass) for z, q in ((.72, .7), (1.45, .64), (2.2, .56))]; lathe_(((.62, 0), (.66, .08), (.5, .22), (.44, .3)), (0, 0, 2.3), iron, seg=20); spire2(1.0, 1.35, (0, 0, 2.55), sl, dark, brass if rich else dark, 4, 8, .04, curve=.16, crockets=None if rich else bone); finial((0, 0, 3.8), .9)
+    for k, a in enumerate((.45, 2.0, 3.45)):  # nets of army cloth on bent spars
+        c, s = math.cos(a), math.sin(a); tube([(.85 * c, .85 * s, .35), (1.35 * c, 1.2 * s, 1.3), (1.6 * c, 1.3 * s, 2.5), (1.5 * c, 1.25 * s, 3.3)], .07, wood, .035); px, py = 1.56 * c, 1.28 * s; yaw = a + math.pi / 2; tube([(px - .75 * math.cos(yaw), py - .75 * math.sin(yaw), 3.0), (px, py, 3.12), (px + .75 * math.cos(yaw), py + .75 * math.sin(yaw), 3.0)], .035, wood); cloth(1.35, 1.75, (px, py, 3.0), M('cloth', army), yaw, .3, .05 if rich else .35, 7 + k, 3, tail=.15)
+        [tube([(px + t * .7 * math.cos(yaw), py + t * .7 * math.sin(yaw), 3.0), (1.0 * c, 1.0 * s, .55)], .012, MATS['rope']) for t in (-1, 1)]
+    for x, y in ((1.35, -.85), (-1.4, .85), (-1.35, -.95)):
+        lathe_(((.42, 0), (.46, .04), (.46, .62), (.4, .78), (.22, .9), (.12, .93)), (x, y, 0), iron, seg=20); [ring(.465, .03, (x, y, z), brass) for z in (.14, .56)]; bolts((x - .3, y - .37, .35), (x + .3, y - .37, .35), 5, brass, .024); cyl(.09, .09, .12, (x, y, .92), brass, seg=10); tube([(x, y, 1.0), (x * .75, y * .75, 1.12), (x * .52, y * .52, .72)], .06, brass)
+    barrel((.35, -1.2, .02), .14, .34); barrel((.68, -1.28, .02), .13, .3); coil((-.55, -1.2, .02), .15, .03, MATS['rope']); lantern((.0, -1.02, .55), .9)
+    return g
+
+
+def chantier(loc, rot=0, army='red'):
+    """Shipyard for land machines: a skeleton hull on its slip under a gantry, a patched sail loft behind."""
+    g = group('chantier', loc, rot); paving(6, 5, MATS['flags'], 6); dirt(6, 5, 6); iron, dark, bone, wood, brass, paint = (M(k) for k in ('iron', 'dark', 'bone', 'timber', 'brass', 'paint')); plank, st, mo, sl = (MATS[k] for k in ('plank', 'masonry', 'mortar', 'slates')); rich = army == 'teal'; r = random.Random(4)
+    house(-1.55, 1.4, 2.6, 1.6, 1.3, st, mo, 5, front=[(.5, .35, .34, .74), (1.35, .02, .66, 1.08), (2.2, .35, .34, .74)], left=[(.8, .35, .34, .74)], right=[(.8, .35, .34, .74)]); coping([(-2.9, 2.2, 1.3), (-2.9, .57, 1.3), (-.2, .57, 1.3), (-.2, 2.2, 1.3)], st, 7, .24, .11); [lit(.3, .7, (x, .57, .37), 0, None, st) for x in (-2.35, -.65)]; lit(.6, 1.02, (-1.5, .55, .05), 0, M('lamp'), st, deep=.15, door=True)
+    gable(2.95, 1.0, 1.15, (-1.55, 1.4, 1.38), sl, dark, 9, 0, .1 if not rich else .03, .16 if not rich else .04, st)
+    if not rich:  # mended with what was at hand: planks, a sheet of iron, tarred cloth held by stones
+        def onroof(u, f, d=.07): return (-1.55 + u, 1.4 - 1.0 * (1 - f) - d * .75, 1.38 + 1.15 * f + d * .66 - .1)
+        a = -math.atan2(1.15, 1.0); [box((.74, .2, .035), onroof(-.75 + r.uniform(-.05, .05), .22 + .17 * k), plank, (-a, 0, r.uniform(-.07, .07)), .01) for k in range(4)]; box((.6, .62, .025), onroof(.72, .5), iron, (-a, 0, .1), .01); bolts(onroof(.48, .3, .11), onroof(.96, .33, .11), 4, brass, .022)
+    dm = -.95; [wall((dm - .3, .66), (dm + .3, .66), .55, st, mo, 19, [(.3, .08, .26, .42)], z=1.75)]; lit(.22, .36, (dm, .64, 1.84), 0, None, st, deep=.08); gable(.85, .42, .42, (dm, .98, 2.24), sl, dark, 13, math.pi / 2, .05, .02, st)
+    chimney(.23, .17, 3.1, (-2.5, 1.9, .05), st, mo, 11)
+    # Slip: hull in frame. Planking climbs unevenly; bare ribs above it.
+    S = ship(-1.15, 4.0, 1.75, 1.0, .34, -.85, .4); done = lambda a, b: abs(b - .5) > .45 - .34 * max(0, a - .25) + .04 * math.sin(a * 23); shell(lambda a, b: S(a, .5 + (b - .5) * .5), dark, 20, 8); strakes(S, 0, 0, plank, 4, gone=lambda a, b: done(a, b), girth=2.9, length=4.0)
+    for k in range(13): a = .03 + k * .078; pt = lambda b, up=0: tuple(Vector(S(a, b)) + Vector((0, 0, up))); [tube([pt(.5), pt(.5 + t * .2), pt(.5 + t * .36), pt(.5 + t * .47), pt(.5 + t * .5, .22 + .08 * math.sin(k * 2.1))], .055, bone if k % 4 == 1 else wood, .035) for t in (-1, 1)]
+    tube([tuple(Vector(S(a, .5)) + Vector((.05, 0, 0))) for a in (0, .5, .9, .97, 1.0)] + [(3.0, -.85, 1.75)], .085, wood, .06); [box((.2, 1.0, .3), (-.9 + k * .52, -.85, 0), wood, (0, 0, r.uniform(-.08, .08)), .03) for k in range(7)]
+    for x, t in ((-.3, -1), (.7, -1), (1.7, -1)): tube([(x, -.85 - .78, 1.0), (x + .06, -.85 - 1.25, .0)], .045, wood)
+    deck(-.6, 1.3, -.95, -.55, 1.05, plank, 8, gone=.12)
+    # Gantry: riveted lattice legs, painted beams, a trolley with an armour plate on the hook.
+    for x in (.35, 1.95):
+        for y in (-2.1, .35):
+            for d in (-.2, .2): tube([(x + d, y, 0), (x + d * .25, y, 2.85)], .05, iron)
+            for k in range(6): f0, f1 = k / 6, (k + 1) / 6; w0, w1 = .2 - .15 * f0, .2 - .15 * f1; tube([(x - w0, y, 2.85 * f0), (x + w1, y, 2.85 * f1)], .02, iron); tube([(x + w0, y, 2.85 * f0), (x - w1, y, 2.85 * f1)], .02, iron)
+            box((.6, .34, .14), (x, y, 0), st, bevel=.03)
+        box((.17, 2.85, .2), (x, -.875, 2.82), paint, bevel=.02); bolts((x - .1, -2.2, 2.92), (x - .1, .45, 2.92), 10, brass, .026); [box((.2, .12, .24), (x, y, 2.8), iron, bevel=.02) for y in (-2.1, -.9, .35)]
+    for y in (-2.1, .35): box((1.7, .1, .1), (1.15, y, 2.75), iron, bevel=.01)
+    box((1.85, .3, .14), (1.15, -1.0, 3.02), dark, bevel=.03); lathe_(((.2, 0), (.2, .06), (.13, .08), (.13, .34), (.2, .36), (.2, .42)), (1.15, -.8, 3.35), brass, (math.pi / 2, 0, 0), 16); tube([(1.0, -1.0, 3.2), (1.0, -1.35, 3.6)], .025, iron); links([(1.15, -1.0, 3.0), (1.15, -1.0, 2.15)], iron, .06, .02); box((1.0, .09, .6), (1.15, -1.0, 1.55), paint, (0, .1, .4), .02); [links([(1.15, -1.0, 2.2), (1.15 + t * .4 * math.cos(.4), -1.0 + t * .4 * math.sin(.4), 2.1)], iron, .035, .012) for t in (-1, 1)]
+    # Yard.
+    [box((r.uniform(1.2, 1.6), .17, .06), (-2.05 + r.uniform(-.06, .06), -.42 + (k % 4) * .19, .02 + (k // 4) * .07), plank, (0, 0, r.uniform(-.05, .05)), .01) for k in range(11)]
+    for x in (-2.8, -1.35): tube([(x, -1.5, 0), (x + .02, -1.5, 2.1)], .05, wood, .04)
+    tube([(-2.95, -1.5, 2.0), (-1.2, -1.5, 2.02)], .04, wood); cloth(1.3, 1.45, (-2.08, -1.53, 2.0), M('cloth', army), 0, .14, .06 if rich else .35, 6, 3.5); [cyl(.1, .1, 1.05, (-2.5, -2.2 + k * .19, .1 + .12 * (k == 1)), M('robe'), (0, math.pi / 2, .06 * k), 10) for k in range(3)]
+    crate((-.75, -2.1, .02), .42, .2); crate((-.32, -2.2, .02), .3, .7); crate((-.72, -2.08, .32), .28, .9); [barrel((x, y, .02), .16, .4) for x, y in ((2.7, 1.1), (2.4, 1.38), (2.72, 1.55))]; wheel(.36, .12, (.6, 1.85, .38)); wheel(.36, .12, (1.0, 1.98, .38)); coil((1.55, 1.5, .02), .22, .045, MATS['rope']); cyl(.035, .03, 1.0, (2.5, -2.15, 0), wood, seg=6); lantern((2.5, -2.15, 1.0), 1.1)
+    # A gun barrel and tracks waiting for their machine.
+    lathe_(((.13, 0), (.11, .4), (.09, 1.1), (.13, 1.15), (.13, 1.3), (.07, 1.31)), (1.5, .85, .16), iron, (0, math.pi / 2, .25), 12); [box((.3, .1, .1), (x, y, 0), wood, (0, 0, 1.8), .01) for x, y in ((1.75, .92), (2.45, 1.1))]
+    return g
+
+
+def reliquaire(loc, rot=0, army='red'):
+    """The shrine: a long, calm, cracked face of salt looks out of its niche under a needle spire, among candles."""
+    g = group('reliquaire', loc, rot); paving(4, 4, MATS['flags'], 8); dirt(4, 4, 8); iron, dark, bone, brass, wood = (M(k) for k in ('iron', 'dark', 'bone', 'brass', 'timber')); st, mo, sl = (MATS[k] for k in ('masonry', 'mortar', 'slates')); rich = army == 'teal'; r = random.Random(3)
+    drum(1.62, 1.6, .22, (0, .2, 0), st, mo, 3); drum(1.36, 1.34, .2, (0, .2, .2), st, mo, 4); drum(1.0, .9, 2.75, (0, .25, .38), st, mo, 5, [(a, 1.0, .34, 1.0) for a in (0, math.pi, -.55, -2.6)]); coping([(1.0 * math.cos(a), .25 + 1.0 * math.sin(a), 3.1) for a in [k * math.pi / 8 for k in range(17)]], st, 6, .24, .13, (.3, .4))
+    for a in (0, math.pi, -.55, -2.6): lit(.3, .92, (.93 * math.cos(a), .25 + .93 * math.sin(a), 1.4), a + math.pi / 2, None, st, deep=.1)
+    spire2(2.0, 2.65, (0, .25, 3.22), sl, dark, brass if rich else dark, 7, 8, .03, 0, .16, None if rich else bone); finial((0, .25, 5.65), 1.25)
+    for a in (.35, 2.8, 1.2, 1.95, -.25, math.pi + .25):  # flying buttresses
+        c, s = math.cos(a), math.sin(a); x, y = 1.6 * c, .25 + 1.5 * s; box((.26, .3, 1.75), (x, y, 0), st, (0, 0, a), .03, .8); cyl(.13, 0, .7, (x, y, 1.75), dark, seg=6, bevel=0); tube([(x, y, 1.6), (x * .88, .25 + (y - .25) * .88, 2.2), (.85 * c, .25 + .85 * s, 2.55)], .085, st, .07)
+    # Niche: deep, dark, framed by two piers, a crocketed gable and a glory of brass rays.
+    for t in (-1, 1): box((.3, .62, 2.55), (t * .86, -.95, 0), st, taper=.9); spire2(.36, .85, (t * .86, -.95, 2.55), sl, dark, None, 9, 4, .0)
+    plate(arch_profile(1.62, 2.75), .3, (0, -.98, .1), st, bevel=.03); plate(arch_profile(1.36, 2.5), .06, (0, -1.02, .15), surf('void', ['#120c12', '#1c1319'], rough=.9, dust=0)); gable(.7, .98, .72, (0, -.92, 2.5), sl, dark, 12, math.pi / 2, .03, .02, st); finial((0, -1.15, 3.2), .75)
+    for k in range(19): a = -.35 + k * (math.pi + .7) / 18; l = .82 if k % 2 else .66; tube([(.34 * math.cos(a), -1.07, 1.62 + .5 * math.sin(a)), (l * math.cos(a), -1.09, 1.62 + l * 1.25 * math.sin(a))], .032, brass, .008)
+    pale = surf('mask', ['#cfc3b4', '#e6dccd', '#b9aa9b', '#ded2c2'], 0, .55, .05, '#fffaf0', .5, .02, grime=.95, streak=.35, streak_col='#7d6a62', dust=0, bump=.55)
+    def face(p):  # looks towards -Y; crown at z = 1, chin at -1.02
+        x, y, z = p; ax = np.abs(x); q = (ax, y, z); w = np.where(z > .12, .62 * np.sqrt(np.clip(1 - (np.clip(z - .12, 0, 2) / .9) ** 2.3, 0, 1)), .62 * np.clip(1 - (np.clip(.12 - z, 0, 2) / 1.16) ** 2.2, 0, 1) ** .62) + 1e-3; s = ax / w
+        relief = -.42 * np.sqrt(np.clip(1 - .95 * np.minimum(s, 1.02) ** 2, 0, 1)) * (1 - .32 * np.clip(np.abs(z) - .35, 0, 1) ** 1.5); d = np.maximum((relief - y) * .72, (ax - w) * .8)
+        ey = z - .1 + .1 * np.abs(ax - .27); d = smin(d, cap(p, (0, relief.min() + .03, .18), (0, relief.min() - .085, -.24), .035, .07), .07); d = smin(d, ell(q, (.055, -.44, -.25), (.055, .06, .04)), .035); d = smin(d, cap(q, (.07, -.41, .24), (.44, -.28, .24), .035, .02), .07)
+        d = smax(d, -ell(q, (.27, -.44, .1), (.185, .16, .085)), .035); d = smin(d, ell(q, (.27, -.265, .085), (.17, .1, .085)), .015); lid = np.abs(ey + .02 - .5 * (ax - .27) ** 2); d = d + .022 * np.exp(-(lid / .012) ** 2) * (np.abs(ax - .27) < .165) * (y < -.2)  # closed eyes: a single long lid
+        d = smin(d, ell(q, (.06, -.42, -.49), (.13, .055, .032)), .035); d = smin(d, ell(p, (0, -.41, -.57), (.13, .06, .04)), .035); d = d + .03 * np.exp(-((z + .53 - .25 * ax * ax) / .011) ** 2) * (ax < .19) * (y < -.2)
+        wob = (nzf((x, z, z), 2.4, 3) - .5); cr = np.abs(x - .2 - .55 * wob - .16 * np.sign(np.sin(z * 9)) * np.abs(np.sin(z * 9)) ** 3 * .5 + .18 * (z - .3)); c2 = np.abs(z - .47 - .5 * (nzf((z, x, x), 3.1, 8) - .5) + .4 * (x - .25)); c3 = np.abs(x + .36 - .4 * (nzf((x, z, z), 3.7, 12) - .5) - .35 * z); cut = np.minimum(np.where(z > -.72, cr, 1), np.minimum(np.where((x > .16) & (z > .2), c2, 1), np.where(z < -.22, c3, 1)))
+        d = d + .07 * np.clip(1 - cut / .02, 0, 1); crust = np.clip(fbmf(p, 5, 3) - .56 + .16 * np.clip(-z - .45, 0, 1) + .14 * np.clip(z - .55, 0, 1), 0, 1); d = d - .13 * crust + .02 * (fbmf(p, 13) - .5); return np.maximum(d, y + .04)
+    e = inner(1, (0, -1.3, 1.52)); e.rotation_euler.x = -.4; sculpt(face, (-.75, -.72, -1.15), (.75, .1, 1.12), .0165, pale); blood = surf('blood', ['#4d0a0d', '#6a1013'], rough=.35, dust=0, grime=.3)
+    tube([(-.27, -.345, .03), (-.285, -.37, -.15), (-.27, -.35, -.4), (-.25, -.28, -.62)], .017, blood, .009); crystals = salt()
+    for k in range(9): t = -1 if k % 2 else 1; crystal_cluster((t * (.12 + .06 * k), -.08, -.98 + .05 * k), crystals, k, .17)
+    kit._parent = g; box((1.7, .62, .3), (0, -1.38, 0), st, bevel=.03); box((1.5, .5, .14), (0, -1.4, .3), st, bevel=.03); cloth(1.05, .42, (0, -1.68, .43), M('cloth', army), 0, .02, .08, 4, 3); lantern((-.98, -1.4, .02), 1.0); lantern((.98, -1.4, .02), 1.0)
+    wax = surf('wax', ['#c9b48c', '#dccaa4'], 0, .5, .3, dust=0)
+    for k in range(34): t = -1 if k % 2 else 1; x, y = t * r.uniform(.3, 1.55), r.uniform(-1.92, -1.62); h = r.uniform(.07, .3); cyl(.034, .028, h, (x, y, .03), wax, seg=7, bevel=0); tube([(x, y, .03 + h), (x + .01, y, .08 + h), (x, y, .14 + h)], .024, M('lamp'), .004)
+    for t in (-1, 1): cyl(.05, .04, 2.5, (t * 1.72, -1.3, 0), wood, seg=8); banner(.48, 1.45, (t * 1.72, -1.35, 2.35), M('cloth', army), 0, 5 + t); finial((t * 1.72, -1.3, 2.4), .6)
+    return g
+
+
+# ---- better parts for the machines that keep their first design ----------------
+
+def _hull(L, W, H, loc, mat, rot=(0, 0, 0), t0=0.0, t1=1.0, solid=.07, sheer=.55, gaps=None):
+    """Same outline as kit.hull, but planked (timber) or plated (metal)."""
+    def S(a, b):
+        t = t0 + (t1 - t0) * a; beam = max(.03, W / 2 * (max(0.0, 1 - abs(2 * t - .86) ** 2.7) ** .62 if t > .43 else .72 + .28 * math.sin(t / .43 * math.pi / 2))); up = sheer * H * (max(0, t - .45) / .55) ** 2.2 + .12 * H * (max(0, .3 - t) / .3) ** 2; q = math.pi * (b - .5); c = math.sin(q)
+        return (L * (t - .5) + .12 * L * max(0, t - .8) * abs(c), -beam * math.copysign(abs(c) ** .7, c), H * (1 - math.cos(q) ** .85 if math.cos(q) > 0 else H) + up * (.35 + .65 * abs(c)) + H * .5 * max(0, t - .86) / .14 * (1 - abs(c)))
+    out = kit._parent; e = bpy.data.objects.new('hull', None); bpy.context.scene.collection.objects.link(e); e.parent = out; e.location = loc; e.rotation_euler = rot; kit._parent = e; wood = mat.name == 'timber'; g = gaps or (lambda a, b: False); T = (lambda a, b: S(a, 1 - b)); G = (lambda a, b: g(a, 1 - b))
+    shell(T, M('dark'), 24, 12) if not gaps else None; strakes(T, 0, 0, MATS['plank'] if wood else mat, int(L * 10), PLANK * (.75 if L < 3.5 else 1) if wood else .34, (.7, 1.3) if wood else (.5, .9), solid * .8, gone=G, girth=W * 1.25 + H, length=L); kit._parent = out
+    return e
+
+
+def _wheel(r, w, loc, spokes=8):
+    """Artillery wheel: thick felloe, iron tyre with studs, dished tapering spokes, mud to the hub."""
+    x, y, z = loc; q = (math.pi / 2, 0, 0); at = lambda R, a, d=0: (x + R * math.cos(a), y + d, z + R * math.sin(a)); s = 1 if y > 0 else -1
+    lathe_(((r - .1, -w * .4), (r, -w * .5), (r, w * .5), (r - .1, w * .4), (r - .11, -w * .4)), loc, M('dark'), q, 26); lathe_(((r * .7, -w * .3), (r - .09, -w * .36), (r - .09, w * .36), (r * .7, w * .3), (r * .7, -w * .3)), loc, M('timber'), q, 26); [ball(.022, at(r + .004, a), M('iron'), sub=1) for a in [2 * math.pi * k / 14 for k in range(14)]]
+    lathe_(((0, 0), (.12, .02), (.12, w * .5), (.09, w * .8), (.05, w * .95), (0, w)), (x, y - s * w * .1, z), M('brass'), (-s * math.pi / 2, 0, 0), 12)
+    for k in range(spokes): a = 2 * math.pi * k / spokes + .2; tube([at(.08, a, s * w * .3), at(r * .74, a)], .036, M('timber'), .026)
+
+
+def _canvas(w, h, loc, mat, yaw=0.0, belly=.35, torn=.25, seed=1): return cloth(w, h, loc, mat, yaw, belly, .04 if ARMY_() == 'teal' else torn, seed, 3.5)
+
+
+assets.hull = _hull; assets.wheel = _wheel; assets.canvas = _canvas; assets.pennant = lambda w, h, loc, mat: flag(w * 1.15, h * 1.2, loc, mat, 2)
+assets.skull = lambda loc, s=1.0, yaw=0.0: leviathan(loc, s * .75, yaw, 0, .035, horns=s > .5)
+assets.track = lambda L, y, w=.44, z=.3, rad=.27: crawler(L, y, w + .04, rad + .05, (M('dark'), M('iron'), M('brass')), wheels=4, front=1.08)
+
+
+def ossuaire(loc, rot=0, army='red', step=None):
+    """Colossus: a furnace on hunched iron legs, wearing the skull of a deep-sea predator. It drags an anchor."""
+    g = group('ossuaire', loc, rot); iron, dark, bone, brass = M('iron'), M('dark'), M('bonedark'), M('brass')
+    for s in (-1, 1):  # bent, planted legs with claws
+        a = 0 if step is None else step * 2 * math.pi; f = .1 - s * .65 * math.cos(a); up = max(0, s * math.sin(a)) * .5
+        hip, knee, ank = (-0.15, s * 0.75, 2.0), (f + 0.35 + up * .3, s * 1.15, 1.35 + up * .5), (f - 0.15, s * 1.12, 0.42 + up); foot = inner(1, (0, 0, up))
+        kit._parent = g; tube([hip, tuple((a + b) / 2 for a, b in zip(hip, knee)), knee], 0.34, dark, 0.27); tube([knee, tuple((a + b) / 2 for a, b in zip(knee, ank)), ank], 0.24, iron, 0.3)
+        ball(0.32, knee, iron, sub=3); box((0.12, 0.42, 0.5), (knee[0] + 0.24, knee[1], knee[2] - 0.2), iron, (0, 0.3, 0), 0.04, 0.7); kit._parent = foot; box((0.95, 0.72, 0.3), (f + 0.05, s * 1.12, 0), dark, taper=0.72, bevel=0.06)
+        for d in (-0.26, 0, 0.26):
+            tube([(f + 0.4, s * 1.12 + d, 0.22), (f + 0.72, s * 1.12 + d * 1.25, 0.2), (f + 0.98, s * 1.12 + d * 1.4, 0.0)], 0.1, bone, 0.02)
+        kit._parent = g
+        for d in (-0.13, 0.13):
+            tube([(hip[0] - 0.2, s * 0.95 + d, 1.9), (f - 0.2, s * 1.28 + d, 1.3), (f - 0.38, s * 1.15 + d, 0.5)], 0.055, brass)
+    box((1.15, 1.5, 0.55), (-0.2, 0, 1.75), dark, bevel=0.1)
+    # Barrel chest, open to the fire inside, behind a cage of ribs.
+    ball(1.12, (0.0, 0, 2.95), iron, (0.95, 1.12, 0.92), 4); box((0.7, 1.05, 0.9), (0.62, 0, 2.35), heat('belly', '#170604', '#b02802', '#ffab48', 1.2, 2.6), (0, 0.12, 0), 0.1)
+    for k in range(6):
+        z = 2.25 + k * 0.23; ww = 0.62 + 0.42 * math.sin((k + 1) / 7 * math.pi)
+        for s in (-1, 1):
+            tube([(-0.5, s * 1.18, z + 0.42), (0.35, s * (ww + 0.45), z + 0.22), (1.05, s * ww * 0.75, z - 0.02), (1.22, s * 0.1, z - 0.12)], 0.085, dark, 0.05)
+    for z in (2.35, 2.75, 3.15):
+        box((0.1, 1.0, 0.09), (1.02, 0, z), dark, bevel=0.02)
+    # Hunched back: vertebrae, boiler stacks, harpoons still stuck in it.
+    for k in range(9):
+        a = -0.5 + k * 0.32; x, z = -0.35 - 1.02 * math.cos(a), 2.9 + 1.12 * math.sin(a); box((0.3, 0.36, 0.22), (x, 0, z), bone, (0, -a, 0), 0.05); tube([(x, 0, z), (x - 0.4 * math.cos(a), 0, z + 0.42 * math.sin(a) + 0.12), (x - 0.62 * math.cos(a) - 0.1, 0, z + 0.55 * math.sin(a) + 0.32)], 0.11, bone, 0.01)
+    for s in (-1, 1):
+        cyl(0.19, 0.15, 1.25, (-0.85, s * 0.62, 3.45), dark, (0, -0.42, 0), 14); ring(0.18, 0.035, (-1.27, s * 0.62, 4.42), brass, (0, -0.42, 0)); cyl(0.12, 0.12, 0.02, (-1.352, s * 0.62, 4.6), MATS['mortar'], (0, -0.42, 0), 12); tube([(-.6, s * .5, 3.55), (-.75, s * .95, 3.9), (-1.05, s * .8, 4.0)], .06, brass)
+    for p, q in (((-0.7, -0.35, 3.6), (-1.35, -1.0, 4.9)), ((-0.9, 0.5, 3.3), (-2.05, 1.05, 4.35))):
+        tube([p, tuple((a + b) / 2 for a, b in zip(p, q)), q], 0.03, M('timber'))
+    # Shoulders: riveted hull plates with broken ribs.
+    for s in (-1, 1):
+        hull(1.7, 1.25, 0.6, (-0.05, s * 1.38, 4.05), M('paint', army), (math.pi + s * 0.45, 0, 0.1 * s), 0.05, 0.9, 0.06, 0.1); bolts((-.7, s * 1.78, 3.62), (.6, s * 1.78, 3.62), 7, brass, .05); ball(0.42, (0, s * 1.3, 3.3), dark, sub=3)
+        for d in (-0.45, 0.0, 0.45):
+            tube([(d, s * 1.45, 3.95), (d - 0.05, s * 1.8, 4.3), (d - 0.25, s * 1.85, 4.75)], 0.09, bone, 0.01)
+    # Predator skull, low and thrust forward, on a neck of iron rings.
+    for k in range(4): ring(.44 - .03 * k, .09, (.62 + .13 * k, 0, 3.55 + .04 * k), dark, (0, math.pi / 2 - .2, 0))
+    leviathan((1.42, 0, 3.72), 1.28, 0, .3, .032)
+    # Right arm: ship's anchor on a chain. Left arm: a triple deck gun.
+    tube([(0, -1.4, 3.35), (0.25, -1.95, 2.65), (0.8, -1.95, 2.25)], 0.25, iron, 0.22); ball(0.27, (0.25, -1.92, 2.65), dark, sub=2)
+    cyl(0.09, 0.09, 2.2, (0.85, -1.95, 0.55), dark, seg=10); tube([(0.25, -1.95, 1.25), (0.35, -1.95, 0.55), (0.85, -1.95, 0.42), (1.35, -1.95, 0.55), (1.5, -1.95, 1.25)], 0.13, iron, 0.1)
+    for x, t in ((0.22, -0.4), (1.52, 0.4)):
+        cyl(0.2, 0.0, 0.42, (x, -1.95, 1.1), iron, (0, t, 0), 5, 0)
+    box((0.9, 0.12, 0.12), (0.85, -1.95, 2.45), dark); ring(0.17, 0.045, (0.85, -1.95, 2.86), brass, (math.pi / 2, 0, 0))
+    for k in range(7):
+        ring(0.085, 0.03, (0.75 - k * 0.17, -1.95 + k * 0.08, 2.9 - 0.22 * math.sin(k / 6 * math.pi)), dark, (math.pi / 2 * (k % 2), 0.3, 0))
+    tube([(0, 1.4, 3.35), (0.2, 1.95, 2.75), (0.6, 1.95, 2.5)], 0.26, iron, 0.25); box((0.95, 0.75, 0.6), (0.75, 1.95, 2.2), dark, bevel=0.07)
+    for y, z in ((1.75, 2.38), (2.15, 2.38), (1.95, 2.68)):
+        cyl(0.12, 0.1, 1.15, (1.15, y, z), iron, (0, math.pi / 2, 0), 12); ring(0.12, 0.035, (2.25, y, z), brass, (0, math.pi / 2, 0))
+    cloth(1.7, 2.0, (-1.12, 0, 2.75), M('cloth', army), -math.pi / 2, .3, .5, 13, 4, tail=.1); links([(-.9, -.9, 2.2), (.1, -1.25, 1.9), (.95, -.75, 2.1)], iron, .09, .03, .1)
+    return g
+
+
+def racleuse(loc, rot=0, army='red'):
+    """Harvester: a toothed drum as wide as itself, a planked hopper heaped with salt, a boiler and a cab like a pilot house."""
+    g = group('racleuse', loc, rot); iron, dark, bone, brass, wood, paint = (M(k) for k in ('iron', 'dark', 'bone', 'brass', 'timber', 'paint')); plank = MATS['plank']; sa = salt()
+    for s in (-1, 1): crawler(3.0, s * .84, .5, .37, (dark, iron, brass), wheels=4, front=1.0); box((2.75, .56, .06), (-.1, s * .86, .84), paint, bevel=.02); bolts((-1.4, s * 1.1, .9), (1.2, s * 1.1, .9), 11, brass, .028); tube([(1.25, s * .62, .86), (1.5, s * .86, .8), (1.25, s * 1.1, .86)], .045, iron)
+    box((2.7, 1.25, .5), (-.1, 0, .4), dark, bevel=.04); x0, x1, w0, w1, z0, z1 = -1.6, .3, .6, .98, .85, 1.62  # hopper: flared planked sides, iron ribs, painted lip
+    for s in (-1, 1): P = lambda u, v, d, s=s: Vector((x0 + u, s * (w0 + (w1 - w0) * v + d), z0 + (z1 - z0) * v)); strakes(lambda a, b: P(a * (x1 - x0) if s < 0 else (1 - a) * (x1 - x0), b, 0), 0, 0, plank, 5 + s, .2, (.7, 1.3), .05, girth=.82, length=1.9); shell(lambda a, b: P(a * (x1 - x0), b, -.03), dark, 6, 4); [tube([tuple(P(u, 0, .05)), tuple(P(u, 1.06, .07))], .05, iron) for u in (.08, .65, 1.25, 1.82)]; tube([tuple(P(0, 1.03, .02)), tuple(P(1.9, 1.03, .02))], .06, paint)
+    for x, f in ((x0, -1), (x1, 1)): strakes(lambda a, b: (x + f * .12 * b, (a * 2 - 1) * (w0 + (w1 - w0) * b) * -f * -1, z0 + (z1 - z0) * b), 0, 0, plank, 8 + f, .2, (.8, 1.4), .05, girth=.8, length=1.7); tube([(x + f * .13, -w1, z1 + .02), (x + f * .13, w1, z1 + .02)], .06, paint)
+    pile((-.65, 0, 1.42), .98, .62, sa, 4, (.07, .19), 130, .86); [box((.05, .05, 1.0), (-1.0, .25, 1.6), wood, (.4, .3, 0), .01)]
+    box((.8, 1.0, .62), (.78, 0, .85), paint, taper=.94, bevel=.05); box((.72, .92, .42), (.78, 0, 1.46), iron, taper=.9, bevel=.03); [box((.03, .24, .22), (1.13, y, 1.55), M('lamp'), (0, -.08, 0), 0) for y in (-.27, 0, .27)]; [box((.22, .03, .22), (.78, s * .45, 1.55), M('lamp'), bevel=0) for s in (-1, 1)]; box((.98, 1.14, .07), (.8, 0, 1.88), paint, bevel=.025); bolts((.4, -.5, 1.97), (1.2, -.5, 1.97), 5, brass, .025); lantern((1.15, -.38, 1.95), .9); chimney(.13, .12, .85, (.55, .33, 1.9), iron, dark, 3, False, True, 1, brass)
+    # Drum: spiral of bone teeth on an iron roller, lifted by two arms.
+    for s in (-1, 1): tube([(.9, s * .95, .95), (1.45, s * 1.02, 1.08), (1.95, s * 1.0, .52)], .085, iron); tube([(.9, s * .95, .7), (1.5, s * 1.0, .72)], .045, brass); lathe_(((.42, 0), (.44, .05), (.3, .07), (.08, .1), (0, .12)), (1.95, s * .93, .46), paint, (-s * math.pi / 2, 0, 0), 18)
+    lathe_(((0, 0), (.33, 0), (.33, 1.84), (0, 1.84)), (1.95, .92, .46), iron, (math.pi / 2, 0, 0), 18)
+    for k in range(40): a, y = k * 2.0944 / 2.5 * 1.0, -.84 + 1.68 * k / 39; c, s = math.cos(a), math.sin(a); tube([(1.95 + .3 * c, y, .46 + .3 * s), (1.95 + .44 * c - .05 * s, y, .46 + .44 * s + .05 * c), (1.95 + .52 * c - .14 * s, y, .46 + .52 * s + .14 * c)], .05, bone, .01)
+    pile((2.2, 0, -.03), .42, .12, sa, 6, (.05, .13), 60, 1.9); leviathan((1.28, 0, 1.12), .27, 0, .1, .03, horns=True, eyes=False)
+    [tube([(-1.6, t * .75, 1.5), (-1.85, t * .8, 1.95), (-1.6, t * .55, 2.4)], .07, bone, .015) for t in (-1, 1)]; barrel((.42, -.86, .9), .14, .32); coil((.82, .86, .9), .15, .032, MATS['rope'], 3); cyl(.024, .016, 1.0, (.45, -.38, 1.9), dark, seg=6, bevel=0); flag(.7, .4, (.45, -.38, 2.72), M('cloth', army), 3)
+    return g
+
+
+# ---- wrecks --------------------------------------------------------------------
+
+def scorch(R, seed=1, squash=.9):
+    """Soot and ash burnt into the ground, fading out in tongues."""
+    m = bpy.data.materials.new('scorch'); m.use_nodes = True; n = N(m); b = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'); tc = n.new('ShaderNodeTexCoord'); ln = n.new('ShaderNodeVectorMath', operation='LENGTH'); n.link(tc.outputs['Object'], ln.inputs[0]); d = n.math('DIVIDE', ln.outputs['Value'], R); a = n.noise(tc.outputs['Object'], 1.6, 7, .65); f = n.noise(tc.outputs['Object'], 9, 6, .7)
+    n.put(b.inputs['Base Color'], n.mix(n.ramp(f, .5, .7), c4('#0d0808'), c4('#4b3f3a'))); b.inputs['Roughness'].default_value = 1; n.put(b.inputs['Alpha'], n.math('MULTIPLY', n.math('SUBTRACT', 1.0, n.ramp(n.math('ADD', d, n.math('MULTIPLY', n.math('SUBTRACT', a, .5), 1.3)), .35, .95)), .88)); cyl(R * 1.3, R * 1.3, .002, (0, 0, .001), m, seg=40, bevel=0)
+
+
+def ruin_surfaces():
+    for k in ('burnt', 'charred', 'ashbone'): MATS.pop(k, None)
+    surf('burnt', ['#2a2220', '#4a3026', '#1b1615', '#5c3420', '#352a28'], .35, .75, .6, '#8a5a3c', .7, .035, streak=.5, streak_col='#7a3a18', rust=.62, dust=.55, dust_col='#8d837c', bump=.7); surf('charred', ['#171110', '#2a1f1a', '#0f0b0b', '#3b2a21'], 0, .92, .8, '#7c6e66', .8, .03, grain=(1.6, 24, 24), dust=.5, dust_col='#8d837c', bump=.8); surf('ashbone', ['#7d6d58', '#5a4c3e', '#93836c'], 0, .8, .5, '#c9bda6', .5, .03, streak=.6, streak_col='#1a1211', dust=.3, bump=.6)
+
+
+def torn_plate(w, h, loc, rot, seed=1, curl=.5, mat=None):
+    """Sheet ripped by the blast: ragged outline, bent corners, bright torn edge."""
+    bm = bmesh.new(); A, B = 12, 10; o = seed * 5.1; nz = lambda x, y, z=0: noise.noise(Vector((x + o, y, z))); G = [[bm.verts.new((w * ((i / A - .5) * (1 + .5 * nz(j * .5, 1))), h * ((j / B - .5) * (1 + .5 * nz(i * .5, 5))), curl * w * (abs(i / A - .5) * 2) ** 2.2 * (.5 + nz(j * .3, 9)) + .06 * nz(i * .6, j * .6, 3))) for j in range(B + 1)] for i in range(A + 1)]
+    for i in range(A):
+        for j in range(B):
+            if nz(i * .45, j * .45, 7) < .42: bm.faces.new((G[i][j], G[i + 1][j], G[i + 1][j + 1], G[i][j + 1]))
+    return finish(bm, mat or MATS['burnt'], loc, rot, solid=.025)
+
+
+def wreck(kind, seed=1):
+    """`heavy`: a gutted tank, its turret thrown off. `light`: a buggy broken in two. `colossus`: rib cage, skull and one gun arm in the ash."""
+    g = group('wreck', (0, 0, 0)); ruin_surfaces(); r = random.Random(seed); bu, ch, ab = MATS['burnt'], MATS['charred'], MATS['ashbone']; coal = heat('coals', body='#a82402', strength=1.2, lumps=True); big = kind == 'colossus'; R = {'heavy': 1.9, 'light': 1.5, 'colossus': 3.6}[kind]; scorch(R * 1.05, seed)
+    if kind == 'heavy':
+        e = inner(1, (0, 0, -.02)); e.rotation_euler = (.1, -.05, 0); crawler(2.9, -.74, .48, .34, (bu, bu, bu), wheels=4); kit._parent = g
+        e = inner(1, (.15, 1.25, .0)); e.rotation_euler = (1.35, .0, .25); crawler(2.6, 0, .46, .3, (bu, bu, bu), wheels=3); kit._parent = g
+        e = inner(1, (0, 0, -.3)); e.rotation_euler = (.2, .1, .22); S = lambda a, b: (-1.45 + 2.9 * a, -.72 * max(.12, 1 - max(0, (a - .6) / .4) ** 2.2) ** .7 * math.copysign(abs(math.cos(math.pi * b)) ** .7, math.cos(math.pi * b)), .62 + .7 * math.sin(math.pi * b) ** .8)
+        strakes(S, 0, 0, ch, 5, .18, (.4, .9), .05, girth=2.2, length=2.9, warp=.09, gone=lambda a, b: math.hypot((a - .45) * 2.2, (b - .55) * 1.5) < .54 + .2 * math.sin(a * 31 + b * 17) or r.random() < .2); [tube([S(a, b / 10) for b in range(0, 11) if not (.45 < b / 10 < .75 and k % 3 == 1)], .04, bu) if k % 3 != 1 else tube([S(a, b / 10) for b in range(0, 4)], .04, bu) for k, a in enumerate((.05, .2, .35, .5, .65, .8, .92))]
+        box((2.4, 1.0, .5), (-.1, 0, .4), bu, bevel=.05); pile((-.15, 0, .82), .62, .22, coal, 3, (.07, .15), 60, .7); pile((-.1, 0, .85), .7, .16, ch, 4, (.06, .16), 40, .7); kit._parent = g
+        e = inner(1, (-.75, -1.42, .32)); e.rotation_euler = (2.5, .25, .6); cyl(.52, .5, .4, (0, 0, 0), bu, seg=14); cyl(.4, .4, .02, (0, 0, -.01), ch, seg=14); q = (0, math.pi / 2 + .12, 0); lathe_(((.16, 0), (.13, .3), (.115, .95), (.14, 1.0), (.1, 1.02)), (.35, 0, .2), bu, q, 14); kit._parent = g
+        [tube([(1.2, s * .4, .5), (1.65, s * .5, .4), (2.0, s * .3, .6 if s > 0 else .5)] + ([(2.15, s * .1, .95)] if s > 0 else []), .11, ab, .03) for s in (-1, 1)]
+    elif kind == 'light':
+        for sx, tilt in ((-1, -.3), (1, .35)):
+            e = inner(1, (sx * .35, .08 * sx, -.05)); e.rotation_euler = (.12 * sx, tilt, .22 * sx); S = lambda a, b: (sx * (.05 + 1.15 * a), -.5 * (1 - .75 * a ** 2) * math.cos(math.pi * b) * sx, .3 + .5 * (1 - math.sin(math.pi * b) ** .8) + .15 * a); strakes(S, 0, 0, ch, 6 + sx, .16, (.35, .8), .045, girth=1.5, length=1.15, warp=.08, gone=lambda a, b: a < .12 + .2 * r.random() or r.random() < .15); [tube([S(a, b / 8) for b in range(9)], .035, bu) for a in (.2, .5, .8)]; kit._parent = g
+        assets_wheel = _wheel
+        for x, y, rr, tl in ((-.95, -.85, .4, (.0, .0)), (1.05, .8, .36, (1.3, .2)), (.7, -1.05, .36, (1.45, -.1))): e = inner(1, (x, y, rr if not tl[0] else .1)); e.rotation_euler = (*tl, r.random()); assets_wheel(rr, .18, (0, 0, 0)); kit._parent = g
+        lathe_(((0, 0), (.2, .02), (.25, .12), (.25, .4)), (-.75, .3, .5), bu, (.4, 1.2, .3), 14); torn_plate(.8, .6, (-.45, .35, .62), (.2, -.6, .3), 3, .8); pile((-.05, 0, .05), .5, .22, coal, 5, (.06, .13), 50, .8)
+    else:
+        for k in range(8):  # the cage of ribs, broken on one side
+            x = -1.5 + k * .36; h = 1.15 + .5 * math.sin(k / 7 * math.pi)
+            for s in (-1, 1): f = r.uniform(.45, .8) if s < 0 and k in (2, 3, 5) else 1; p = [(x, s * .25, .15), (x - .05, s * 1.0, .45), (x, s * 1.1, h * .75), (x + .12, s * .5, h * 1.15)]; tube(p if f == 1 else p[:3], .12, ab, .03 if f == 1 else .07)
+        tube([(-2.0, 0, .3), (-.6, .05, .32), (1.1, 0, .3)], .2, bu, .16); [box((.24, .34, .26), (-1.9 + k * .34, 0, .32), ab, (0, r.uniform(-.2, .2), 0), .05) for k in range(9)]; leviathan((2.0, -.35, .5), 1.05, -.45, .32, .04, eyes=False)
+        for s, sd in ((-1, 3), (1, 4)): e = inner(1, (-.9 + .5 * s, s * 1.75, .1)); e.rotation_euler = (s * .9, .1, .3 * s); S = lambda a, b: (-.8 + 1.6 * a, -.6 * math.cos(math.pi * b), .5 * math.sin(math.pi * b)); strakes(S, 0, 0, bu, sd, .3, (.4, .8), .05, girth=1.8, length=1.6, gone=lambda a, b: r.random() < .22, warp=.06); kit._parent = g
+        [tube([(.5, 1.5, .3), (1.2, 1.9, .3), (1.7, 2.0, .28)], .24, bu, .2)]; [cyl(.12, .1, 1.1, (1.6, 1.85 + d, .22 + .15 * (d == 0)), bu, (0, math.pi / 2, .1), 12) for d in (-.2, 0, .2)]; [tube([(-1.4, s * .5, .4), (-2.2, s * 1.0, .75), (-2.8, s * .8, .15)], .24, bu, .2) for s in (-1, 1)]
+        pile((-.3, 0, .1), .95, .45, coal, 5, (.09, .2), 90, .7); pile((-.4, 0, .1), 1.2, .35, ch, 6, (.08, .24), 80, .75); links([(1.2, -1.3, .05), (1.9, -1.7, .06), (2.6, -1.5, .05)], bu, .1, .035)
+    for k in range({'heavy': 4, 'light': 3, 'colossus': 7}[kind]): a = r.random() * 6.28; d = R * r.uniform(.55, 1.0); torn_plate(r.uniform(.3, .6) * (1.4 if big else 1), r.uniform(.25, .5) * (1.4 if big else 1), (d * math.cos(a), d * math.sin(a) * .9, .06), (r.uniform(-.3, .3), r.uniform(-.3, .3), r.random() * 6), seed * 10 + k, r.uniform(.3, .9))
+    pile((.2, -.1, -.02), R * .8, .1, ch, seed + 9, (.04, .12), 70 if not big else 130, .85); (torn_plate(.9, .7, (.3, -.62, .9), (.9, .3, .2), 9, .9) if kind == 'heavy' else None)
+    return g
+
+
+def ruine(loc, rot=0, army='red', nx=6, ny=4, seed=3):
+    """A gutted building: ragged walls still standing at the back, a fallen roof frame, slates, rubble, fire in the cellar."""
+    g = group('ruine', loc, rot); ruin_surfaces(); r = random.Random(seed); st, mo, bu, ch = MATS['masonry'], MATS['mortar'], MATS['burnt'], MATS['charred']; X, Y = nx / 2 - .45, ny / 2 - .45; scorch(max(nx, ny) * .56, seed); paving(nx, ny, MATS['flags'], seed)
+    soot = surf('sootstone', ['#3a3130', '#574a45', '#2a2323', '#6d5d55', '#463a39'], 0, .95, .85, '#a89a8e', .5, .03, streak=.7, streak_col='#120d0d', dust=.4, bump=.6); h = 1.5 + .12 * nx
+    for k, (p, q, hh) in enumerate((((-X, Y), (X * .35, Y), h), ((X * .5, Y), (X, Y), h * .5), ((-X, -Y), (-X, Y), h * .85), ((X, Y), (X, -Y * .1), h * .6), ((-X, -Y), (-X * .35, -Y), h * .45), ((X * .3, -Y), (X, -Y), h * .35))):
+        for a, b in ((p, q), (q, p)): wall(a, b, hh, soot if k % 2 else st, mo, seed * 9 + k, ragged=hh * .75, deep=.13, chip=.12)
+    for k in range(int(nx * 1.6)): a = r.uniform(-.5, .5) + (1.57 if k % 3 == 0 else 0); L = r.uniform(1.0, 2.2); x, y = r.uniform(-X, X) * .6, r.uniform(-Y, Y) * .6; c, s = math.cos(a) * L / 2, math.sin(a) * L / 2; z0, z1 = r.uniform(.05, .3), r.uniform(.3, 1.2); tube([(x - c, y - s, z0), (x, y, (z0 + z1) / 2 + .04), (x + c, y + s, z1)], r.uniform(.05, .08), ch, .04)
+    coal = heat('coals', body='#a82402', strength=1.2, lumps=True); [pile((r.uniform(-X, X) * .55, r.uniform(-Y, Y) * .5, .02), r.uniform(.5, .9), r.uniform(.25, .5), m, seed + i, (.08, .22), 90, .8) for i, m in enumerate((soot, ch, st, MATS['slates'], soot))]; [pile((x * X, y * Y, .12), .32, .2, coal, seed + 20 + i, (.06, .14), 34, .8) for i, (x, y) in enumerate(((-.2, -.1), (.45, .25)))]
+    [torn_plate(r.uniform(.4, .8), r.uniform(.3, .6), (r.uniform(-X, X) * .8, -Y * r.uniform(.3, 1), .12), (r.uniform(-.4, .4), r.uniform(-.4, .4), r.random() * 6), seed * 3 + k, .6) for k in range(nx // 2)]; tube([(-X * .5, 0, .1), (-X * .5, .1, 1.1), (-X * .3, .2, 1.9)], .1, MATS['ashbone'], .03); cloth(1.0, .9, (X * .2, -Y * .2, .75), M('cloth', army), .5, .3, .8, seed, 3, holes=.05)
     return g

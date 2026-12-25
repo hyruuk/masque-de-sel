@@ -33,7 +33,7 @@ export class World implements Sim {
   private fogs: [Fog, Fog]; private memory: [Map<number, Ghost>, Map<number, Ghost>] = [new Map(), new Map()]; private shown: [Ghost[], Ghost[]] = [[], []]
   private next = 1; private orders: Command[] = []; private rng: Rng
   fires: Fire[] = []; hulls: Hull[] = []; private shells: Shell[] = []; private fallen: [{ def: number; tick: number }[], { def: number; tick: number }[]] = [[], []]
-  private had = [false, false]; private low = [false, false]; private bell = [-9999, -9999]; private bellAt = [{ x: 0, y: 0 }, { x: 0, y: 0 }]
+  private had = [false, false]; private razed = [0, 0] /* buildings each army lost */; private low = [false, false]; private bell = [-9999, -9999]; private bellAt = [{ x: 0, y: 0 }, { x: 0, y: 0 }]
   private relicTimer: Int32Array; private relicClaim: Int8Array
   private heads: Int32Array; private links = new Int32Array(1024); private bw: number; private bh: number; private hits: Body[] = []
   private reserved: Uint8Array // cells of relics: nothing is built there
@@ -719,7 +719,7 @@ export class World implements Sim {
     for (const u of this.near(b.x / FP, b.y / FP, 4 * CELL)) if (u.army === b.army && !u.foe && !u.home && (u.order === 'idle' || u.order === 'amove') && u.d.weapon && !u.deployed && u.gap(b.x / FP, b.y / FP) < 4 * CELL && this.canHit(u.d, by) && !(by.id === u.ban && this.tick < u.banUntil)) u.foe = by
   }
   private fell(b: Body, army: Army | null, by: Body | null = null): void {
-    b.dead = true; this.emit('death', b)
+    b.dead = true; this.emit('death', b); if (!b.mobile && b.army >= 0) this.razed[b.army as Side]++
     if (army !== null && army >= 0) {
       const p = this.players[army as Side]; p.kills++
       if (b.army >= 0 && b.army !== army && !b.revenant) {
@@ -943,6 +943,8 @@ export class World implements Sim {
       const d = DEFS[g.def], cx = Math.round(g.x / FP / CELL - d.w! / 2), cy = Math.round(g.y / FP / CELL - d.h! / 2)
       if (!f.rect(cx, cy, d.w!, d.h!)) list.push(g); else if (!this.bodies.has(g.id)) mem.delete(g.id)
     }
+    const left = this.halls.filter(b => b.army === 1 - a && !b.dead) // the end of a war is not a treasure hunt
+    if (this.razed[1 - a] >= 3 && left.length <= R.lastStand) for (const b of left) if (!this.spots(a, b) && !list.some(g => g.id === b.id)) list.push({ id: b.id, def: b.def, army: b.army, x: b.x, y: b.y })
     this.shown[a] = list
   }
 
