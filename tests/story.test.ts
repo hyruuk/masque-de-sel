@@ -87,8 +87,9 @@ test('no line is said twice in the campaign', () => {
   assert.equal(new Set(all).size, all.length)
 })
 
-// A player who only sends everyone at the next goal (but does not storm a tower with the unarmed cart to protect), and trains pilgrims when allowed, must win the missions without an AI.
-for (const m of MISSIONS.filter(m => !m.ai)) test(`mission ${m.id} can be won by a blunt player`, () => {
+// A player who only sends everyone at the next goal (but does not storm a tower with the unarmed cart to protect), and trains Pèlerins and Harponneurs in turn when allowed, must win the missions without an AI.
+for (const m of MISSIONS.filter(m => !m.ai)) for (const past of m.start.some(g => g.if) ? [[], m.start.flatMap(g => g.if ?? [])] : [[]]) test(`mission ${m.id} can be won by a blunt player${past.length ? `, after ${past}` : ''}`, () => {
+  forget(); if (past.length) keep('test', past, 0)
   const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, m), said: Line[] = []
   while (run.status === 'playing' && sim.tick < 600 * 20) {
     if (sim.tick % 60 === 0) {
@@ -97,7 +98,7 @@ for (const m of MISSIONS.filter(m => !m.ai)) test(`mission ${m.id} can be won by
       const to = g?.kind === 'reach' ? g : g?.kind === 'relics' ? { x: sim.map.relics[0].x, y: sim.map.relics[0].y + 1 } : foe && { x: foe.x / FP / CELL, y: foe.y / FP / CELL }
       const units = [...sim.entities.values()].filter(e => e.army === 0 && DEFS[e.def].kind === 'unit' && e.order === 'idle' && !(foe && DEFS[e.def].id === m.bearer)).map(e => e.id)
       if (to && units.length) sim.order({ kind: 'amove', player: 0, army: 0, units, x: Math.round((to.x + 0.5) * CELL), y: Math.round((to.y + 0.5) * CELL) })
-      if (!m.allow || m.allow.includes('pelerin')) sim.order({ kind: 'train', player: 0, army: 0, def: D.pelerin })
+      if (!m.allow || m.allow.includes('pelerin')) sim.order({ kind: 'train', player: 0, army: 0, def: sim.tick % 120 ? D.harponneur : D.pelerin })
     }
     sim.step(); said.push(...run.update().say)
   }

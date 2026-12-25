@@ -1,8 +1,8 @@
 // The war itself: orders, economy, construction, combat, movement, fog. Deterministic, 20 steps per second, no rendering.
 // Entity and Ghost x, y are in 1/FP px; everything else (commands, events, rally, spawn) is in px. An order given now is obeyed on the next step.
 import { DEFS, D } from './defs.ts'
-import { CELL, FP, TICK_RATE, type Army, type Command, type Def, type Entity, type Ghost, type MapData, type Player, type QueueItem, type Sim, type SimEvent } from './types.ts'
-import { Body, angle, type Task, type Way } from './body.ts'
+import { CELL, FP, TICK_RATE, type Army, type Command, type Def, type Entity, type Ghost, type Hull, type MapData, type Player, type QueueItem, type Sim, type SimEvent } from './types.ts'
+import { Body, angle, type Pack, type Task, type Way } from './body.ts'
 import { Fog } from './fog.ts'
 import { CAGE, FAR, Nav, STEP } from './path.ts'
 import { Rng } from './rng.ts'
@@ -16,8 +16,10 @@ interface Spot { x: number; y: number; way: Way | null }
 const TABS: Tab[] = ['Bâtiments', 'Infanterie', 'Véhicules']
 const BIN = 280 // px, side of a bin of the neighbour grid: more than two of the largest radius
 const seconds = (s: number) => Math.max(1, Math.round(s * TICK_RATE))
-const player = (salt: number): Player => ({ salt, made: 0, used: 0, queues: { 'Bâtiments': [], Infanterie: [], 'Véhicules': [] }, kills: 0, losses: 0, mined: 0, rejeu: -1 })
+const player = (salt: number): Player => ({ salt, made: 0, used: 0, queues: { 'Bâtiments': [], Infanterie: [], 'Véhicules': [] }, kills: 0, losses: 0, mined: 0, rejeu: -1, bounty: 0, repeat: [] })
 const has = (d: Def, trait: string) => d.traits.includes(trait)
+/** Place in the ranks: 0 armour in front, 1 the crowd, 2 those who shoot far or break fast, 3 those who must be protected. */
+const post = (d: Def) => (!d.weapon || has(d, 'siege') || has(d, 'stealth') ? 3 : d.armor === 'lourd' ? 0 : d.weapon.range <= 260 ? 1 : 2)
 const finite = (...v: number[]) => v.every(Number.isFinite)
 
 export class World implements Sim {
@@ -30,7 +32,7 @@ export class World implements Sim {
   private bodies = new Map<number, Body>(); private units: Body[] = []; private halls: Body[] = []
   private fogs: [Fog, Fog]; private memory: [Map<number, Ghost>, Map<number, Ghost>] = [new Map(), new Map()]; private shown: [Ghost[], Ghost[]] = [[], []]
   private next = 1; private orders: Command[] = []; private rng: Rng
-  fires: Fire[] = []; private shells: Shell[] = []; private fallen: [{ def: number; tick: number }[], { def: number; tick: number }[]] = [[], []]
+  fires: Fire[] = []; hulls: Hull[] = []; private shells: Shell[] = []; private fallen: [{ def: number; tick: number }[], { def: number; tick: number }[]] = [[], []]
   private had = [false, false]; private low = [false, false]; private bell = [-9999, -9999]; private bellAt = [{ x: 0, y: 0 }, { x: 0, y: 0 }]
   private relicTimer: Int32Array; private relicClaim: Int8Array
   private heads: Int32Array; private links = new Int32Array(1024); private bw: number; private bh: number; private hits: Body[] = []
@@ -124,7 +126,7 @@ export class World implements Sim {
     this.land(); this.burn()
     for (const u of this.units) if (!u.dead) this.move(u)
     this.separate()
-    this.places(); this.bury()
+    this.places(); this.boarding(); this.bury()
     this.look((this.tick & 1) as Side)
     this.tick++
   }
@@ -146,6 +148,7 @@ export class World implements Sim {
       if (this.low[a] && this.tick & 1) continue
       if (p.rejeu > 0) p.rejeu--
       for (const tab of TABS) {
+        if (tab !== 'Bâtiments' && !p.queues[tab].length) this.again(a, tab)
         const item = p.queues[tab][0]
         if (!item || item.ready || this.locked(a, item.def)) continue
         item.left = Math.max(0, item.left - this.pace(a, item.def))
@@ -154,6 +157,12 @@ export class World implements Sim {
         else if (this.release(a, item.def)) p.queues[tab].shift()
       }
     }
+  }
+  /** Standing orders: the next unit on repeat, in turn, as soon as it can be paid. */
+  private again(a: Side, tab: Tab): void {
+    const p = this.players[a], k = p.repeat.findIndex(i => DEFS[i].tab === tab && !this.locked(a, i)), def = p.repeat[k]
+    if (k < 0 || p.salt < DEFS[def].cost) return
+    p.repeat.splice(k, 1); p.repeat.push(def); p.salt -= DEFS[def].cost; const total = seconds(DEFS[def].time); p.queues[tab].push({ def, left: total, total, ready: false })
   }
   /** Every further Dortoir or Chantier speeds up its tab. */
   private pace(a: Side, def: number): number {
@@ -221,6 +230,7 @@ export class World implements Sim {
     }
     for (const u of this.units) {
       if (u.revenant && this.tick >= u.fades && !u.dead) this.fell(u, null)
+      if (u.rank === R.ranks.length && !u.dead && u.hp < u.d.hp && this.tick >= u.loud && (this.tick + u.id) % R.mendEvery === 0) u.hp = Math.min(u.d.hp, u.hp + Math.ceil(u.d.hp / 100))
       if (has(u.d, 'stealth') && !u.dead) u.hidden = this.tick >= u.loud && !this.spied(u)
     }
   }
@@ -244,8 +254,8 @@ export class World implements Sim {
       switch (c.kind) {
         case 'move': case 'amove': {
           if (!finite(c.x, c.y)) return
-          const plan = this.plan(us, c.x, c.y), kind = c.kind
-          us.forEach((u, i) => { const t: Task = { kind, ...plan[i] }; if (c.queue && u.pend && u.list.length < 16 && (u.order === 'move' || u.order === 'amove')) u.list.push(t); else { u.list = []; this.begin(u, t) } })
+          const plan = this.plan(us, c.x, c.y), kind = c.kind, packs: Pack[] = []
+          us.forEach((u, i) => { const t: Task = { kind, ...plan[i], pack: kind === 'amove' && us.length > 2 ? this.packOf(u, packs) : null }; if (c.queue && u.pend && u.list.length < 16 && (u.order === 'move' || u.order === 'amove')) u.list.push(t); else { u.list = []; this.begin(u, t) } })
           return
         }
         case 'attack': {
@@ -281,6 +291,7 @@ export class World implements Sim {
         if (p.salt < d.cost) { this.emit('nomoney', { def: c.def, army: a, id: -1, x: 0, y: 0 }, d.cost); return }
         p.salt -= d.cost; const total = seconds(d.time); q.push({ def: c.def, left: total, total, ready: false }); return
       }
+      case 'repeat': { const k = p.repeat.indexOf(c.def); if (k >= 0) p.repeat.splice(k, 1); else if (DEFS[c.def]?.from) p.repeat.push(c.def); return }
       case 'cancel': {
         const d = DEFS[c.def], q: QueueItem[] | undefined = d && p.queues[d.tab as Tab]
         if (!q) return
@@ -304,6 +315,13 @@ export class World implements Sim {
       case 'rejeu': if (p.rejeu === 0 && finite(c.x, c.y)) this.rejeu(a, c.x, c.y); return
     }
   }
+  /** Neighbours form one pack; those far behind form another, so that nobody waits for them. */
+  private packOf(u: Body, packs: Pack[]): Pack | null {
+    if (!u.d.weapon && !has(u.d, 'heal')) return null
+    const X = u.x / FP, Y = u.y / FP; let p = packs.find(q => (q.x - X) ** 2 + (q.y - Y) ** 2 < R.packReach ** 2)
+    if (!p) packs.push(p = { x: X, y: Y, tick: -1, sum: 0, n: 0, mean: Infinity })
+    return p
+  }
   private rejeu(a: Side, x: number, y: number): void {
     const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL)
     if (cx < 0 || cy < 0 || cx >= this.map.w || cy >= this.map.h || !this.fog[a][cy * this.map.w + cx]) return
@@ -318,7 +336,7 @@ export class World implements Sim {
     u.order = 'idle'; u.foe = u.chase = null; u.list = []; u.pend = u.moving = u.away = u.home = false; u.stall = u.atEnd = 0; u.postX = u.x / FP; u.postY = u.y / FP
   }
   private begin(u: Body, t: Task): void {
-    u.order = t.kind === 'amove' && has(u.d, 'harvest') ? 'move' : t.kind; u.tx = t.x; u.ty = t.y; u.tway = t.way
+    u.order = t.kind === 'amove' && has(u.d, 'harvest') ? 'move' : t.kind; u.tx = t.x; u.ty = t.y; u.tway = t.way; u.pack = t.pack ?? null; u.crew = -1
     u.foe = u.chase = null; u.pend = true; u.away = u.home = false; u.stall = u.atEnd = u.slip = 0; u.think = 0; u.hasW = false; u.moving = false
     if (t.way && !this.nav.line(u.x / FP, u.y / FP, t.x, t.y, u.layer, u.size)) this.nav.field(t.way.key, u.layer, u.size, t.way.nodes) // asked for at once, so that it is ready when the unit starts
   }
@@ -343,7 +361,7 @@ export class World implements Sim {
   }
   private label(u: Body): number { const n = this.nav.snap(u.x / FP, u.y / FP, u.layer, u.size); return n < 0 ? 0 : this.nav.region(u.layer, u.size)[n] }
 
-  /** A place for everyone at the goal: ranks facing the way they go, light troops in front, each on ground it can reach. */
+  /** A place for everyone at the goal: ranks facing the way they go, armour in front, healers and siege engines behind, each on ground it can reach. */
   private plan(us: Body[], x: number, y: number): Spot[] {
     const nav = this.nav, W = this.map.w * CELL, H = this.map.h * CELL
     x = Math.min(W - 31, Math.max(31, x)); y = Math.min(H - 31, Math.max(31, y))
@@ -354,7 +372,7 @@ export class World implements Sim {
     if (len < 40) { dx = 1; dy = 0 } else { dx /= len; dy /= len }
     const many = us.length > 1, width = Math.max(130, Math.sqrt(area * 1.8)), side = (u: Body) => -u.x * dy + u.y * dx
     const rows: { us: Body[]; deep: number; wide: number }[] = []; let row = { us: [] as Body[], deep: 0, wide: 0 }
-    for (const u of [...us].sort((a, b) => a.d.radius - b.d.radius || a.id - b.id)) {
+    for (const u of [...us].sort((a, b) => post(a.d) - post(b.d) || b.d.radius - a.d.radius || a.id - b.id)) {
       const s = u.d.radius * 2.3
       if (row.us.length && row.wide + s > width) { rows.push(row); row = { us: [], deep: 0, wide: 0 } }
       row.us.push(u); row.wide += s; row.deep = Math.max(row.deep, s)
@@ -377,7 +395,7 @@ export class World implements Sim {
         let sx = x + dx * f - dy * l, sy = y + dy * f + dx * l, way: Way | null = null
         if (u.air) { sx = Math.min(W - 40, Math.max(40, sx)); sy = Math.min(H - 40, Math.max(40, sy)) }
         else {
-          const lab = this.label(u), k = `${u.layer}/${u.size}/${lab}`, reg = nav.region(u.layer, u.size); let an = anchors.get(k)
+          const lab = this.label(u), k = `${u.layer}/${u.size}/${lab}/${u.d.radius}`, reg = nav.region(u.layer, u.size); let an = anchors.get(k)
           if (!an) {
             let node = nav.node(x, y), ax = x, ay = y
             if (!lab || reg[node] !== lab || nav.clear[u.layer][node] < u.size) { node = nav.snap(x, y, u.layer, u.size, lab); if (node < 0) node = nav.node(u.x / FP, u.y / FP); ax = nav.nx(node); ay = nav.ny(node) }
@@ -386,7 +404,7 @@ export class World implements Sim {
           sx += an.x - x; sy += an.y - y; way = an.way
           if (!nav.line(an.x, an.y, sx, sy, u.layer, u.size) || reg[nav.node(sx, sy)] !== lab || !free(sx, sy, u)) {
             an.reach ??= nav.spread(an.node, u.layer, u.size); sx = an.x; sy = an.y
-            // smaller units are placed first, so a node refused once stays refused
+            // one list for each radius, so a node refused once stays refused
             const g = grid(u.d.radius); for (let n; (n = an.reach.at(an.at)) >= 0; an.at++) if (!g[n]) { sx = nav.nx(n); sy = nav.ny(n); break }
           }
         }
@@ -528,6 +546,7 @@ export class World implements Sim {
       this.drive(u); return
     }
     u.moving = false
+    if (beat && u.order === 'idle' && u.army >= 0 && this.salvage(u)) return
     if (u.order === 'idle' && !u.deployed && this.tick - u.shoved > 25 && (X - u.postX) ** 2 + (Y - u.postY) ** 2 > (u.d.radius + 20) ** 2) u.away = true // friends pushed it aside: back to its place once they have gone
   }
   private scan(u: Body, reach: number): Body | null {
@@ -652,7 +671,7 @@ export class World implements Sim {
     const dx = x - X, dy = y - Y, ticks = Math.max(1, Math.round(Math.sqrt(dx * dx + dy * dy) / w.shell * TICK_RATE))
     if (f.mobile && !has(u.d, 'siege')) { x += (f.x - f.px) / FP * ticks; y += (f.y - f.py) / FP * ticks }
     const miss = w.splash ? Math.round(w.splash / 3) : 10; x += this.rng.int(miss) - miss / 2; y += this.rng.int(miss) - miss / 2
-    const damage = has(u.d, 'rage') ? Math.round(w.damage * (2 - u.hp / u.d.hp)) : w.damage
+    const damage = Math.round(w.damage * (has(u.d, 'rage') ? 2 - u.hp / u.d.hp : 1) * (1 + u.rank * R.rankDamage))
     this.shells.push({ due: this.tick + ticks, x, y, target: f, from: u, army: u.army, def: u.def, damage })
     this.emit('shot', u, damage, x, y, ticks)
   }
@@ -688,8 +707,8 @@ export class World implements Sim {
   }
   private hurt(b: Body, amount: number, by: Body | null, army: Army): void {
     if (b.dead) return
-    b.hp -= Math.max(1, Math.round(amount)); b.loud = this.tick + R.veil
-    if (b.hp <= 0) { b.hp = 0; this.fell(b, army); return }
+    b.hp -= Math.max(1, Math.round(amount * (1 - b.rank * R.rankArmor))); b.loud = this.tick + R.veil
+    if (b.hp <= 0) { b.hp = 0; this.fell(b, army, by); return }
     if (b.army >= 0) {
       const at = this.bellAt[b.army], quiet = this.tick - this.bell[b.army]
       if (quiet > 200 || (quiet > 60 && (at.x - b.x / FP) ** 2 + (at.y - b.y / FP) ** 2 > 900 * 900)) { this.bell[b.army] = this.tick; at.x = b.x / FP; at.y = b.y / FP; this.emit('underattack', b) }
@@ -699,14 +718,27 @@ export class World implements Sim {
     if (!this.spots(b.army, by)) return
     for (const u of this.near(b.x / FP, b.y / FP, 4 * CELL)) if (u.army === b.army && !u.foe && !u.home && (u.order === 'idle' || u.order === 'amove') && u.d.weapon && !u.deployed && u.gap(b.x / FP, b.y / FP) < 4 * CELL && this.canHit(u.d, by) && !(by.id === u.ban && this.tick < u.banUntil)) u.foe = by
   }
-  private fell(b: Body, army: Army | null): void {
+  private fell(b: Body, army: Army | null, by: Body | null = null): void {
     b.dead = true; this.emit('death', b)
-    if (army !== null && army >= 0) this.players[army as Side].kills++
+    if (army !== null && army >= 0) {
+      const p = this.players[army as Side]; p.kills++
+      if (b.army >= 0 && b.army !== army && !b.revenant) {
+        const pay = Math.round(b.d.cost * R.bounty); p.salt += pay; p.bounty += pay; this.emit('bounty', { def: b.def, army, id: b.id, x: b.x, y: b.y }, pay)
+        if (by) this.credit(by, b.d.cost)
+      }
+    }
+    if (b.mobile && b.army >= 0 && army !== null && !b.air && !b.revenant && !b.prize && b.d.armor !== 'chair' && b.d.cost >= R.hullCost && !has(b.d, 'feast')) this.hulls.push({ id: b.id, def: b.def, army: b.army, x: b.x / FP, y: b.y / FP, facing: b.facing, left: R.hullLife, claim: 0 })
     if (b.army >= 0 && !b.revenant) {
       this.players[b.army as Side].losses++
       if (b.mobile && !has(b.d, 'harvest')) { const f = this.fallen[b.army as Side]; f.push({ def: b.def, tick: this.tick }); if (f.length > R.rejeuCount) f.shift() }
     }
     if (b.mobile) for (const k of this.units) if (!k.dead && has(k.d, 'feast') && k.hp < k.d.hp && k.gap(b.x / FP, b.y / FP) < R.feastReach) { k.hp = Math.min(k.d.hp, k.hp + R.feast); this.emit('heal', k, R.feast, b.x / FP, b.y / FP) }
+  }
+
+  private credit(u: Body, price: number): void {
+    u.kills++; u.worth += price
+    if (u.dead || !u.mobile || u.revenant) return
+    while (u.rank < R.ranks.length && u.worth >= R.ranks[u.rank] * u.d.cost) { u.rank++; u.hp = Math.min(u.d.hp, u.hp + Math.round(u.d.hp * 0.25)); this.emit('promoted', u, u.rank) }
   }
 
   // ---- movement
@@ -720,7 +752,7 @@ export class World implements Sim {
   private aim(u: Body, X: number, Y: number): void {
     const nav = this.nav, dx = u.gx - X, dy = u.gy - Y
     u.think = this.tick + 5
-    if (u.air || !u.way || (dx * dx + dy * dy < (36 * STEP) ** 2 && nav.line(X, Y, u.gx, u.gy, u.layer, u.size, u.short))) { u.wx = u.gx; u.wy = u.gy; u.hasW = true; u.atEnd = 0; return }
+    if (u.air || !u.way || (dx * dx + dy * dy < (36 * STEP) ** 2 && nav.line(X, Y, u.gx, u.gy, u.layer, u.size, u.short))) { u.wx = u.gx; u.wy = u.gy; u.hasW = true; u.atEnd = 0; u.left = Math.sqrt(dx * dx + dy * dy); return }
     const dist = nav.field(u.way.key, u.layer, u.size, u.way.nodes)
     if (!dist) { u.think = this.tick + 1; if (!u.hasW) { u.wx = u.gx; u.wy = u.gy; u.hasW = true } return }
     const n = nav.ahead(dist, X, Y, u.layer, u.size)
@@ -729,7 +761,7 @@ export class World implements Sim {
       if (u.short === 0 && u.pend) { const p = this.plan([u], u.gx, u.gy)[0]; if (p.way && p.way.key !== u.tway?.key) { u.tx = p.x; u.ty = p.y; u.tway = p.way } else if (u.atEnd > 80) this.arrive(u) }
       return
     }
-    u.wx = nav.nx(n); u.wy = nav.ny(n); u.hasW = true
+    u.wx = nav.nx(n); u.wy = nav.ny(n); u.hasW = true; u.left = dist[n] * STEP / 5 + Math.sqrt((u.wx - X) ** 2 + (u.wy - Y) ** 2)
     if (dist[n] === 0 && (u.wx - X) ** 2 + (u.wy - Y) ** 2 < 32 * 32) { // the end of the shared way
       if (u.short) { u.atEnd += 5; return }
       const own = nav.node(u.gx, u.gy), reg = nav.region(u.layer, u.size)
@@ -768,6 +800,10 @@ export class World implements Sim {
     dx += u.ax; dy += u.ay; const l = Math.sqrt(dx * dx + dy * dy); u.ax *= 0.6; u.ay *= 0.6
     if (l > 1) { dx /= l; dy /= l }
     let speed = Math.min(pace, Math.max(d, 2))
+    if (u.pack && u.order === 'amove' && !u.foe) { // those ahead slow down for the others
+      const q = u.pack; if (q.tick !== this.tick) { q.mean = q.tick === this.tick - 1 && q.n > 1 ? q.sum / q.n : Infinity; q.tick = this.tick; q.sum = q.n = 0 }
+      q.sum += u.left; q.n++; if (u.left < q.mean - R.packAhead + post(u.d) * 45) speed *= R.packPace
+    }
     if (l > 0.05) { const off = this.turn(u, angle(dx, dy)); if (u.d.radius >= 40) speed *= off > 14000 ? 0.35 : off > 6000 ? 0.7 : 1 }
     const k = u.d.radius < 40 ? 0.6 : 0.4; u.vx += (dx * speed - u.vx) * k; u.vy += (dy * speed - u.vy) * k
     u.x += Math.round(u.vx * FP); u.y += Math.round(u.vy * FP)
@@ -858,6 +894,30 @@ export class World implements Sim {
       }
     })
   }
+  /** Boarding: enemy infantry that holds a wrecked vehicle for a moment puts one man in and drives it away. */
+  private boarding(): void {
+    if (this.tick % 5 !== 1 || !this.hulls.length) return
+    for (const h of this.hulls) {
+      h.left -= 5; let crew: Body | null = null, record: number = R.hullReach, held = false
+      for (const u of this.near(h.x, h.y, R.hullReach)) {
+        const d = Math.sqrt((u.x / FP - h.x) ** 2 + (u.y / FP - h.y) ** 2); if (d > R.hullReach || u.air) continue
+        if (u.army === h.army) held = true; else if (u.army >= 0 && has(u.d, 'board') && !u.revenant && d < record) { record = d; crew = u }
+      }
+      h.claim = crew && !held ? h.claim + 5 / R.hullHold : 0
+      if (!crew || h.claim < 1) continue
+      h.left = 0; crew.dead = true
+      const v = this.bodies.get(this.spawn(h.def, crew.army, h.x, h.y))!; v.hp = Math.round(v.d.hp * R.hullHp); v.facing = h.facing; v.prize = true
+      this.emit('boarded', v)
+    }
+    this.hulls = this.hulls.filter(h => h.left > 0)
+  }
+  /** Idle infantry crews what lies close by, one man for each vehicle. */
+  private salvage(u: Body): boolean {
+    const X = u.x / FP, Y = u.y / FP; if (!this.hulls.length || !has(u.d, 'board') || u.revenant) return false
+    const h = this.hulls.find(q => q.army !== u.army && (q.x - X) ** 2 + (q.y - Y) ** 2 < R.hullSeek ** 2 && this.fogs[u.army as Side].cells[Math.floor(q.y / CELL) * this.map.w + Math.floor(q.x / CELL)] === 2 && !this.units.some(o => o.crew === q.id && !o.dead))
+    if (!h) return false
+    this.begin(u, { kind: 'move', ...this.plan([u], h.x, h.y)[0] }); u.crew = h.id; return true
+  }
   private bury(): void {
     let gone = false
     for (const b of this.halls) if (b.dead) { gone = true; this.bodies.delete(b.id); this.nav.set(b.cx, b.cy, b.d.w!, b.d.h!, false, this.map.terrain) }
@@ -889,7 +949,7 @@ export class World implements Sim {
   checksum(): number {
     let h = 2166136261 ^ this.tick ^ this.rng.state
     const mix = (v: number) => { h = Math.imul(h ^ v, 16777619) }
-    for (const b of this.bodies.values()) { mix(b.id); mix(b.x); mix(b.y); mix(b.hp); mix(b.facing); mix(b.cargo); mix(b.built); mix(b.target) }
+    for (const b of this.bodies.values()) { mix(b.id); mix(b.x); mix(b.y); mix(b.hp); mix(b.facing); mix(b.cargo); mix(b.built); mix(b.target); mix(b.worth) }
     for (const p of this.players) { mix(p.salt); mix(p.kills); mix(p.losses); mix(p.rejeu) }
     for (const s of this.saltLeft) mix(s)
     return h >>> 0

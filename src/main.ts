@@ -3,7 +3,7 @@ import { Application } from 'pixi.js'
 import { createAudio, type GameAudio } from './audio/audio.ts'
 import { Hud, $ } from './game/hud.ts'
 import { Input } from './game/input.ts'
-import { Screens, load, type Host } from './game/screens.ts'
+import { Screens, load, store, type Host } from './game/screens.ts'
 import { Session, type Setup } from './game/session.ts'
 import { dressPage } from './game/skin.ts'
 import { Marks } from './render/marks.ts'
@@ -22,6 +22,7 @@ const sheets = await Sheets.load(f => { bar.style.width = `${Math.round(f * 100)
 let audio: GameAudio | null = null; try { audio = createAudio() } catch (e) { console.warn('no sound', e) }
 for (const t of ['pointerdown', 'keydown'] as const) addEventListener(t, () => audio?.unlock(), true)
 
+const loads = new Map<number, number>() // cargo of each harvester when last heard
 let session: Session | null = null, demo: Session | null = null, bank = 0, frozen = false, endT = 0, fight = 0
 const save = load(), spot = { x: 47, y: 24 } // cell where the staged battle takes place
 const hud = new Hud(view, { ui: n => audio?.ui(n) }, () => pause())
@@ -29,9 +30,10 @@ const input = new Input(app.canvas, $('frame'), view, marks, cam, {
   sound: n => audio?.ui(n), bark: (k, d) => hud.bark(k, d), notice: k => hud.notice(k, true), escape: () => pause(), menu: () => !session || screens.open, changed: () => hud.changed(), did: w => hud.did.add(w), alert: () => hud.alertAt,
 })
 hud.input = input
+hud.onTaught = () => { save.taught = true; store(save) }
 const host: Host = {
   save, click: () => audio?.ui('click'), music: m => audio?.music(m), start, title, restart: () => { if (session) start({ ...session.setup, seed: undefined }) }, resume: () => screens.close(),
-  apply: () => { const o = save.options; for (const k of ['master', 'music', 'sfx'] as const) audio?.volume(k, o[k]); audio?.volume('ui', o.sfx); input.edge = o.edge; hud.guide = o.guide; $('fps').hidden = !o.fps },
+  apply: () => { const o = save.options; for (const k of ['master', 'music', 'sfx'] as const) audio?.volume(k, o[k]); audio?.volume('ui', o.sfx); input.edge = o.edge; hud.guide = o.guide; hud.lessons = !save.taught; $('fps').hidden = !o.fps },
 }
 const screens = new Screens(host)
 function pause() { if (!session || session.over) return; if (screens.open) screens.close(); else screens.pause(session) }
@@ -39,7 +41,7 @@ function resize() { const w = field.clientWidth, h = field.clientHeight; if (w &
 new ResizeObserver(resize).observe(field)
 
 function start(setup: Setup) {
-  demo = null; session = new Session(setup); bank = endT = fight = 0; screens.close(); document.body.dataset.screen = 'play'; resize(); view.open(session.sim, 0); marks.clear(); input.attach(session); host.apply(); hud.attach(session)
+  demo = null; session = new Session(setup); bank = endT = fight = 0; loads.clear(); screens.close(); document.body.dataset.screen = 'play'; resize(); view.open(session.sim, 0); marks.clear(); input.attach(session); host.apply(); hud.attach(session)
   cam.zoom = Math.max(0.42, Math.min(0.85, app.screen.width / 2350)); input.home(); audio?.music('calme')
   if (setup.mission) { const u = [...session.sim.entities.values()].find(e => e.army === 0 && DEFS[e.def].kind === 'unit'); if (u) { const g = hud.goalAt(); let x = u.x / FP, y = u.y / FP; if (g && Math.abs(g.x - x) * cam.zoom < app.screen.width * 0.8 && Math.abs(g.y - y) * K * cam.zoom < app.screen.height * 0.6) { x = (x + g.x) / 2; y = (y + g.y) / 2 } input.center(x, y) } }
   hold(view.ground!.ready)
@@ -69,7 +71,14 @@ function hear(s: Session) {
   if (!audio) return; const w = app.screen.width / cam.zoom / 2, h = app.screen.height / cam.zoom / 2
   for (const e of s.sim.events) {
     const alert = e.kind === 'underattack' || e.kind === 'lowpower' || e.kind === 'nomoney'; if (alert ? e.army !== 0 : e.kind !== 'win' && e.kind !== 'relic' && !view.lit(e.x, e.y)) continue
-    const dx = (e.x - cam.x) / w, d = Math.max(Math.abs(dx), Math.abs((e.y * K - cam.y) / h)); audio.event(e, Math.max(-1, Math.min(1, dx * 0.8)), alert || e.kind === 'win' ? 1 : d < 1 ? 1 - d * 0.25 : Math.max(0, 0.75 - (d - 1) * 0.6)); if (e.kind === 'shot') fight = Math.min(30, fight + 0.35)
+    const dx = (e.x - cam.x) / w, d = Math.max(Math.abs(dx), Math.abs((e.y * K - cam.y) / h)); audio.event(e, Math.max(-1, Math.min(1, dx * 0.8)), alert || e.kind === 'win' ? 1 : d < 1 ? 1 - d * 0.25 : Math.max(0, 0.75 - (d - 1) * 0.6), e.kind === 'hit' ? s.sim.entities.get(e.id)?.def ?? s.sim.events.find(o => o.kind === 'death' && o.id === e.id)?.def : undefined); if (e.kind === 'shot') fight = Math.min(30, fight + 0.35)
+  }
+  if (s.sim.tick % 18 === 0) { // the nearest Racleuse on screen that is scraping salt
+    let best = 1, pan = 0; for (const e of s.sim.entities.values()) if (e.order === 'harvest') {
+      const was = loads.get(e.id) ?? e.cargo; loads.set(e.id, e.cargo); if (e.cargo <= was || (e.army !== 0 && !s.sim.sees(0, e.id))) continue
+      const dx = (e.x / FP - cam.x) / w, d = Math.max(Math.abs(dx), Math.abs((e.y / FP * K - cam.y) / h)); if (d < best) { best = d; pan = dx }
+    }
+    if (best < 1) audio.play('racle', pan * 0.8, 0.9 - best * 0.4)
   }
   fight *= 0.988; if (!s.over) audio.music(fight > 9 ? 'bataille' : fight > 1.5 ? 'tension' : 'calme')
 }
@@ -81,13 +90,19 @@ function tick() {
 function draw(a: number, dt: number) { const s = session ?? demo; if (!s) return; view.draw(a, dt, cam, app.screen.width, app.screen.height); marks.draw(s.sim, dt, cam.zoom, input.placing, input.circle, session ? hud.goalAt() : null, cam, app.screen.width, app.screen.height) }
 
 const recent: number[] = []; let fpsT = 0, slow = 0
-app.ticker.add(t => {
-  if (frozen) return; const raw = t.elapsedMS / 1000, dt = Math.min(0.1, raw), paused = !!session && screens.open
+/** One step of real time, without drawing. */
+function live(dt: number) {
+  const paused = !!session && screens.open
   if (!paused) { bank += dt * (session ? save.options.speed : 1); for (let n = 0; bank >= 1 / TICK_RATE; n++) { if (n > 4) { bank = 0; break } bank -= 1 / TICK_RATE; tick() } }
   if (session && !paused) { input.update(dt); hud.update(dt); if (session.over && (endT += dt) > 3) screens.end(session) }
+}
+let rush = 1 // tools/evening.mjs plays whole games faster than a person would
+app.ticker.add(t => {
+  if (frozen) return; const raw = t.elapsedMS / 1000, dt = Math.min(0.1, raw); for (let n = 0; n < rush; n++) live(dt)
+  const paused = !!session && screens.open
   view.bars.visible = !demo
   if (demo) { const mid = spot.x * CELL - (app.screen.width * 0.13) / cam.zoom; cam.x = mid + Math.sin(view.time * 0.09) * 260; cam.y = spot.y * CELL * K + Math.sin(view.time * 0.063) * 120 }
-  draw(paused ? 1 : Math.min(1, bank * TICK_RATE), paused ? 0 : dt)
+  draw(paused ? 1 : Math.min(1, bank * TICK_RATE), paused ? 0 : dt * rush)
   recent.push(raw); if (recent.length > 90) recent.shift(); if ((fpsT += dt) > 0.5) { fpsT = 0; $('fps').textContent = `${Math.round(recent.length / recent.reduce((s, v) => s + v, 0))} images/s` }
   // A slow machine gets a coarser picture rather than a jerky game.
   slow = raw < 0.2 && session && !paused ? slow * 0.99 + raw * 0.01 : 0.014; if (slow > 0.0195 && app.renderer.resolution > 1) { app.renderer.resize(app.screen.width, app.screen.height, Math.max(1, app.renderer.resolution - 0.25)); slow = 0.012 }
@@ -110,6 +125,7 @@ const game = {
   battle: () => { screens.close(); session = new Session({ map: 'estran', level: 'mousse', seed: 7 }); demo = null; document.body.dataset.screen = 'play'; resize(); input.attach(session); hud.guide = false; stage(session); hud.attach(session); charge(session) },
   mission: (i: number) => start({ map: 'estran', level: 'mousse', seed: 7, mission: MISSIONS[i] }),
   charge: () => { if (session) charge(session) }, stop: () => { frozen = true; app.stop() }, go: () => { frozen = false; app.start() },
+  get rush() { return rush }, set rush(n: number) { rush = n },
   get sim() { return (session ?? demo)!.sim }, get session() { return session },
 }
 Object.assign(window, { game }); host.apply()

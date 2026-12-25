@@ -260,3 +260,33 @@ test('speed: 400 units at war on 96 x 64, median step under 4 ms', () => {
   const q = [...times].sort((a, b) => a - b), slow = times.map((t, i) => [t, i]).sort((a, b) => b[0] - a[0]).slice(0, 6).map(([t, i]) => `${i}:${t.toFixed(1)}`)
   console.log(`  ${most} entities, step median ${q[750].toFixed(2)} ms, 99% ${q[1485].toFixed(2)} ms, worst ${slow.join(' ')}, ${w.entities.size} left`); assert.ok(q[750] < 4, `${q[750]}`)
 })
+test('repeat: a unit on standing order is trained again and again while there is salt, and stops when told', () => {
+  const w = field({ salt: [400, 0] }); base(w, 0, ['nef', 'condenseur', 'dortoir'])
+  say(w, 0, { kind: 'repeat', def: D.pelerin }); w.step(); assert.deepEqual(w.players[0].repeat, [D.pelerin])
+  const n = (all: SimEvent[]) => all.filter(e => e.kind === 'trained').length, price = DEFS[D.pelerin].cost
+  assert.equal(n(run(w, 1200)), Math.floor(400 / price), 'all the salt, no more'); assert.ok(w.players[0].salt < price)
+  w.players[0].salt = 1000; say(w, 0, { kind: 'repeat', def: D.pelerin }); w.step(); assert.equal(n(run(w, 400)), 0)
+})
+test('bounty and ranks: destroying pays a tenth, and makes veterans who hit harder', () => {
+  const w = field(), a = w.spawn(D.carene, 0, c(10), c(20)); w.entities.get(a)!.hp = 100
+  const all: SimEvent[] = [], prey = () => { const id = w.spawn(D.fossoyeuse, 1, c(13), c(20)); w.entities.get(id)!.hp = 5; const seen = run(w, 100); assert.ok(!w.entities.has(id)); return seen } // one at a time, or they mend each other
+  for (let i = 0; i < 5; i++) all.push(...prey())
+  const pay = all.filter(e => e.kind === 'bounty'); assert.equal(pay.length, 5); assert.ok(pay.every(e => e.army === 0 && e.amount === 18)); assert.equal(w.players[0].bounty, 90)
+  const e = w.entities.get(a)!; assert.equal(e.kills, 5); assert.equal(e.rank, 0, '900 of prey for 480: not yet'); const more = prey()
+  assert.equal(e.rank, 1); assert.ok(more.some(q => q.kind === 'promoted' && q.id === a)); assert.ok(e.hp > 100, 'cheered up')
+  w.spawn(D.nef, 1, c(16), c(20)); const shot = run(w, 200).find(q => q.kind === 'shot' && q.id === a)!; assert.equal(shot.amount, Math.round(DEFS[D.carene].weapon!.damage * (1 + RULES.rankDamage)))
+})
+test('boarding: enemy infantry takes a wrecked vehicle, its own side and flyers never', () => {
+  const wreck = () => { const w = field(), v = w.spawn(D.carene, 1, c(20), c(20)); w.entities.get(v)!.hp = 1; w.spawn(D.harponneur, 0, c(17), c(20)); return { w, v } }
+  { const { w, v } = wreck(), men = [...w.entities.values()].filter(e => e.army === 0).length, all = run(w, 400), b = all.find(e => e.kind === 'boarded')!
+    assert.ok(!w.entities.has(v)); assert.ok(b, 'idle infantry goes to it by itself'); const e = w.entities.get(b.id)!; assert.equal(e.army, 0); assert.equal(e.def, D.carene); assert.ok(e.prize); assert.equal(e.hp, Math.round(DEFS[D.carene].hp * RULES.hullHp))
+    assert.equal([...w.entities.values()].filter(e => e.army === 0).length, men, 'one man became the crew'); assert.equal(w.hulls.length, 0)
+    e.hp = 1; w.spawn(D.harponneur, 1, c(24), c(20)); run(w, 100); assert.ok(!w.entities.has(b.id)); assert.equal(w.hulls.length, 0, 'a prize is taken once') }
+  { const w = field(), v = w.spawn(D.carene, 1, c(20), c(20)); w.entities.get(v)!.hp = 1; w.spawn(D.phare, 0, c(14), c(20)); w.spawn(D.condenseur, 0, c(6), c(20)); w.spawn(D.pelerin, 1, c(20), c(24)); const all = run(w, 700); assert.ok(!all.some(e => e.kind === 'boarded')); assert.equal(w.hulls.length, 0, 'gone after a while') }
+  { const w = field(), v = w.spawn(D.goeland, 1, c(20), c(20)); w.entities.get(v)!.hp = 1; w.spawn(D.harponneur, 0, c(16), c(20)); run(w, 60); assert.ok(!w.entities.has(v)); assert.equal(w.hulls.length, 0) }
+})
+test('formation: armour in front, healers behind, and nobody runs ahead of the pack', () => {
+  const w = field(), ids = [['fossoyeuse', 6], ['pelerin', 8], ['harponneur', 9], ['carene', 10], ['brulesel', 12]].map(([d, y]) => w.spawn(D[d as string], 0, c(10), c(y as number)))
+  say(w, 0, { kind: 'amove', units: ids, x: c(28), y: c(9) }); run(w, 220); const xs = ids.map(id => at(w, id).x); assert.ok(Math.max(...xs) - Math.min(...xs) < 7, `spread ${xs.map(x => x.toFixed(1))}`)
+  run(w, 500); const [heal, foot, , tank] = ids.map(id => at(w, id).x); assert.ok(tank > foot && foot > heal, `${tank} ${foot} ${heal}`)
+})

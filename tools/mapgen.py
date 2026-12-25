@@ -138,6 +138,8 @@ def estran():
     m.relic(36, 9); m.relic(57, 54); m.relic(46, 32)
     for x, y, s in ((29, 31, 300), (66, 32, 300), (40, 15, 350), (55, 48, 350), (5, 14, 400), (90, 49, 400), (36, 51, 250), (60, 12, 250), (57, 31, 300), (39, 32, 300)): m.wreck(x, y, s)
     m.landmark('ancre', 26, 34, .5, 1.); m.landmark('ancre', 77, 44, 2.2, 1.)
+    # Art on ground that blocks already: piers and barges in the brine, ruins on the reefs.
+    m.landmark('jetee', 39.5, 56.2, -1.571, 1.0); m.landmark('jetee', 56.2, 6.4, 1.571, 0.9); m.landmark('barque', 30.5, 57.4, 0.5, 1.0); m.landmark('barque', 64.2, 4.8, 2.8, 1.0); m.landmark('ruine', 48.5, 19.6, 0, 0.9); m.landmark('ruine', 50.5, 43.7, 2, 0.9)
     m.write()
 
 
@@ -156,6 +158,8 @@ def recif():
     m.field([(28, 17), (35, 17)], 9, 1200, 1.); m.field([(35, 30), (28, 30)], 9, 1200, 1.)
     m.relic(31, 7); m.relic(32, 40)
     for x, y, s in ((15, 7, 300), (48, 41, 300), (25, 35, 250), (39, 13, 250), (25, 23, 200), (38, 25, 200)): m.wreck(x, y, s)
+    # Art on ground that blocks already: piers and barges in the brine, ruins on the reefs.
+    m.landmark('jetee', 44.5, 4.6, 1.571, 0.9); m.landmark('barque', 48.5, 2.8, 0.5, 0.9); m.landmark('barque', 32.2, 24.2, 2.4, 0.9); m.landmark('ruine', 18.8, 15, 0, 0.85)
     m.write()
 
 
@@ -174,6 +178,8 @@ def naufrage():
     m.relic(24, 35); m.relic(55, 20); m.relic(39, 23)
     for x, y, s in ((30, 6, 300), (49, 49, 300), (6, 44, 450), (73, 11, 450), (26, 25, 350), (53, 30, 350), (30, 43, 300), (49, 12, 300), (16, 25, 250), (63, 30, 250), (44, 40, 400), (35, 15, 400)): m.wreck(x, y, s)
     m.landmark('ancre', 30, 36, 1.0, 1.); m.landmark('ancre', 50, 24, 2.6, 1.)
+    # Art on ground that blocks already: piers and barges in the brine, ruins on the reefs.
+    m.landmark('jetee', 46.5, 6.3, 1.571, 1.0); m.landmark('jetee', 34.5, 48.4, -1.571, 0.9); m.landmark('barque', 40.5, 4.6, 0.4, 1.0); m.landmark('barque', 27.6, 50.2, 2.6, 1.0); m.landmark('ruine', 17, 20.2, 1, 0.9)
     m.write()
 
 

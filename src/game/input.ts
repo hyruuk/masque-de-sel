@@ -45,7 +45,10 @@ export class Input {
   // Selection
   private mine = (e: Entity) => e.army === this.view.me
   private all() { return [...this.s!.sim.entities.values()] }
-  list(): Entity[] { const out: Entity[] = []; if (this.s) for (const id of this.view.selected) { const e = this.s.sim.entities.get(id); if (e) out.push(e) } return out }
+  /** The selection. Troops that changed sides leave it. */
+  list(): Entity[] { const out: Entity[] = []; if (this.s) for (const id of this.view.selected) { const e = this.s.sim.entities.get(id); if (e && (this.mine(e) || this.view.selected.size === 1)) out.push(e); else if (e) this.view.selected.delete(id) } return out }
+  /** Forgets the dead and the deserters of every group. */
+  muster() { if (this.s) for (const g of this.groups.values()) for (const id of g) { const e = this.s.sim.entities.get(id); if (!e || !this.mine(e)) g.delete(id) } }
   units(): Entity[] { return this.list().filter(e => this.mine(e) && isUnit(e)) }
   select(ids: Iterable<number>, add = false) {
     if (!add) this.view.selected.clear(); for (const i of ids) this.view.selected.add(i); this.tidy()
@@ -61,7 +64,7 @@ export class Input {
   private sameType(e: Entity) { const a = this.ground({ x: 0, y: 0 }), b = this.ground({ x: this.size.w, y: this.size.h }); this.select(this.all().filter(q => q.army === e.army && q.def === e.def && q.x / FP > a.x && q.x / FP < b.x && q.y / FP > a.y && q.y / FP < b.y).map(q => q.id)) }
   setGroup(n: number) { const u = this.units(); if (u.length) { this.groups.set(n, new Set(u.map(e => e.id))); this.hooks.sound('click'); this.hooks.changed() } }
   callGroup(n: number, add = false) {
-    const g = this.groups.get(n); if (!g || !this.s) return; for (const id of g) if (!this.s.sim.entities.has(id)) g.delete(id); if (!g.size) return
+    const g = this.groups.get(n); if (!g || !this.s) return; this.muster(); if (!g.size) return
     const t = performance.now(); if (this.lastGroup.n === n && t - this.lastGroup.t < 420) { let x = 0, y = 0; for (const id of g) { const e = this.s.sim.entities.get(id)!; x += e.x / FP; y += e.y / FP } this.center(x / g.size, y / g.size) }
     this.lastGroup = { n, t }; this.select(g, add)
   }
@@ -75,6 +78,7 @@ export class Input {
     const sim = this.s!.sim, me = this.view.me, units = this.units(), as = (kind: string, target = -1) => ({ kind, target })
     if (!units.length) { const b = this.list()[0]; return as(b && this.mine(b) && DEFS.some(d => d.from === DEFS[b.def].id) ? 'rally' : 'normal') }
     const foe = this.view.pick(g.x, g.y, e => e.army !== me); if (foe >= 0 && units.some(e => DEFS[e.def].weapon)) return as('attack', foe)
+    if (units.some(e => DEFS[e.def].traits.includes('board')) && this.hull(g)) return as('board')
     if (sim.ghosts(me).some(q => { const d = DEFS[q.def]; return Math.abs(q.x / FP - g.x) < (d.w! * CELL) / 2 && Math.abs(q.y / FP - g.y) < (d.h! * CELL) / 2 })) return as('amove')
     const cx = g.x / CELL, cy = g.y / CELL, near = (q: Point, r: number) => Math.hypot(q.x + 0.5 - cx, q.y + 0.5 - cy) < r, seen = sim.fog[me][Math.floor(cy) * sim.map.w + Math.floor(cx)] > 0, t = sim.map.terrain[Math.floor(cy)]?.[Math.floor(cx)] ?? '#'
     if (!seen) return as('move')
@@ -83,6 +87,8 @@ export class Input {
     if (sim.map.relics.some((q, i) => sim.relicOwner[i] !== me && (near(q, 1.4) || near({ x: q.x, y: q.y - 3 }, 1.2)))) return as('capture')
     const fly = units.some(e => DEFS[e.def].air); return as((t === '#' && !fly) || (t === '~' && !fly && !units.some(e => DEFS[e.def].hover)) ? 'no' : 'move')
   }
+  /** A wrecked enemy vehicle under this point that we may take. */
+  private hull(g: Point) { const { sim } = this.s!, me = this.view.me; return sim.hulls?.find(h => h.army !== me && Math.hypot(h.x - g.x, h.y - g.y) < 85 && sim.fog[me][Math.floor(h.y / CELL) * sim.map.w + Math.floor(h.x / CELL)] === 2) }
   /** Right click: armed troops advance and fight, the others just go. `repli` = retreat without looking back. */
   command(g: Point, force?: 'amove' | 'repli') {
     const units = this.units(), x = Math.round(g.x), y = Math.round(g.y), ids = units.map(e => e.id); let c = force ? { kind: force as string, target: -1 } : this.context(g)
@@ -92,10 +98,13 @@ export class Input {
     const armed = units.filter(e => DEFS[e.def].weapon).map(e => e.id), rest = ids.filter(i => !armed.includes(i)), go = (kind: 'move' | 'amove', units: number[]) => { if (units.length) this.order({ kind, units, x, y }) }
     if (c.kind === 'move') c = { kind: armed.length ? 'amove' : 'move', target: -1 }
     if (c.kind === 'repli') go('move', ids)
-    else if (c.kind === 'attack') { this.order({ kind: 'attack', units: armed, target: c.target }); go('move', rest) }
+    else if (c.kind === 'board') { // the nearest man takes the wheel, the others cover him
+      const h = this.hull(g)!, crew = units.filter(e => DEFS[e.def].traits.includes('board')).sort((a, b) => Math.hypot(a.x / FP - h.x, a.y / FP - h.y) - Math.hypot(b.x / FP - h.x, b.y / FP - h.y))[0]
+      this.order({ kind: 'move', units: [crew.id], x: Math.round(h.x), y: Math.round(h.y) }); go('amove', armed.filter(i => i !== crew.id)); go('move', rest)
+    } else if (c.kind === 'attack') { this.order({ kind: 'attack', units: armed, target: c.target }); go('move', rest) }
     else if (c.kind === 'harvest') { const h = units.filter(digs).map(e => e.id); this.order({ kind: 'harvest', units: h, x, y }); go('amove', armed); go('move', rest.filter(i => !h.includes(i))) }
     else { go('amove', armed); go('move', rest) }
-    this.marks.ping(x, y, c.kind); this.hooks.sound('order'); this.hooks.bark(c.kind === 'attack' || force === 'amove' ? 'attack' : 'order', DEFS[units[0].def].id); this.hooks.did(c.kind); this.hooks.did('order')
+    this.marks.ping(x, y, c.kind === 'board' ? 'capture' : c.kind); this.hooks.sound('order'); this.hooks.bark(c.kind === 'attack' || force === 'amove' ? 'attack' : 'order', DEFS[units[0].def].id); this.hooks.did(c.kind); this.hooks.did('order')
   }
   /** Second click of a pair, on the same spot. */
   private twice(p: Point) { const t = performance.now(), l = this.lastOrder, yes = t - l.t < 380 && Math.hypot(p.x - l.x, p.y - l.y) < 28; this.lastOrder = { x: p.x, y: p.y, t: yes ? 0 : t }; return yes }
@@ -189,7 +198,7 @@ export class Input {
     if (s && this.pointer && !this.hooks.menu()) {
       const g = this.ground(this.pointer), hover = this.from && this.box.style.display === 'block' ? -1 : this.view.pick(g.x, g.y, () => true), e = s.sim.entities.get(hover), house = !!e && this.mine(e) && !isUnit(e); this.view.hover = hover
       if (this.pan) c = 'pan'; else if (this.mode === 'amove') c = 'amove'; else if (this.mode === 'repair' || this.mode === 'sell') c = house ? this.mode : 'no'; else if (this.mode === 'rejeu') c = 'attack'; else if (this.mode === 'place') c = 'normal'
-      else if (e && this.mine(e)) c = 'select'; else { c = this.context(g).kind; if (c === 'normal' && e) c = 'select' }
+      else if (e && this.mine(e)) c = 'select'; else { c = this.context(g).kind; if (c === 'board') c = 'capture'; if (c === 'normal' && e) c = 'select' }
     }
     if (this.canvas.dataset.cursor !== c) { this.canvas.dataset.cursor = c; this.canvas.style.cursor = CURSORS[c] ?? CURSORS.normal }
   }

@@ -1,4 +1,4 @@
-// Small effect textures drawn once at start: light, smoke puffs, flashes, tracers, scorch, haze.
+// Small effect textures drawn once at start: light, smoke puffs, flashes, tracers, scorch, craters, debris.
 import { Texture } from 'pixi.js'
 
 let seed = 99
@@ -34,26 +34,23 @@ export function makeFx() {
   const [tc, tg] = canvas(96, 12), grad = tg.createLinearGradient(0, 0, 96, 0)
   grad.addColorStop(0, 'rgba(255,90,20,0)'); grad.addColorStop(0.75, 'rgba(255,170,70,.75)'); grad.addColorStop(1, 'rgba(255,248,220,1)'); tg.fillStyle = grad
   tg.beginPath(); tg.moveTo(0, 6); tg.quadraticCurveTo(80, 1, 94, 4); tg.quadraticCurveTo(97, 6, 94, 8); tg.quadraticCurveTo(80, 11, 0, 6); tg.fill()
-  const h = fbm(512, 3, 6), haze = paint(512, (_x, _y, i) => [226, 178, 146, clamp((h[i] - 0.44) * 3) * 0.55])
-  const q = fbm(512, 2, 5), cloud = paint(512, (_x, _y, i) => [22, 12, 30, clamp((q[i] - 0.47) * 4.5) * 0.4])
-  const [vc, vg] = canvas(256, 160), v = vg.createRadialGradient(128, 80, 60, 128, 80, 160); v.addColorStop(0, 'rgba(18,8,20,0)'); v.addColorStop(1, 'rgba(18,8,20,.62)'); vg.fillStyle = v; vg.fillRect(0, 0, 256, 160)
+  // Light pools: a wide soft foot under a brighter heart
+  const falloff = paint(128, (x, y) => { const d = Math.hypot(x, y), e = clamp(1 - d); return [255, 255, 255, e * e * (0.35 + 0.65 * e) + 0.0001] })
+  // A spark seen along its flight, bright at the head
+  const streak = paint(64, (x, y) => { const w = 0.16 + 0.1 * (x + 1), v = clamp(1 - Math.abs(y) / w) * clamp((x + 1) / 1.4) ** 1.5 * clamp((1 - x) * 6); return [255, 190 + 65 * v, 110 + 140 * v * v, v] })
+  const contact = paint(64, (x, y) => [22, 12, 24, clamp(1 - Math.hypot(x, y)) ** 1.25 * 0.9])
+  // Shell holes: a height field lit from the upper left, like everything else
+  const craters = [0, 1, 2].map(() => {
+    const n = fbm(160, 5, 5), H = (x: number, y: number, i: number) => { const d = Math.hypot(x, y) + (n[i] - 0.5) * 0.36; return -0.62 * Math.exp(-((d / 0.27) ** 2)) + 0.3 * Math.exp(-(((d - 0.42) / 0.11) ** 2)) + (n[i] - 0.5) * 0.5 * clamp(1 - d) }
+    return paint(160, (x, y, i) => { const e = 1 / 80, g = (H(x + e, y, Math.min(i + 1, 25599)) - H(x, y, i)) * 9 + (H(x, y + e, Math.min(i + 160, 25599)) - H(x, y, i)) * 9, d = Math.hypot(x, y), soot = clamp(1.15 - d * 1.5 + (n[i] - 0.5) * 1.3), l = clamp(0.52 + g * 0.62); return [30 + 172 * l * (1 - soot * 0.55), 22 + 128 * l * (1 - soot * 0.6), 24 + 100 * l * (1 - soot * 0.58), clamp((1 - d) * 2.4 + (n[i] - 0.5) * 2.6 - 0.35) * clamp((1 - d) * 5) * clamp(0.35 + soot + Math.abs(l - 0.5) * 1.4)] })
+  })
+  const chunks = [0, 1, 2, 3].map(() => { // splinters of wood, stone and iron
+    const [c, g] = canvas(24, 24), k = 5 + Math.floor(rand() * 3), pts = Array.from({ length: k }, (_, i) => { const a = (i / k) * Math.PI * 2, r = 5 + rand() * 6; return [12 + Math.cos(a) * r, 12 + Math.sin(a) * r * 0.75] })
+    g.beginPath(); pts.forEach(([x, y]) => g.lineTo(x, y)); g.closePath(); g.fillStyle = '#4a3530'; g.fill(); g.beginPath(); pts.slice(Math.floor(k / 2)).forEach(([x, y]) => g.lineTo(x, y)); g.lineTo(12, 12); g.closePath(); g.fillStyle = '#b08a70'; g.fill(); return Texture.from(c)
+  })
+  const track = paint(48, (x, y) => { const v = clamp(1 - Math.abs(Math.abs(y) - 0.62) * 5) * (0.55 + 0.45 * Math.sign(Math.sin(x * 25))) * clamp((1 - Math.abs(x)) * 5); return [44, 28, 30, v * 0.5] })
   const ring = paint(256, (x, y) => { const d = Math.hypot(x, y); return [255, 255, 255, clamp(1 - Math.abs(d - 0.92) * 24) + 0.16 * clamp(1 - Math.abs(d - 0.8) * 6) * Number(d < 0.92)] })
-  const flames = [0, 1, 2].map(() => { const n = fbm(96, 4); return paint(96, (x, y, i) => { const w = 0.55 * (1 - Math.max(0, -y) * 0.75), v = clamp(1.15 - Math.abs(x) / w * 0.9 - Math.max(0, y) * 1.3 - Math.max(0, -y) * 0.7 + (n[i] - 0.5) * 1.5); return [255, 70 + 170 * v, 20 + 150 * v * v * v, clamp(v * 1.8) * clamp((1 - Math.hypot(x, y)) * 5)] }) })
-  const crystals = [0, 1, 2, 3, 4, 5].map(crystal)
-  const wisp = fbm(256, 4, 6), noise = paint(256, (_x, _y, i) => { const v = clamp((wisp[i] - 0.5) * 1.9 + 0.5) * 255; return [v, v, v, 1] })
-  return { ring, flames, crystals, noise, glow, puffs, flashes, scorches, bloods, tracer: Texture.from(tc), haze, cloud, vignette: Texture.from(vc) }
-}
-/** A cluster of salt prisms, lit from the upper left like the baked sprites. */
-function crystal(k: number): Texture {
-  const [c, g] = canvas(120, 120), n = 5 + (k % 3)
-  const s = g.createRadialGradient(66, 96, 4, 66, 96, 44); s.addColorStop(0, 'rgba(24,10,26,.6)'); s.addColorStop(1, 'rgba(24,10,26,0)'); g.fillStyle = s; g.save(); g.translate(0, 58); g.scale(1, 0.4); g.fillRect(0, 0, 120, 160); g.restore()
-  const prisms = Array.from({ length: n }, (_, i) => ({ x: 60 + (i - (n - 1) / 2) * 13 + rand() * 6 - 3, y: 90 + rand() * 14, h: 30 + rand() * 46 * (1 - Math.abs(i - (n - 1) / 2) / n), w: 7 + rand() * 6, t: (i - (n - 1) / 2) * 0.16 + rand() * 0.2 - 0.1 })).sort((a, b) => a.y - b.y)
-  for (const p of prisms) {
-    g.save(); g.translate(p.x, p.y); g.rotate(p.t)
-    const face = (x: number[], top: string, low: string) => { const f = g.createLinearGradient(0, -p.h, 0, 0); f.addColorStop(0, top); f.addColorStop(1, low); g.fillStyle = f; g.beginPath(); g.moveTo(x[0], 0); g.lineTo(x[0], -p.h * 0.78); g.lineTo(p.w * 0.1, -p.h); g.lineTo(x[1], -p.h * 0.72); g.lineTo(x[1], 3); g.closePath(); g.fill() }
-    face([-p.w, -p.w * 0.2], '#f3fffb', '#8fc4c4'); face([-p.w * 0.2, p.w], '#9ed2d2', '#3e6f7c')
-    g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 1; g.beginPath(); g.moveTo(-p.w * 0.2, -1); g.lineTo(-p.w * 0.2, -p.h * 0.76); g.lineTo(p.w * 0.1, -p.h); g.stroke(); g.restore()
-  }
-  return Texture.from(c)
+  const wisp = fbm(512, 4, 7), noise = paint(512, (_x, _y, i) => { const v = clamp((wisp[i] - 0.5) * 1.9 + 0.5) * 255; return [v, v, v, 1] })
+  return { ring, noise, glow, puffs, flashes, scorches, bloods, tracer: Texture.from(tc), falloff, streak, contact, craters, chunks, track }
 }
 export type FxArt = ReturnType<typeof makeFx>

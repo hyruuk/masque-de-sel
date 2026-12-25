@@ -1,0 +1,35 @@
+// Can a first-time player win? A slow, unfocused player (same habits as the one of evening.mjs, without a browser) against the AI.
+// node tools/novice.mjs [--n 10] [--level mousse] [--minutes 40] [--map estran] [--slow 3] [--timid] [--v]. All maps by default. Goal: 9 of 10 at Mousse.
+import { fork } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf('--' + k); return i < 0 ? d : args[i + 1] }
+if (process.send) {
+  const { World } = await import('../src/sim/world.ts'), { createAI } = await import('../src/sim/ai.ts'), { DEFS, D } = await import('../src/sim/defs.ts'), { MAPS } = await import('../src/sim/maps.ts'), { FP, CELL } = await import('../src/sim/types.ts')
+  process.on('message', job => {
+    const w = new World(MAPS[job.map], job.seed), ai = createAI(1, job.level, job.seed + 1), id = e => DEFS[e.def].id, say = c => w.order({ player: 0, army: 0, ...c }), scares = [], trace = [], by = {}, at = {}, raids = []; let raidT = -9999
+    const PLAN = ['condenseur', 'saline', 'dortoir', 'chantier', 'condenseur', 'phare', 'forge'], ARMY = ['pelerin', 'pelerin', 'harponneur']; let next = 80, sent = -99, turn = 0, r = job.seed * 7919 + 13, lost = [0, 0]
+    const dice = () => (r = (r * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+    const site = d => { const n = [...w.entities.values()].find(e => e.army === 0 && e.def === D.nef); if (!n) return null; const nx = n.x / FP / CELL, ny = n.y / FP / CELL, salt = w.map.salt.filter((q, i) => w.saltLeft[i] > 0 && w.fog[0][q.y * w.map.w + q.x]).sort((a, b) => Math.hypot(a.x - nx, a.y - ny) - Math.hypot(b.x - nx, b.y - ny))[0], g = d.id === 'saline' && salt ? [salt.x, salt.y] : [nx, ny]; let best = null, top = 1e9
+      for (let y = 0; y < w.map.h; y++) for (let x = 0; x < w.map.w; x++) { const v = Math.hypot(x + d.w / 2 - g[0], y + d.h / 2 - g[1]) * (d.id === 'phare' ? -1 : 1); if (v < top && w.canPlace(0, D[d.id], x, y)) { top = v; best = [x, y] } } return best }
+    for (let t = 0; t < job.minutes * 1200 && w.winner < 0; t++) {
+      ai.think(w); w.step(); for (const e of w.events) if (e.kind === 'hit' && e.army === 1) { const k = DEFS[e.def].id; by[k] = (by[k] ?? 0) + e.amount } else if (e.kind === 'death' && e.army === 0) { const k = `${Math.floor(e.x / CELL / 4) * 4},${Math.floor(e.y / CELL / 4) * 4}`; at[k] = (at[k] ?? 0) + 1 }
+      for (const e of w.events) if (e.kind === 'death' && e.army >= 0) { lost[e.army]++; if (e.army === 0 && DEFS[e.def].kind === 'building') scares.push(`${id(e)} ${(t / 1200).toFixed(1)}`) }
+      if (t % 1200 === 0) { const n = [0, 0]; for (const e of w.entities.values()) if (DEFS[e.def].kind === 'unit' && e.army >= 0) n[e.army]++; const h = [...w.entities.values()].find(e => e.army === 0 && e.def === D.nef), near = h ? Math.min(...[...w.entities.values()].filter(e => e.army === 1 && DEFS[e.def].weapon && DEFS[e.def].kind === 'unit').map(e => Math.hypot(e.x - h.x, e.y - h.y) / FP / CELL)) : 0; trace.push(`${n.join('/')} ${w.players[0].salt} (${Math.round(near)})`) }
+      if (t < next) continue; next = t + job.slow * 20 + Math.floor(dice() * 50) // so many seconds between two gestures, and up to 2.5 more
+      const own = [...w.entities.values()].filter(e => e.army === 0), foes = [...w.entities.values()].filter(e => e.army === 1 && w.sees(0, e.id)), p = w.players[0], q = p.queues, nef = own.find(e => e.def === D.nef), armed = own.filter(e => DEFS[e.def].kind === 'unit' && id(e) !== 'racleuse'), has = i => own.filter(e => id(e) === i).length
+      const done = q['Bâtiments'][0]; if (done?.ready) { const s = site(DEFS[done.def]); if (s) say({ kind: 'place', def: done.def, cx: s[0], cy: s[1] }) }
+      else if (!done && nef) { const seen = {}, want = p.used > p.made ? 'condenseur' : PLAN.find(i => has(i) < (seen[i] = (seen[i] ?? 0) + 1)); if (want && !w.locked(0, D[want]) && p.salt >= DEFS[D[want]].cost) say({ kind: 'train', def: D[want] }) }
+      if (q.Infanterie.length < 3 && p.salt > 200) { const i = ARMY[turn++ % 3]; if (!w.locked(0, D[i])) for (let k = 0; k < 3; k++) say({ kind: 'train', def: D[i] }) }
+      if (q['Véhicules'].length < 2 && p.salt > 700) say({ kind: 'train', def: D[has('racleuse') < 2 ? 'racleuse' : 'carene'] })
+      if (raidT < t - 900 && nef && foes.filter(e => DEFS[e.def].kind === 'unit' && DEFS[e.def].weapon && id(e) !== 'skiff' && Math.hypot(e.x - nef.x, e.y - nef.y) < 1300 * FP).length > 1) { raids.push((t / 1200).toFixed(1)); raidT = t }
+      const send = (x, y) => { sent = t; say({ kind: 'amove', units: armed.map(e => e.id), x: x / FP, y: y / FP }) }, raid = nef && foes.find(e => DEFS[e.def].kind === 'unit' && id(e) !== 'skiff' && Math.hypot(e.x - nef.x, e.y - nef.y) < 1500 * FP)
+      if (raid && t - sent > 240) send(raid.x, raid.y)
+      else if (t - sent > (job.timid ? 1800 : 500) && armed.length >= (job.timid ? 40 : 14) && !raid) { const g = w.ghosts(0).find(g => g.def === D.nef) ?? w.ghosts(0)[0] ?? foes.find(e => DEFS[e.def].kind === 'building'); if (g) send(g.x, g.y); else send(w.map.w * CELL * FP - nef?.x, w.map.h * CELL * FP - nef?.y) }
+    }
+    process.send({ ...job, won: w.winner === 0, over: w.winner >= 0, min: w.tick / 1200, lost, scares, trace, by, at, raids, mined: w.players.map(p => p.mined) })
+  })
+} else {
+  const n = +opt('n', 10), level = opt('level', 'mousse'), jobs = (opt('map', '') || 'estran recif naufrage').split(' ').flatMap(map => Array.from({ length: n }, (_, i) => ({ map, level, seed: 3 + i * 17, slow: +opt('slow', 3), timid: args.includes('--timid'), minutes: +opt('minutes', 40) }))), out = []
+  await Promise.all(Array.from({ length: Math.min(10, jobs.length) }, () => new Promise(done => { const c = fork(fileURLToPath(import.meta.url), [], { execArgv: ['--no-warnings'] }), next = () => { const j = jobs.shift(); if (j) c.send(j); else { c.kill(); done() } }; c.on('message', r => { out.push(r); next() }); c.on('exit', k => { if (k) { console.log('crashed'); done() } }); next() })))
+  for (const map of new Set(out.map(o => o.map))) { const l = out.filter(o => o.map === map).sort((a, b) => a.seed - b.seed), m = l.map(o => o.min).sort((a, b) => a - b); console.log(`${map} ${level}: wins ${l.filter(o => o.won).length} of ${l.length}, unfinished ${l.filter(o => !o.over).length}, ${m[0].toFixed(1)} to ${m.at(-1).toFixed(1)} min, median ${m[m.length >> 1].toFixed(1)}, games with a building lost ${l.filter(o => o.scares.length).length}, attacks on the base ${l.map(o => o.raids.length).join(' ')} (first ${l.map(o => o.raids[0] ?? '-').join(' ')})`); if (args.includes('--v')) for (const o of l) console.log(`  seed ${o.seed} ${o.won ? 'won' : o.over ? 'LOST' : 'open'} ${o.min.toFixed(1)} min, lost ${o.lost.join('/')}, mined ${o.mined.join('/')}, buildings lost: ${o.scares.join(', ')}\n     ${o.trace.join(' | ')}\n     damage by ${JSON.stringify(o.by)}, we died at ${Object.entries(o.at).sort((a, b) => b[1] - a[1]).slice(0, 5).map(q => q.join(': ')).join('  ')}`) }
+}

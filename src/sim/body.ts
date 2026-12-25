@@ -4,12 +4,15 @@ import { sizeOf } from './path.ts'
 
 /** A shared way to a goal: units with the same key share one flow field. */
 export interface Way { key: string; nodes: () => number[] }
-export interface Task { kind: 'move' | 'amove'; x: number; y: number; way: Way | null }
+export interface Task { kind: 'move' | 'amove'; x: number; y: number; way: Way | null; pack?: Pack | null }
+/** Troops that left together. mean: how far they still have to go, in px, as of the last tick. */
+export interface Pack { x: number; y: number; tick: number; sum: number; n: number; mean: number }
 
 export class Body implements Entity {
   id: number; def: number; army: Army; x: number; y: number; px: number; py: number
   facing = 0; hp: number; order: Entity['order'] = 'idle'; target = -1; cargo = 0; built = 1000
   rally: { x: number; y: number } | null = null; deployed = false; hidden = false
+  rank = 0; kills = 0; worth = 0; prize = false
   repairing = false; revenant = false; fades = 0 // fades: tick at which a unit raised by the Rejeu falls again
   readonly d: Def; dead = false
   // buildings
@@ -18,6 +21,7 @@ export class Body implements Entity {
   readonly size: number; readonly layer: number; readonly hard: number; readonly air: boolean
   moving = false; vx = 0; vy = 0; wx = 0; wy = 0; hasW = false; think = 0
   gx = 0; gy = 0; short = 0; way: Way | null = null // where it is going now
+  pack: Pack | null = null; left = 0; crew = -1 // left: px to go; crew: hull it walks to
   fx = 0; fy = 0; ax = 0; ay = 0 // pushes of this tick, sidestep for the next
   slip = 0; shoved = 0; stall = 0; mx = 0; my = 0; atEnd = 0
   // orders

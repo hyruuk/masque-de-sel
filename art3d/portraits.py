@@ -14,8 +14,8 @@ except ImportError:
 def finish_picture(src, out, quality=86, grade='none'):
     from PIL import Image, ImageFilter
     from scipy.ndimage import gaussian_filter, uniform_filter
-    im = np.asarray(Image.open(src).convert('RGB')).astype(np.float32) / 255
-    H, W, _ = im.shape; U = H / 960
+    im = np.asarray(Image.open(src).convert('RGB')).astype(np.float32) / 255; pad = 12
+    U = im.shape[0] / 960; im = np.pad(im, ((pad, pad), (pad, pad), (0, 0)), 'edge'); H, W, _ = im.shape
     # Painter's pass: anisotropy-free Kuwahara filter, blended so that fine metalwork survives.
     r = max(1, int(round(2.0 * U))); lum = im.mean(-1); best = None
     for dy in (-r, r):
@@ -26,7 +26,7 @@ def finish_picture(src, out, quality=86, grade='none'):
             if best is None: best, col = v, c
             else:
                 w = v < best; best = np.where(w, v, best); col = np.where(w[..., None], c, col)
-    im = im * 0.62 + col * 0.38
+    im = (im * 0.62 + col * 0.38)[pad:-pad, pad:-pad]; H, W, _ = im.shape
     hot = np.clip(im - 0.62, 0, 1) * 1.6
     for s, a in ((5, .30), (22, .30), (70, .28)):
         im = im + np.stack([gaussian_filter(hot[..., k], s * U) for k in range(3)], -1) * a
@@ -145,7 +145,7 @@ def eyes(color, strength=3, look=0.0, ex=.29, ez=.065, r=.052):
         ball(.15, (s * ex, -.605, ez), black, sub=4); ball(r, (s * ex + look, -.735, ez), kit.glow('iris' + color, color, strength), (1, .4, 1), 3)
 
 
-def real_eyes(iris, look=0.0, r=.062, z=.07, y=-.655):
+def real_eyes(iris, look=0.0, r=.062, z=.07, y=-.618):
     black = mat('eyeball', '#050405', rough=.05); wh = mat('white', '#c9bdb2', '#7a4a3e', rough=.12, coat=1)
     for s in (-1, 1):
         q = Vector((look + s * .02, -1, 0)).normalized(); c = Vector((s * .29, y, z)); ball(.155, tuple(c), wh, sub=4)
@@ -450,15 +450,15 @@ def ysolde(mood):
         d = face(p, lips=0, cheek=1.12, nose=.8) - .035; e = almond(p, **A); d = d - .02 * bump(e - .022, .02) * (p[1] < -.3) - .018 * bump(low(p) + .03, .018) * (p[1] < .1)
         s = smax(smax(d, -(d + .045), .01), low(p), .02); return smax(smax(s, p[1] + .05, .02), np.where(p[1] < 0, -e, 1), .01)
     sculpt(hm, (-.95, -1.25, -.6), (.95, .3, 1.3), .0125, mat('LacquerT', '#0d0a0d', '#020202', None, rough=.30, coat=.5, spec=.7, tint=True), paint=lambda v: [('#e0a040', ss(.035, .015, np.abs(low(v) + .03)) * (v[1] < -.1)), ('#e0a040', ss(.022, .010, np.abs(almond(v, **A) - .022)) * (v[1] < -.3))])
-    real_eyes('#2aa39a', -.36)
+    real_eyes('#2aa39a', -.36, y=-.655)
     hat = group('hat', (0, .06, .66)); tricorne(1.72, VELVET('#1a060a', '#a03a44', 'Hat'), GOLD()); hat.parent = head; hat.rotation_euler = (-.17, .15, .0)
     kit._parent = head; R = random.Random(4); hair = mat('Hair', '#1c0f0c', rough=.30, spec=.9, coat=.3); streak = mat('Streak', '#d9d3cc', rough=.32, spec=.8)
     G = np.random.default_rng(4); dark, white = [], []; f = np.linspace(0, 1, 26)[None, :]
     for i in range(70):  # heavy waved locks
-        s = -1 if i % 2 else 1; t = (i // 2) / 34; L = R.uniform(2.3, 3.3); x0 = s * (.66 + .12 * math.sin(t * 3)); y0 = -.42 + 1.05 * t; am = R.uniform(.08, .15); ph = (i // 6) * 1.1 + R.uniform(-.5, .5); fr = R.uniform(6, 8); wid = R.uniform(.09, .14); out = R.uniform(.25, .60)
-        n = 210; u, w = (G.normal(0, .5, (n, 1)) * wid for _ in range(2)); g = 1 - .72 * f ** 2 + .22 * np.sin(f * 9 + ph) * f; l = L * G.uniform(.86, 1.05, (n, 1)); jit = lambda: .012 * np.cumsum(G.normal(0, 1, (n, 26)), 1) * f; mm = np.minimum(1, f * 3)
-        x = x0 + s * (.12 * np.sin(np.minimum(1, f * 4) * 1.57) + out * f ** 1.3) + am * mm * np.sin(ph + f * fr) + u * g + jit(); y = y0 - .30 * f + am * mm * np.cos(ph + f * fr) + w * g + jit(); (white if i == 5 else dark).append(np.stack([x, y, .74 - l * f], -1))
-    strands(np.concatenate(dark), .0062, .88, .55); strands(np.concatenate(white), .0068, .04, .1)
+        s = -1 if i % 2 else 1; t = (i // 2) / 34; L = R.uniform(2.3, 3.3); x0 = s * (.60 + .13 * math.sin(t * 3)); y0 = -.42 + 1.05 * t; am = R.uniform(.09, .17); ph = (i // 6) * 1.1 + R.uniform(-.5, .5); fr = R.uniform(6, 8); wid = R.uniform(.07, .12); out = R.uniform(.15, .46)
+        n = 280; u, w = (G.normal(0, .5, (n, 1)) * wid for _ in range(2)); g = 1 - .72 * f ** 2 + .22 * np.sin(f * 9 + ph) * f; l = L * G.uniform(.86, 1.05, (n, 1)); jit = lambda: .012 * np.cumsum(G.normal(0, 1, (n, 26)), 1) * f; mm = np.minimum(1, f * 3)
+        x = x0 + s * (.12 * np.sin(np.minimum(1, f * 4) * 1.57) + out * f ** 1.3) + am * mm * np.sin(ph + f * fr) + u * g + jit(); y = y0 - (.42 if i == 3 else .30) * f ** (.5 if i == 3 else 1) + am * mm * np.cos(ph + f * fr) + w * g + jit(); (white if i == 3 else dark).append(np.stack([x, y, .70 - l * f], -1))
+    strands(np.concatenate(dark), .0050, .93, .50, .20); strands(np.concatenate(white), .0068, .04, .1)
     tur = mat('Turquoise', '#19b5a8', rough=.12, coat=1); hose([(.84, -.36, -.18), (.85, -.38, -.42)], .012, GOLD()); ball(.095, (.86, -.40, -.56), kit.glow('turq', '#12a79a', .7), (1, 1, 1.45), 3); ring(.05, .014, (.85, -.38, -.41), GOLD(), (1.57, 0, 0))
     head.rotation_euler = (.0, .05, .40); kit._parent = None; stock = mat('Stock', '#0b090c', rough=.35, sheen=.5, spec=.8)
     surface(lambda u, v: (.425 * math.sin(u * 6.2832), .165 - .435 * math.cos(u * 6.2832), -1.62 + .30 * v + .03 * math.sin(v * 9 + 2 * math.sin(u * 6.28))), 48, 8, stock, .05, 1, True); ball(.07, (0, -.31, -1.47), GOLD(), (1, .5, 1.2), 3)
@@ -517,7 +517,7 @@ def the_mask(mood):
     g.rotation_euler = (.03, 0, 0); g.scale = (1.35,) * 3; kit._parent = None
     cap0 = sculpt(lambda p: ell(p, (0, .55, .2), (1.0, .9, 1.2)), (-1.4, -.7, -1.4), (1.4, 1.7, 1.7), .06, BLACK()); b = sculpt(lambda p: bust(p, 1.6, .5), (-2.3, -1, -4.6), (2.3, 1.4, -.8), .05, BLACK())
     area((-3.0, -4.6, 3.4), (0, -.5, .1), 1.2, 330, '#f4f1ff'); area((3.4, 2.4, 1.6), (0, 0, 0), 1.0, 520, '#ff2a1c'); area((-3.4, 2.6, 1.0), (0, 0, 0), 1.0, 420, '#c9d8ff'); area((1.6, -4, -3.4), (0, 0, -.3), 1.6, 60, '#ff5a40'); area((3.0, -5, .6), (0, 0, -.2), 2, 60, '#ffd8d0')
-    b.hide_render = cap0.hide_render = True; camera((0, -13.5, .1), (0, 0, .16), 92, (0, -1.0, 0), 1.2); dust(60, 5, '#fff4ea', ((-2.6, 2.6), (-2.5, 1), (-2.4, 2.8)), .008, 1.5)
+    b.hide_render = cap0.hide_render = True; camera((0, -13.5, .1), (0, 0, .24), 84, (0, -1.0, 0), 1.2); dust(60, 5, '#fff4ea', ((-2.6, 2.6), (-2.5, 1), (-2.4, 2.8)), .008, 1.5)
 
 
 def open_hand(m):
@@ -565,7 +565,7 @@ def douairiere(mood):
     for s in (-1, 1): ring(.10, .026, (s * .10, 0, .50), GOLD(), (1.57, s * .5, 0))
     kit._parent = None
     area((-3.6, -4.8, 2.6), (0, -.5, -.2), 1.5, 330, '#fff0dc'); area((3.6, 2.4, 2.6), (0, 0, .4), 1.3, 520, '#5ff0df'); area((3.6, -4.4, -1.0), (0, 0, -.5), 3, 60, '#1e9a9c'); area((-3.2, 3, 3.4), (0, 0, 1), 1.2, 420, '#bff8ff')
-    camera((.1, -13.5, .2), (.12, 0, .05), 71, (0, -.8, 0), 1.0)
+    camera((.1, -13.5, .1), (.12, 0, -.12), 67, (0, -.8, 0), 1.0)
 
 
 def skin_paint(lip, cheek, extra=()):
@@ -702,7 +702,7 @@ def sky(y, w, h, z0, top, low, halo, moon, r, soft, hz):
     dx, dz = n.math('SUBTRACT', s.outputs[0], moon[0]), n.math('SUBTRACT', s.outputs[2], moon[1]); d = n.math('SQRT', n.math('ADD', n.math('MULTIPLY', dx, dx), n.math('MULTIPLY', dz, dz)))
     hl = n.math('EXPONENT', n.math('DIVIDE', d, -soft)); cloud = n.ramp(cl, .42, .70); col = n.mix(up, c4(top), c4(low)); col = n.mix(n.math('MULTIPLY', hl, n.math('ADD', .30, n.math('MULTIPLY', cloud, .75)), True), col, c4(halo))
     disc = n.math('SUBTRACT', 1.0, n.ramp(d, r * .985, r * 1.01)); sea = n.ramp(n.noise(g.outputs['Position'], 2.2 / r, 6, .55), .38, .62); face_ = n.mix(sea, c4('#fff6e6'), c4('#c3bfc4')); col = n.mix(n.math('MULTIPLY', disc, n.math('SUBTRACT', 1.0, n.math('MULTIPLY', n.ramp(cl, .5, .74), .6))), col, face_)
-    n.put(e.inputs[0], col); n.put(e.inputs[1], n.math('ADD', .85, n.math('MULTIPLY', disc, .9)))
+    n.put(e.inputs[0], col); n.put(e.inputs[1], n.math('ADD', .85, n.math('MULTIPLY', disc, -.12)))
     bm = bmesh.new(); bm.faces.new([bm.verts.new(q) for q in ((-w / 2, 0, z0 - 60), (w / 2, 0, z0 - 60), (w / 2, 0, h), (-w / 2, 0, h))]); o = finish(bm, m, (0, y, 0)); o.visible_shadow = False; return o
 
 
@@ -733,7 +733,11 @@ def pilgrim_mesh(k):
         if rot: bmesh.ops.rotate(bm, verts=vs, matrix=rot, cent=(0, 0, 0))
         bmesh.ops.translate(bm, verts=vs, vec=at)
         for f in {f for v in vs for f in v.link_faces}: f.material_index = mi
-    cone(.34, .20, .75, (0, 0, 0), 0, 11); cone(.23, .17, .42, (0, 0, .74), 0, 11); cone(.21, .07, .14, (0, 0, 1.15), 0, 11)  # skirt, chest, shoulders
+    prof = [(.36, 0), (.31, .22), (.27, .5), (.215, .8), (.225, .98), (.215, 1.10), (.15, 1.19), (.07, 1.25)]; sg = 22
+    g = [[bm.verts.new((r * (1 + .09 * math.sin(a * 5 + k) * (1 - z / 1.3)) * math.cos(a), r * (1 + .09 * math.sin(a * 5 + k) * (1 - z / 1.3)) * math.sin(a) * .85, z)) for a in (6.2832 * i / sg for i in range(sg))] for r, z in prof]
+    for p, q in zip(g, g[1:]):
+        for i in range(sg): bm.faces.new((p[i], p[(i + 1) % sg], q[(i + 1) % sg], q[i])).smooth = True
+    cone(.075, .06, .5, (-.25, -.03, .68), 0, 8, Matrix.Rotation(.18, 3, 'Y'))  # skirt, chest, shoulders
     b = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=.115); bmesh.ops.scale(bm, verts=b['verts'], vec=(.95, 1, 1.2)); bmesh.ops.translate(bm, verts=b['verts'], vec=(0, -.02, 1.37))
     if k % 3 == 0: cone(.29, .25, .035, (0, 0, 1.45), 0, 14); cone(.13, .10, .13, (0, 0, 1.47), 0, 12)
     elif k % 3 == 1: cone(.16, .03, .26, (0, .05, 1.33), 0, 12)
@@ -780,8 +784,8 @@ def titre(mood):
     g.scale = (3.25,) * 3; g.rotation_euler = (-.20, .22, -.42); kit._parent = None
     for i in range(46):  # salt growing round it
         a = R.uniform(0, 6.28); r = R.uniform(2.4, 4.4); x, y = 7.4 + r * math.cos(a), -4.6 + r * .6 * math.sin(a); crystal((x, y, H(x, y) - .2), (x + .5 * math.cos(a) * R.random(), y + .3 * math.sin(a), H(x, y) + R.uniform(.3, 1.3)), R.uniform(.07, .2), cr)
-    march([(-9, 52), (-3, 38), (-11, 26), (-4, 14), (-8, 3), (-6.5, -7)], 520, 2.6, H, 2); march([(-22, 50), (-34, 34), (-26, 18), (-17, 4)], 260, 3.5, H, 5); march([(4, 54), (20, 44), (34, 40)], 170, 3.0, H, 7)
-    for x, y in ((-8, 9), (-10, 20), (-4, 34), (-8, 1), (-6.4, -8.5), (-24, 18), (-30, 34), (-8, 50)): point((x, y, 3.0), 900, '#ff5a1e', .6)
+    march([(-9, 52), (-3, 38), (-11, 26), (-4, 14), (-8.5, 4), (-7.2, -4)], 520, 2.6, H, 2); march([(-22, 50), (-34, 34), (-26, 18), (-17, 4)], 260, 3.5, H, 5); march([(4, 54), (20, 44), (34, 40)], 170, 3.0, H, 7)
+    for x, y in ((-8, 9), (-10, 20), (-4, 34), (-8.4, 3), (-7.0, -5.5), (-24, 18), (-30, 34), (-8, 50)): point((x, y, 3.0), 900, '#ff5a1e', .6)
     fog('#3f4f68', 120, 18, ('haze', 'marchlamp', 'window', 'lamp'))
     area((-9, -22, 14), (7, -4, 2.5), 5, 5200, '#dfe8ff'); area((19, 7, 9), (7, -4, 3), 4, 6500, '#ff4a26'); area((-30, 95, 46), (-10, 40, 0), 26, 90000, '#cfe0ff'); area((-4, -10, .8), (6, -5, 2), 2, 260, '#ff6a2a')
     camera((0, -26, 2.7), (0, 0, 5.0), 33); dust(120, 5, '#ffb070', ((-14, 14), (-16, 8), (.5, 11)), .022, 3)
@@ -813,7 +817,7 @@ def fond_pont(mood):
     for i in range(30): box((.62, 26, .22), (-9.6 + i * .66, 0, -.22 + .012 * (i % 3)), K('timber'), bevel=.02)
     box((21, .6, .35), (0, 11.4, 2.1), K('timber'), bevel=.08); box((21, .5, .4), (0, 11.4, -.05), K('dark'), bevel=.05)
     for i in range(23): x = -9.9 + i * .9; ball(.19, (x, 11.4, 1.0), K('timber'), (1, 1, 1.9)); cyl(.10, .10, 2.1, (x, 11.4, 0), K('timber'), seg=10)
-    for x, y, r in ((-6.6, 8.5, .55), (8.9, 9.5, .4)): cyl(r, r * .8, 26, (x, y, 0), K('timber'), seg=20); [ring(r * 1.05, .09, (x, y, z), K('dark')) for z in (1.4, 3.0, 6.4)]
+    for x, y, r in ((-6.6, 8.5, .55), (8.9, 9.5, .4)): cyl(r, r * .8, 26, (x, y, 0), mat('MastWood', '#6b452c', '#24130b', '#a8764c', rough=.6, grain=1.2, gscale=5), seg=32); [ring(r * 1.05, .09, (x, y, z), K('dark')) for z in (1.4, 3.0, 6.4)]
     for s, x in ((-1, -6.6), (1, 8.9)):
         for k in range(8): tube([(x, 9, 20), (x + s * (.6 + k * .55) - s * 2.4, 11.3, 2.3)], .035, K('dark'))
         for z in range(9): a = z / 9; tube([(x + (-1.8 * s) * (1 - a), 11.3 - 2.3 * a, 2.3 + 17.7 * a), (x + (2.1 * s) * (1 - a), 11.3 - 2.3 * a, 2.3 + 17.7 * a)], .025, K('dark'))

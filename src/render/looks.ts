@@ -33,7 +33,7 @@ export const LOOKS: Record<string, Look> = {
   racleuse: { mid: 0.8, walk: 1, pace: 0, heads: 16, scale: 1, top: 2.2, guns: [], remains: 'epave-lourd' },
   skiff: { mid: 1, walk: 1, pace: 0, heads: 16, scale: 1, top: 3, guns: [[1.2, 0, 0.95]], remains: 'epave-leger' },
   brulesel: { mid: 0.8, walk: 1, pace: 0, heads: 16, scale: 1, top: 2, guns: [[1.7, 0, 0.75]], remains: 'epave-leger' },
-  carene: { mid: 0.6, walk: 1, pace: 0, heads: 16, scale: 1, top: 2, guns: [[1.7, 0, 1.35]], remains: 'epave-lourd' },
+  carene: { mid: 0.6, walk: 1, pace: 0, heads: 16, scale: 1, top: 2.3, guns: [[1.9, 0, 1.68]], remains: 'epave-lourd' },
   corne: { mid: 1, walk: 1, pace: 0, heads: 16, scale: 1, top: 2.7, guns: [[1.5, 0, 2]], remains: 'epave-leger' },
   bombarde: { mid: 1, walk: 1, pace: 0, heads: 16, scale: 1, top: 2.3, guns: [[1.3, 0, 1.7]], deployed: 'bombarde-ancre', deployedGuns: [[0.6, 0, 2.4]], remains: 'epave-lourd' },
   penitent: { mid: 1.2, walk: 4, pace: 6, heads: 16, scale: 1, top: 3, guns: [[1.1, 0, 1.1]], remains: 'epave-lourd' },

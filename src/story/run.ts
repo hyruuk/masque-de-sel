@@ -128,9 +128,8 @@ export class MissionRun {
       let units = 0, base = 0
       for (const e of sim.entities.values()) if (e.army === 0) { if (DEFS[e.def].kind === 'building') base++; else units++ }
       const canTrain = !mission.allow || mission.allow.length > 0
-      const due = mission.goals.flatMap((g, i) => g.optional ? [] : [{ way: !!mission.either && g.goal.kind === 'reach', done: this.progress[i].done }]), ways = due.filter(g => g.way)
       if ((this.hadBase ? !base || (!units && !canTrain) : !units) || (mission.bearer && !this.carriers().length) || this.escaped()) this.status = 'lost'
-      else if (due.every(g => g.way || g.done) && (!ways.length || ways.some(g => g.done))) { this.status = 'won'; keep(mission.id, [...this.marks], sim.players[0].losses) }
+      else if (this.settled(mission.goals.length, i => this.progress[i].done)) { this.status = 'won'; keep(mission.id, [...this.marks], sim.players[0].losses) }
     }
     return { say, status: this.status }
   }
@@ -161,12 +160,24 @@ export class MissionRun {
     this.march(alive.map(e => e.id))
   }
 
+  /** Are the required goals before `end` met? With `either`, one `reach` is enough. */
+  private settled(end: number, done: (i: number) => boolean): boolean {
+    const { goals, either } = this.mission; let ways = 0, taken = 0
+    for (let i = 0; i < end; i++) {
+      if (goals[i].optional) continue
+      if (either && goals[i].goal.kind === 'reach') { ways++; if (done(i)) taken++ } else if (!done(i)) return false
+    }
+    return !ways || taken > 0
+  }
+
   private measure(i: number): Progress {
     const { sim, mission } = this, g: Goal = mission.goals[i].goal
     const keep = (value: number, max: number): Progress => ({ done: this.met[i] >= 0 || value >= max, value: this.met[i] >= 0 ? max : Math.min(value, max), max })
     if (g.kind === 'relics') { let n = 0; for (const o of sim.relicOwner) if (o === 0) n++; return { done: n >= g.count, value: Math.min(n, g.count), max: g.count } }
+    // The road not taken: closed as soon as the other one is, so that no arrow points to it.
+    if (g.kind === 'reach' && mission.either && mission.goals.some((o, j) => j !== i && o.goal.kind === 'reach' && this.met[j] >= 0)) return { done: true, value: 1, max: 1 }
     if (g.kind === 'survive') {
-      if (this.holdFrom < 0 && mission.goals.every((o, j) => j >= i || o.optional || this.met[j] >= 0)) this.holdFrom = sim.tick
+      if (this.holdFrom < 0 && this.settled(i, j => this.met[j] >= 0)) this.holdFrom = sim.tick
       return keep(this.holdFrom < 0 ? 0 : Math.floor((sim.tick - this.holdFrom) / TICK_RATE), g.seconds)
     }
     if (g.kind === 'mine') return keep(sim.players[0].mined, g.amount)

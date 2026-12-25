@@ -29,7 +29,7 @@ QUALITY = int(os.environ.get('QUALITY', 84))
 def trim(im):
     a = np.array(im); v = a[..., 3].astype(float); a[..., 3] = np.where(v < 14, 0, np.where(v > 60, v, (v - 14) * 60 / 46)); im = Image.fromarray(a); box = im.getchannel('A').getbbox() or (0, 0, 1, 1); return im.crop(box), box[:2]
 for d in sorted(glob.glob(SRC + '/*/')):
-    name = os.path.basename(d[:-1]); files = sorted(glob.glob(d + '*.png')); base, _, army = name.rpartition('-')
+    name = os.path.basename(d[:-1]); files = sorted(f for f in glob.glob(d + '*.png') if '-ombre' not in f); base, _, army = name.rpartition('-')
     if not files or sys.argv[1:] and name not in sys.argv[1:]: continue
     walk, heads = LOOKS.get(base.removesuffix('-ancre'), (1, 1))
     if base in LOOKS or base.endswith('-ancre'):
@@ -38,10 +38,11 @@ for d in sorted(glob.glob(SRC + '/*/')):
     body, shade = [], []; split = not name.startswith(('burst', 'mort', 'epave-', 'ruine'))  # remains are decals: their shadow stays in
     for f in files:
         im = Image.open(f).convert('RGBA'); n = os.path.basename(f)[:-4]; size = im.width
-        if split:
+        if split and os.path.exists(f[:-4] + '-ombre.png'): shade.append((n, *trim(Image.open(f[:-4] + '-ombre.png').convert('RGBA'))))  # baked apart, already half size
+        elif split:
             a = np.array(im); dark = (a[..., :3].max(-1) < 10) & (a[..., 3] < 235); s = a.copy(); s[~dark] = 0; s[..., :3] = 0; a[dark] = 0; im = Image.fromarray(a); sh = Image.fromarray(s).resize((size // 2, size // 2), Image.BOX); shade.append((n, *trim(sh)))
         body.append((n, *trim(im)))
-    twin = base + '-teal' if army == 'red' and heads == 16 else None
+    twin = base + '-teal' if army == 'red' and heads == 16 and len(glob.glob(f'{SRC}/{base}-teal/??-??.png')) < walk * heads else None  # no twin where Varangue has a model of its own
     pack(name, body, size)
     if twin: pack(twin, [(n, teal(i), o) for n, i, o in body], size)
     if split:

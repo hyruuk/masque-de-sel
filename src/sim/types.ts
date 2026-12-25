@@ -19,7 +19,7 @@ export interface Def {
   w?: number; h?: number // footprint in cells, buildings only
   power?: number // + made, - used
   weapon?: { damage: number; range: number; min?: number; cooldown: number; splash: number; shell: number; bonus: Partial<Record<Def['armor'], number>>; ground: boolean; air: boolean }
-  /** harvest, heal, stealth, siege (must deploy), burn (leaves fire), feast (repaired by nearby deaths), rage (hits harder when hurt), stun */
+  /** harvest, heal, stealth, siege (must deploy), burn (leaves fire), feast (repaired by nearby deaths), rage (hits harder when hurt), stun, board (takes wrecked enemy vehicles) */
   traits: string[]
 }
 
@@ -45,11 +45,16 @@ export interface Entity {
   rally: { x: number; y: number } | null // px
   repairing?: boolean; revenant?: boolean // revenant: risen by Le Rejeu, fades after a while
   deployed: boolean; hidden: boolean // hidden: stealthed, only its owner sees it
+  rank: number; kills: number // rank 0..3, earned by the price of what it destroyed
+  prize?: boolean // a vehicle taken by boarding
 }
 export interface QueueItem { def: number; left: number; total: number; ready: boolean } // ready: a building waiting to be placed
-export interface Player { salt: number; made: number; used: number; queues: Record<'Bâtiments' | 'Infanterie' | 'Véhicules', QueueItem[]>; kills: number; losses: number; mined: number; rejeu: number } // rejeu: ticks until the Mask's power is ready, -1 without a Reliquaire
+export interface Player { salt: number; made: number; used: number; queues: Record<'Bâtiments' | 'Infanterie' | 'Véhicules', QueueItem[]>; kills: number; losses: number; mined: number; rejeu: number; bounty: number; repeat: number[] } // rejeu: ticks until the Mask's power is ready, -1 without a Reliquaire; bounty: salt taken from what we destroyed; repeat: units trained again and again
 /** Last seen state of an enemy building, kept under the fog. */
 export interface Ghost { id: number; def: number; army: Army; x: number; y: number }
+
+/** A wrecked vehicle that infantry of `army`'s enemy can board for a while. x, y in px, left in ticks, claim 0..1. */
+export interface Hull { id: number; def: number; army: Army; x: number; y: number; facing: number; left: number; claim: number }
 
 /** `player` issues, `army` obeys: two players may share one army. x, y in px; cx, cy in cells (top-left of the footprint). */
 export type Command = { player: number; army: number } & (
@@ -57,13 +62,13 @@ export type Command = { player: number; army: number } & (
   | { kind: 'attack'; units: number[]; target: number }
   | { kind: 'harvest'; units: number[]; x: number; y: number }
   | { kind: 'stop' | 'hold' | 'deploy'; units: number[] }
-  | { kind: 'train'; def: number } | { kind: 'cancel'; def: number }
+  | { kind: 'train'; def: number } | { kind: 'cancel'; def: number } | { kind: 'repeat'; def: number }
   | { kind: 'place'; def: number; cx: number; cy: number }
   | { kind: 'rally'; building: number; x: number; y: number }
   | { kind: 'repair' | 'sell'; building: number }
   | { kind: 'rejeu'; x: number; y: number }
 )
-export type SimEvent = { kind: 'shot' | 'hit' | 'death' | 'placed' | 'built' | 'trained' | 'loot' | 'relic' | 'deposit' | 'heal' | 'rejeu' | 'lowpower' | 'nomoney' | 'underattack' | 'sold' | 'win'; def: number; army: Army; id: number; x: number; y: number; tx: number; ty: number; ticks: number; amount: number } // px
+export type SimEvent = { kind: 'shot' | 'hit' | 'death' | 'placed' | 'built' | 'trained' | 'loot' | 'relic' | 'deposit' | 'heal' | 'rejeu' | 'lowpower' | 'nomoney' | 'underattack' | 'sold' | 'win' | 'bounty' | 'boarded' | 'promoted'; def: number; army: Army; id: number; x: number; y: number; tx: number; ty: number; ticks: number; amount: number } // px. bounty: army is the one paid, def what was destroyed. boarded: army is the new owner, id the vehicle back in service
 
 /** What the view, the AI and missions may use. `src/sim/world.ts` exports `class World implements Sim`. */
 export interface Sim {
@@ -77,6 +82,7 @@ export interface Sim {
   readonly saltLeft: Int32Array // same order as map.salt
   /** Burning ground, px and ticks left. */
   readonly fires?: readonly { x: number; y: number; r: number; left: number }[]
+  readonly hulls?: readonly Hull[]
   readonly relicOwner: Int8Array; readonly wreckTaken: Uint8Array
   ghosts(army: 0 | 1): readonly Ghost[]
   /** True if `army` may see this entity now (fog and stealth). */

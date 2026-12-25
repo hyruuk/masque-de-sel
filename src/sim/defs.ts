@@ -17,8 +17,8 @@ export const DEFS: Def[] = [
   building('forge', 'Forge aux os', 5, 4, 900, 18, 1200, -40, ['chantier'], 'Débloque machines lourdes et troupes d’élite.'),
   building('reliquaire', 'Reliquaire', 4, 4, 1300, 22, 1100, -60, ['forge'], 'Abrite le Masque. Le Rejeu relève tes morts.'),
 
-  unit('pelerin', 'Pèlerins', 'Infanterie', 'dortoir', [], 60, 3, 70, 'chair', 25, 64, 6, [], 'La foule : tromblon, sabre et foi.', gun(9, 260, 1.1, 0, 1500, { lourd: 0.4, pierre: 0.5 }, true, true)),
-  unit('harponneur', 'Harponneurs', 'Infanterie', 'dortoir', [], 110, 4, 80, 'chair', 25, 58, 6, [], 'Percent les blindages, visent aussi le ciel.', gun(26, 320, 2.4, 0, 900, { chair: 0.4, lourd: 2, leger: 1.4 }, true, true)),
+  unit('pelerin', 'Pèlerins', 'Infanterie', 'dortoir', [], 60, 3, 70, 'chair', 25, 64, 6, ['board'], 'La foule : tromblon, sabre et foi.', gun(9, 260, 1.1, 0, 1500, { lourd: 0.4, pierre: 0.5 }, true, true)),
+  unit('harponneur', 'Harponneurs', 'Infanterie', 'dortoir', [], 110, 4, 80, 'chair', 25, 58, 6, ['board'], 'Percent les blindages, visent aussi le ciel.', gun(26, 320, 2.4, 0, 900, { chair: 0.4, lourd: 2, leger: 1.4 }, true, true)),
   unit('fossoyeuse', 'Fossoyeuses', 'Infanterie', 'dortoir', ['chantier'], 180, 6, 90, 'chair', 25, 62, 6, ['heal'], 'Recousent les vivants, et parfois les autres.'),
   unit('veuve', 'Veuves', 'Infanterie', 'dortoir', ['forge'], 230, 6, 85, 'chair', 25, 66, 9, ['stealth'], 'Tireuses d’élite, invisibles tant qu’elles se taisent.', gun(95, 520, 3, 0, 2400, { lourd: 0.25, leger: 0.4, pierre: 0.1 })),
   unit('racleuse', 'Racleuse', 'Véhicules', 'chantier', ['saline'], 700, 10, 900, 'lourd', 105, 78, 4, ['harvest'], 'Racle le sel vif et le rapporte à la Saline.'),

@@ -12,12 +12,12 @@ type Squad = { units: number[]; kind: 'assault' | 'raid'; state: 'march' | 'figh
 type Style = 'rusher' | 'economist' | 'raider'
 type Role = 'scout' | 'loot' | 'relic' | 'squad'
 /** What each level may do. No level gets extra resources. */
-type Skill = { pace: number; harvesters: number; salines: number; phares: number; firstAttack: number; mass: number; counter: number; caution: number; raids: boolean; focus: boolean; relics: number; idle: number; tech: number; party: number; most: number; rest: number } // rest: seconds between attacks // party: most units in the first attack, plus half as many each time
+type Skill = { pace: number; harvesters: number; salines: number; phares: number; firstAttack: number; mass: number; counter: number; caution: number; raids: boolean; focus: boolean; relics: number; idle: number; tech: number; party: number; most: number; rest: number; breath: number } // rest: seconds between attacks // breath: seconds between two recruits // party: most units in the first attack, plus half as many each time
 
 const SKILL: Record<AILevel, Skill> = {
-  mousse: { pace: 4, harvesters: 2, salines: 1, phares: 1, firstAttack: 400, mass: 0.25, counter: 0, caution: 0, raids: false, focus: false, relics: 1, idle: 0.6, tech: 780, party: 5, most: 22, rest: 130 },
-  corsaire: { pace: 2, harvesters: 8, salines: 2, phares: 3, firstAttack: 310, mass: 1, counter: 0.6, caution: 0.55, raids: true, focus: false, relics: 2, idle: 0.08, tech: 260, party: 16, most: 80, rest: 50 },
-  amiral: { pace: 1, harvesters: 10, salines: 3, phares: 4, firstAttack: 150, mass: 1.1, counter: 1, caution: 0.75, raids: true, focus: true, relics: 4, idle: 0, tech: 220, party: 999, most: 95, rest: 25 },
+  mousse: { pace: 4, harvesters: 2, salines: 1, phares: 1, firstAttack: 150, mass: 0.08, counter: 0, caution: 0, raids: false, focus: false, relics: 1, idle: 0.6, tech: 900, party: 4, most: 15, rest: 100, breath: 13 },
+  corsaire: { pace: 2, harvesters: 8, salines: 2, phares: 3, firstAttack: 310, mass: 1, counter: 0.6, caution: 0.55, raids: true, focus: false, relics: 2, idle: 0.08, tech: 260, party: 16, most: 80, rest: 50, breath: 0 },
+  amiral: { pace: 1, harvesters: 10, salines: 3, phares: 4, firstAttack: 150, mass: 1.1, counter: 1, caution: 0.75, raids: true, focus: true, relics: 4, idle: 0, tech: 220, party: 999, most: 95, rest: 25, breath: 0 },
 }
 /** Buildings wanted in this order, before the free choices of midgame. Power is added when needed. */
 const OPENING: Record<Style, string[]> = {
@@ -76,7 +76,7 @@ class Brain implements AI {
   private posts = new Map<number, number[]>() // relic index -> its garrison
   private looters = new Map<number, number>() // unit -> wreck index
   private orders = new Map<number, { key: string; at: number }>()
-  private saving = 0; private lastAttack = 0; private attacks = 0; private alarm = -9999; private nextBuild = 0; private idleUntil = 0
+  private saving = 0; private recruited = -9999; private lastAttack = 0; private attacks = 0; private alarm = -9999; private nextBuild = 0; private idleUntil = 0
   private grave: { x: number; y: number; at: number }[] = []; private lastPos = new Map<number, P>()
   private badSpot = new Map<string, number>(); private rallied = new Set<number>(); private repairs = new Map<number, { hp: number; at: number }>()
   private gridW = 0; private gridH = 0; private grid = new Float64Array(0); private worn = new Float64Array(0)
@@ -353,6 +353,7 @@ class Brain implements AI {
         continue
       }
       if (this.units.length >= skill.most * (tab === 'Infanterie' ? 0.85 : 1)) continue
+      if (now - this.recruited < skill.breath * S) continue
       const def = this.pick(tab)
       if (def < 0) continue
       // money kept for the next building, unless the base is under attack; a trickle of infantry always passes
@@ -361,7 +362,7 @@ class Brain implements AI {
       const machines = tab === 'Infanterie' && this.has('chantier') > 0 && money('Infanterie') > 900 + money('Véhicules') * 0.6 // the crowd must not eat the machines' share
       const broke = this.saving > 0 && (!this.has('saline') || !this.has('nef')) // without a Saline nothing else matters
       const keep = broke ? this.saving : pressed || poor ? 0 : this.saving + (tab === 'Infanterie' && haulers < wanted ? 500 : 0) + (machines ? 500 : 0)
-      if (p.salt >= DEFS[def].cost + keep) this.give({ kind: 'train', def })
+      if (p.salt >= DEFS[def].cost + keep) { this.give({ kind: 'train', def }); this.recruited = now }
     }
   }
   /** The unit that best answers what we have seen, with some variety. */
