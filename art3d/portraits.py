@@ -42,7 +42,7 @@ def finish_picture(src, out, quality=86, grade='none'):
 if bpy is None:
     finish_picture(*sys.argv[1:]); sys.exit()
 
-sys.path.insert(0, "/home/hyruuk/GitHub/perso/masque-de-sel/art3d" if os.path.basename(__file__) == "snap.py" else os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.environ.get('ART3D') or os.path.dirname(os.path.abspath(__file__)))
 import bmesh, openvdb
 from mathutils import Vector, Matrix, noise
 import kit

@@ -341,17 +341,26 @@ def cloth(w, h, loc, mat, yaw=0.0, belly=.2, torn=.2, seed=1, folds=5, sway=0.0,
     return finish(bm, mat, loc, (pitch, 0, yaw), smooth=True, solid=.018)
 
 
-def greatcoat(z1, z0, r1, r0, mat, sway=0.0, split=.5, seed=0, folds=9, ragged=.05, deep=.16, squash=.85):
+def _hang(p, f):
+    import pose; return pose.hang(p, f)
+
+
+def greatcoat(z1, z0, r1, r0, mat, sway=0.0, split=.5, seed=0, folds=9, ragged=.05, deep=.16, squash=.85, vent=9):
     """Coat or mantle hanging from the shoulders: deep folds opening towards a hem that is torn by `ragged`."""
+    if vent == 9 and kit.POSE.get('s') and .7 < z1 < .8 and z0 < .5: vent = .32  # every long coat is slit behind, so that the legs show in turn
     A, B = 60, 14; bm = bmesh.new(); g = []; nz = lambda x, y: noise.noise(Vector((x + seed * 7.3, y, 1.7)))
     for i in range(A + 1):
         th = split + (2 * math.pi - 2 * split) * i / A; tear = ragged * (1.2 * nz(i * .9, 0) + .9 * nz(i * .31, 4)); row = []
         for j in range(B + 1):
             f = j / B; fold = math.sin(th * folds + 1.8 * nz(th * 1.5, f * 1.5)) + .45 * math.sin(th * folds * 2.3 + 3 * nz(th, 8)); rad = (r1 + (r0 - r1) * f ** 1.25) * (1 + deep * (.15 + .85 * f) * fold * .7) + .012 * nz(th * 5, f * 7)
+            if f > vent: gap = .8 * (f - vent) * max(0, 1 - abs(th - math.pi) / 1.6); th2 = th + (gap if i > A / 2 else -gap)
+            else: th2 = th
+            if kit.POSE.get('s') and z1 < .8: rad *= 1 - .3 * max(0, 1 - f * 8)  # the top tucks in under the belt: no slit when the trunk leans
+            if kit.POSE.get('s'): p = Vector((rad * math.cos(th2) * squash + (.03 * (1 - f) ** 2 if z1 < .8 else 0), rad * math.sin(th2), z1 + (z0 - z1) * f + tear * f ** 3)); row.append(bm.verts.new(kit.POSE['s'] and _hang(p, f) if z1 < .8 else p)); continue
             long = min(1, (z1 - z0) * 2.2); rad *= 1 + .1 * long * f * f * kit.wave(th / 6.283 + .1, 2); row.append(bm.verts.new((rad * math.cos(th) * squash - (sway + .04 * long * kit.wave(.15, 2)) * f * f, rad * math.sin(th) + .055 * long * f * f * kit.wave(.68), z1 + (z0 - z1) * f + tear * f ** 3 + .02 * long * f * kit.wave(th / 6.283, 2))))
         g.append(row)
-    for p, q in zip(g, g[1:]): [bm.faces.new((p[j], q[j], q[j + 1], p[j + 1])) for j in range(B)]
-    return finish(bm, mat, smooth=True, solid=.016)
+    for i, (p, q) in enumerate(zip(g, g[1:])): [bm.faces.new((p[j], q[j], q[j + 1], p[j + 1])) for j in range(B) if i != A // 2 or j / B < vent]
+    o = finish(bm, mat, smooth=True, solid=.016); o['cloth'] = 1; return o
 
 
 def flag(w, h, loc, mat, seed=1, tail=.35, ang=math.pi):

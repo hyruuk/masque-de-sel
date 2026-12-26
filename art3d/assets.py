@@ -2,6 +2,7 @@
 import math, random
 from kit import *
 import kit
+import pose_legers as legers
 
 ARMY = 'red'
 
@@ -659,16 +660,17 @@ def rider(loc, army, s=1.0):
 def brulesel(loc, rot=0, army='red'):
     """Flame buggy: two pressure tanks and a burning brazier for a figurehead."""
     g = group('brulesel', loc, rot); iron, dark, brass, paint = M('iron'), M('dark'), M('brass'), M('paint', army)
+    legers.brulesel(g); legers.ground(); legers.rolling(lambda: [wheel(r, .2, (x, y, r)) for x, r in ((-.72, .42), (.72, .36)) for y in (-.66, .66)]); legers.body()
     for x, r in ((-.72, .42), (.72, .36)):
-        for y in (-.66, .66): wheel(r, .2, (x, y, r)); box((r * 1.9, .34, .05), (x, y, 2 * r + .03), paint, bevel=.02)
+        for y in (-.66, .66): box((r * 1.9, .34, .05), (x, y, 2 * r + .03), paint, bevel=.02)
         tube([(x, -.66, r), (x, .66, r)], .06, dark)
     hull(2.5, .95, .48, (.05, 0, .4), M('timber'), solid=.05, sheer=.5); box((1.7, .7, .06), (-.25, 0, .78), iron); [tube([(x, -.5, .86), (x, -.44, .52), (x, 0, .38), (x, .44, .52), (x, .5, .86)], .035, iron) for x in (-.9, -.3, .3)]
     for y in (-.25, .25):
         cyl(.25, .25, .95, (-1.0, y, 1.1), brass if y > 0 else iron, (0, math.pi / 2, 0), 18, .04); ball(.25, (-1.0, y, 1.1), brass if y > 0 else iron, (.5, 1, 1)); ball(.25, (-.05, y, 1.1), brass if y > 0 else iron, (.5, 1, 1)); [ring(.255, .028, (x, y, 1.1), dark, (0, math.pi / 2, 0)) for x in (-.8, -.5, -.2)]
         tube([(0, y, 1.1), (.3, y * 1.5, 1.15), (.7, y * .8, .95), (1.1, 0, .85)], .05, M('leather')); tube([(-1.1, y, 1.05), (-1.25, y, 1.2), (-1.28, y, 1.55)], .055, dark)
-    cyl(.07, .07, .16, (-.5, 0, 1.36), brass); ring(.1, .02, (-.5, 0, 1.52), M('lamp') if False else paint); rider((.2, 0, .82), army, .95); box((.05, .75, .42), (.48, 0, .82), paint, (0, -.35, 0), .02)
-    cyl(.085, .07, .6, (1.0, 0, .74), iron, (0, math.pi / 2, 0), 12); lathe([(.07, 0), (.1, .1), (.15, .2)], (1.55, 0, .74), brass, (0, math.pi / 2, 0)); ball(.055, (1.76, 0, .74), glow('flamehot', '#ffa030', 3.2), sub=1)
-    tube([(1.05, 0, .85), (1.4, 0, 1.0), (1.42, 0, 1.25)], .08, M('bone'), .06); lathe([(.06, 0), (.2, .1), (.25, .3)], (1.42, 0, 1.22), iron); [tube([(1.42 + .24 * math.cos(k * 1.05), .24 * math.sin(k * 1.05), 1.5), (1.42 + .2 * math.cos(k * 1.05), .2 * math.sin(k * 1.05), 1.78)], .02, dark) for k in range(6)]; ring(.2, .022, (1.42, 0, 1.78), dark); flame((1.42, 0, 1.36), .95, 2)
+    cyl(.07, .07, .16, (-.5, 0, 1.36), brass); ring(.1, .02, (-.5, 0, 1.52), M('lamp') if False else paint); legers.brulesel_crew() if legers.live() else rider((.2, 0, .82), army, .95); box((.05, .75, .42), (.48, 0, .82), paint, (0, -.35, 0), .02)
+    kit._parent = legers.brulesel_lance(); cyl(.085, .07, .6, (1.0, 0, .74), iron, (0, math.pi / 2, 0), 12); lathe([(.07, 0), (.1, .1), (.15, .2)], (1.55, 0, .74), brass, (0, math.pi / 2, 0)); ball(.055, (1.76, 0, .74), glow('flamehot', '#ffa030', 3.2), sub=1)
+    kit._parent, size, seed = legers.brulesel_fire(); tube([(1.05, 0, .85), (1.4, 0, 1.0), (1.42, 0, 1.25)], .08, M('bone'), .06); lathe([(.06, 0), (.2, .1), (.25, .3)], (1.42, 0, 1.22), iron); [tube([(1.42 + .24 * math.cos(k * 1.05), .24 * math.sin(k * 1.05), 1.5), (1.42 + .2 * math.cos(k * 1.05), .2 * math.sin(k * 1.05), 1.78)], .02, dark) for k in range(6)]; ring(.2, .022, (1.42, 0, 1.78), dark); flame((1.42, 0, 1.36), size, seed); legers.body()
     cyl(.018, .014, .9, (-1.1, .0, 1.3), dark, seg=6, bevel=0); pennant(.6, .32, (-1.1, 0, 2.05), M('cloth', army)); crate((-1.05, 0, .82), .28)
     return g
 
@@ -676,70 +678,85 @@ def brulesel(loc, rot=0, army='red'):
 def corne(loc, rot=0, army='red'):
     """A fog horn the size of a boat, on wheels, with its bellows."""
     g = group('corne', loc, rot); iron, dark, brass, paint = M('iron'), M('dark'), M('brass'), M('paint', army)
-    for x in (-.95, -.1, .8):
-        for y in (-.72, .72): wheel(.36, .2, (x, y, .36))
-        tube([(x, -.7, .36), (x, .7, .36)], .06, dark)
+    legers.corne(g); legers.ground(); legers.rolling(lambda: [wheel(.36, .2, (x, y, .36)) for x in (-.95, -.1, .8) for y in (-.72, .72)]); [tube([(x, -.7, .36), (x, .7, .36)], .06, dark) for x in (-.95, -.1, .8)]; legers.body()
     hull(2.9, 1.2, .55, (0, 0, .42), M('timber'), solid=.05, sheer=.45); box((2.2, .95, .07), (-.25, 0, .88), iron); [box((2.5, .3, .05), (-.05, y, .78), paint, bevel=.02) for y in (-.72, .72)]; rivets((-1.2, -.84, .84), (1.1, -.84, .84), 9, r=.024); rivets((-1.2, .84, .84), (1.1, .84, .84), 9, r=.024)
     q = (0, math.pi / 2 - .5, 0); p = (-.55, 0, 1.12); prof = [(.13, 0), (.14, .5), (.18, .9), (.26, 1.25), (.4, 1.55), (.62, 1.78), (.86, 1.9)]
-    lathe(prof, p, brass, q, 32, .04); dx, dz = math.cos(.5), math.sin(.5); ring(.86, .045, (p[0] + 1.9 * dx, 0, p[2] + 1.9 * dz), iron, q)
+    kit._parent = legers.corne_horn(p); lathe(prof, p, brass, q, 32, .04); dx, dz = math.cos(.5), math.sin(.5); ring(.86, .045, (p[0] + 1.9 * dx, 0, p[2] + 1.9 * dz), iron, q)
     for r, h in ((.165, .5), (.2, .9), (.29, 1.25), (.44, 1.55)): ring(r, .03, (p[0] + h * dx, 0, p[2] + h * dz), M('bone'), q)
     ball(.17, (p[0] + 1.45 * dx, 0, p[2] + 1.45 * dz), dark, sub=2); [tube([(p[0] + 1.75 * dx, 0, p[2] + 1.75 * dz), (p[0] + 1.75 * dx - dz * .6 * math.cos(a), .6 * math.sin(a), p[2] + 1.75 * dz + dx * .6 * math.cos(a))], .03, dark) for a in (0, 1.57, 3.14, 4.71)]
+    legers.body(); squeeze = legers.corne_bellows(); fold = lambda x: -.67 + (x + .67) * squeeze
     for y in (-.32, .32): tube([(.0, y, .9), (.15, y * .7, 1.3), (.25, y * .4, 1.52)], .07, iron); tube([(.65, y, .9), (.6, y * .9, 1.4), (.62, y * .8, 1.6)], .06, iron)
-    for k in range(7): box((.075, .68 - .06 * (k % 2), .6 - .06 * (k % 2)), (-1.18 + k * .085, 0, .95), M('cloth', army) if k % 2 == 0 else M('leather'), bevel=.02)
-    box((.06, .8, .72), (-1.26, 0, .92), M('timber')); tube([(-1.26, 0, 1.6), (-1.45, 0, 1.75), (-1.5, .3, 1.75)], .03, brass); rider((-.75, -.42, .9), army, .85); lantern((1.15, 0, .95), 1.0); crate((-.3, .3, .92), .25)
+    for k in range(7): box((.075, .68 - .06 * (k % 2), .6 - .06 * (k % 2)), (fold(-1.18 + k * .085), 0, .95), M('cloth', army) if k % 2 == 0 else M('leather'), bevel=.02)
+    box((.06, .8, .72), (fold(-1.26), 0, .92), M('timber')); legers.corne_crew() if legers.live() else (tube([(-1.26, 0, 1.6), (-1.45, 0, 1.75), (-1.5, .3, 1.75)], .03, brass), rider((-.75, -.42, .9), army, .85)); lantern((1.15, 0, .95), 1.0); crate((-.3, .3, .92), .25)
     skull((1.42, 0, .78), .42); cyl(.018, .014, .9, (-1.2, .35, 1.4), dark, seg=6, bevel=0); pennant(.6, .3, (-1.2, .35, 2.15), M('cloth', army))
     return g
 
 
 def bombarde(loc, rot=0, army='red', deployed=False):
     """Siege mortar on a hull carriage. Deployed, it stands on anchored legs with its mouth to the sky."""
-    g = group('bombarde', loc, rot); iron, dark, brass, paint = M('iron'), M('dark'), M('brass'), M('paint', army)
-    for y in (-.8, .8): track(2.8, y); box((2.9, .52, .06), (0, y, .62), paint, bevel=.02); rivets((-1.3, y * 1.24, .69), (1.3, y * 1.24, .69), 10, r=.026)
+    g = group('bombarde', loc, rot); iron, dark, brass, paint = M('iron'), M('dark'), M('brass'), M('paint', army); from forms import flag; import pose_lourds as LD; LD.start('bombarde-ancre' if deployed else 'bombarde', army, True)
+    for y in (-.8, .8): track(2.8, y)
+    LD.at('hull', (-.1, 0, .5))
+    for y in (-.8, .8): box((2.9, .52, .06), (0, y, .62), paint, bevel=.02); rivets((-1.3, y * 1.24, .69), (1.3, y * 1.24, .69), 10, r=.026)
     hull(3.3, 1.35, .62, (.05, 0, .36), M('timber'), solid=.06, sheer=.35); box((2.5, 1.05, .08), (-.2, 0, .9), iron); [tube([(x, -.72, .95), (x, -.6, .55), (x, -.3, .36)], .05, iron) or tube([(x, .72, .95), (x, .6, .55), (x, .3, .36)], .05, iron) for x in (-1.1, -.4, .3, 1.0)]
     t = 1.15 if deployed else .5; bx, bz = (-.35, 1.25) if deployed else (-.45, 1.25); q = (0, math.pi / 2 - t, 0); at = lambda h: (bx + h * math.cos(t), 0, bz + h * math.sin(t))
+    LD.at('gun', (bx, 0, bz), (-math.cos(t), 0, -math.sin(t)))
     lathe([(0, -.3), (.3, -.22), (.4, 0), (.4, .45), (.36, .8), (.37, 1.15), (.47, 1.38), (.46, 1.46), (.33, 1.44), (.31, .9)], (bx, 0, bz), iron, q, 28, .03); cyl(.3, .3, .02, at(.95), M('dark'), q)
     for h, r in ((.02, .42), (.42, .42), (.8, .385), (1.36, .48)): ring(r, .045, at(h), brass, q)
     for k in range(8): a = k * .785; r = .43; cyl(.07, 0, .26, (at(1.45)[0] - math.sin(t) * r * math.cos(a), r * math.sin(a), at(1.45)[2] + math.cos(t) * r * math.cos(a)), M('bone'), q, 6, 0)
+    LD.at('hull')
     for y in (-.5, .5): plate([(-.55, 0), (.5, 0), (.2, .62), (-.15, .62)], .1, (-.3, y - .05, .95), paint, bevel=.02); cyl(.13, .13, .12, (-.3, y + (.1 if y > 0 else .02), 1.35), brass, (math.pi / 2, 0, 0), 14)
     for sx in (-1, 1):
         for y in (-1, 1):  # anchored legs
+            LD.at('ground' if deployed else 'hull')
             if deployed: tube([(sx * 1.05, y * .7, .85), (sx * 1.45, y * 1.25, .8), (sx * 1.6, y * 1.5, .05)], .075, iron); tube([(sx * 1.6 - .18, y * 1.5 - .18 * y, .15), (sx * 1.62, y * 1.52, .0), (sx * 1.6 + .18, y * 1.5 + .18 * y, .15)], .06, dark); chain((sx * 1.0, y * .8, .75), (sx * 1.6, y * 1.5, .3), 7, dark, .1)
             else: tube([(sx * 1.05, y * .7, .85), (sx * 1.35, y * .86, 1.25), (sx * .95, y * .9, 1.1)], .07, iron)
+    LD.at('load', (-1.35, 0, 1.0))
     for k in range(3): ball(.17, (-1.35, -.3 + k * .3, 1.1), dark, sub=3)
-    box((.4, 1.05, .16), (-1.35, 0, .94), M('timber')); rider((-.95, -.35, .95), army, .85); lantern((1.35, 0, 1.0), 1.0); barrel((-.95, .4, .95), .14, .34); cyl(.018, .014, 1.0, (-1.45, .4, 1.0), dark, seg=6, bevel=0); pennant(.65, .34, (-1.45, .4, 1.9), M('cloth', army)); tube([(1.3, .3, .8), (1.8, .2, .8), (2.0, 0, 1.15)], .08, M('bone'), .02); tube([(1.3, -.3, .8), (1.8, -.2, .8), (2.0, 0, 1.15)], .08, M('bone'), .02)
+    LD.at('hull'); box((.4, 1.05, .16), (-1.35, 0, .94), M('timber'))
+    if LD.on(): LD.crew((-1.02, -.45, 1.2), 0); LD.crew((-1.02, .46, 1.14), 1)
+    else: rider((-.95, -.35, .95), army, .85); barrel((-.95, .4, .95), .14, .34)
+    lantern((1.35, 0, 1.0), 1.0); LD.at('mast', (-1.45, .4, 1.0)); cyl(.018, .014, 1.0, (-1.45, .4, 1.0), dark, seg=6, bevel=0); flag(.75, .41, (-1.45, .4, 1.9), M('cloth', army), 2, ang=LD.whip()) if LD.on() else pennant(.65, .34, (-1.45, .4, 1.9), M('cloth', army)); LD.at('hull'); tube([(1.3, .3, .8), (1.8, .2, .8), (2.0, 0, 1.15)], .08, M('bone'), .02); tube([(1.3, -.3, .8), (1.8, -.2, .8), (2.0, 0, 1.15)], .08, M('bone'), .02)
     return g
 
 
 def penitent(loc, rot=0, army='red', step=None):
-    """Light walker in a monk's cowl, chained to its own ballast, two blades for arms."""
-    g = group('penitent', loc, rot, 1.05); iron, dark, brass, cloth = M('iron'), M('dark'), M('brass'), M('cloth', army); walk = kit.POSE['mode'] == 'walk'; ph = kit.POSE['f']; a = 2 * math.pi * ph; bob = -.03 - .05 * math.cos(2 * a - .6) if walk else 0
+    """Tall walker in a monk's cowl, chained to its own ballast, two blades for arms, the right one a great sabre. Poses and joints: pose_penitent.py."""
+    import pose_penitent as Q
+    g = group('penitent', loc, rot, 1.05); iron, dark, brass, cloth, bone = M('iron'), M('dark'), M('brass'), M('cloth', army), M('bone'); s_ = Q.rig(); mid = lambda p, q, d=0: tuple((p + q) / 2 + Vector((0, 0, d))); eye = dark if s_.get('dim') else M('lamp'); cx, cy, cz = s_['cloth']
     for s in (-1, 1):
-        x_, up = gait(ph + (0 if s < 0 else .5)) if walk else (-s * .5, 0); f = .4 * x_; up *= .34; hip, knee, hock, ank = (-.05, s * .3, 1.2), (f * .5 + .42, s * .45, .95 + up * .5), (f - .28, s * .45, .5 + up), (f + .02, s * .45, .13 + up)
-        tube([hip, tuple((p + q) / 2 for p, q in zip(hip, knee)), knee], .15, dark, .12); tube([knee, tuple((p + q) / 2 for p, q in zip(knee, hock)), hock], .11, iron, .08); tube([hock, tuple((p + q) / 2 for p, q in zip(hock, ank)), ank], .08, dark, .09); ball(.14, knee, brass, sub=2); ball(.1, hock, iron, sub=2)
-        for d in (-.12, .0, .12): tube([(f, s * .45 + d * .4, .1 + up), (f + .2, s * .45 + d, .14 + up), (f + .38, s * .45 + d * 1.5, up)], .055, iron, .015)
-        box((.3, .2, .08), (f - .04, s * .45, up), dark, bevel=.03); tube([(hip[0] - .1, s * .36, 1.2), (f * .6 - .05, s * .52, .9), (f - .2, s * .5, .55 + up)], .03, brass)
-    b = inner(1, (0, -.06 * kit.wave(), 1.1 + bob)); b.rotation_euler = (.07 * kit.wave(), .05 + .05 * kit.wave(.1, 2) if walk else 0, -.13 * kit.wave(.25)); inner(1, (0, 0, -1.1)); box((.5, .62, .3), (-.05, 0, 1.1), dark, bevel=.07); ball(.46, (.02, 0, 1.75), iron, (.92, 1.12, .95), 3)
-    for k in range(4): [tube([(-.2, s * .5, 1.55 + k * .14), (.25, s * .46, 1.5 + k * .14), (.47, s * .06, 1.42 + k * .14)], .04, M('bone'), .025) for s in (-1, 1)]
-    cyl(.16, .16, .05, (.4, 0, 1.45), M('lamp'), (0, math.pi / 2, 0), 12)
-    # Cowl over a caged skull; mantle hanging down the back.
-    coat(2.32, 1.42, .13, .6, cloth, .18, .72, 3); ball(.27, (.1, 0, 2.28), cloth, (1.15, .95, 1.05), 3); ball(.2, (.24, 0, 2.22), dark, (.9, .85, 1.0), 2); ball(.15, (.32, 0, 2.18), M('bone'), (.75, .85, 1.2), 2); [ball(.035, (.43, s * .055, 2.23), M('lamp'), sub=1) for s in (-1, 1)]; cyl(.27, .015, .62, (.06, 0, 2.3), cloth, (0, -.75, 0), 14, .02)
-    for z in (2.08, 2.18): ring(.21, .018, (.24, 0, z), dark)
+        hip, knee, hock, ank, R = s_['legs'][s]; at = lambda *v: tuple(ank + R @ Vector(v))
+        tube([tuple(hip), mid(hip, knee), tuple(knee)], .17, dark, .13); tube([tuple(knee), mid(knee, hock), tuple(hock)], .13, bone, .09); tube([tuple(hock), mid(hock, ank), tuple(ank)], .09, dark, .1); ball(.16, tuple(knee), brass, sub=2); ball(.11, tuple(hock), iron, sub=2)
+        for d in (-.12, .0, .12): tube([at(-.02, d * .4, -.03), at(.2, d, .01), at(.42, d * 1.6, -.12)], .06, iron, .015)
+        Q.frame(Matrix.Translation(ank) @ R.to_4x4(), g); box((.32, .22, .09), (-.04, 0, -.12), dark, bevel=.03); kit._parent = g; tube([tuple(hip + Vector((-.12, s * .06, 0))), mid(hip, hock), tuple(hock + Vector((.0, s * .06, .05)))], .03, brass)
+    Q.frame(s_['H'], g); box((.5, .62, .3), (-.05, 0, 1.1), dark, bevel=.07); back = s_['H'].to_3x3().inverted(); by = back @ Vector((cx, cy, cz)); down = back @ Vector((0, 0, -1)) + Vector((0, 0, 1))
+    for k, (x, y, w, L) in enumerate(((.24, .0, .34, .8), (-.3, -.17, .3, .95), (-.32, .16, .32, .85), (-.05, -.36, .24, .6), (-.05, .36, .24, .65))): Q.rag((x, y, 1.2), w, L, by * 1.5 + down * L * .9, cloth, k)
+    c = Q.frame(s_['C'], g); ball(.46, (.02, 0, 1.75), iron, (.92, 1.12, .95), 3); tube([(-.04, 0, 1.15), (-.06, 0, 1.4), (0, 0, 1.6)], .24, dark, .3)
+    for k in range(4): [tube([(-.2, s * .5, 1.55 + k * .14), (.25, s * .46, 1.5 + k * .14), (.47, s * .06, 1.42 + k * .14)], .04, bone, .025) for s in (-1, 1)]
+    cyl(.16, .16, .05, (.4, 0, 1.45), eye, (0, math.pi / 2, 0), 12); back = s_['C'].to_3x3().inverted(); by = back @ Vector((cx, cy, cz)); Q.flow(coat(2.3, 1.24, .2, .74, cloth, .16, .78, 3), 2.0, .85, by * 1.3)
     ring(.42, .05, (0, 0, 1.98), dark, (0, .15, 0)); chain((-.35, -.45, 1.9), (.42, .2, 1.45), 9, iron, .02, .06); chain((-.35, .45, 1.9), (.42, -.2, 1.45), 9, iron, .02, .06)
-    for s in (-1, 1):  # arms swing against the legs; long curved blades
-        sw = s * .26 * math.cos(a) if walk else s * .12; sh, el, ha = (0, s * .55, 1.92), (-.1 + sw * .5, s * .88, 1.5), (.35 + sw, s * .84, 1.25); ball(.2, sh, M('paint', army), (1.1, 1, .85), 3); tube([sh, tuple((p + q) / 2 for p, q in zip(sh, el)), el], .11, dark, .09); tube([el, tuple((p + q) / 2 for p, q in zip(el, ha)), ha], .09, iron, .1); ball(.12, el, brass, sub=2)
-        plate([(-.2, -.08), (.35, -.12), (.95, .0), (1.3, .26), (.8, .15), (.3, .12), (-.2, .08)], .045, (ha[0], s * .84, ha[2]), worn('blade', '#b9b4b8', .85, .28, '#ffffff', .9, .15, .05), (0, .28, 0), .008); box((.16, .14, .22), (ha[0] - .05, s * .84 + .02, ha[2] - .1), brass, bevel=.03)
-    for k in range(4): x, y = -.42 - .06 * (k % 2), -.24 + k * .16; cyl(.035, .03, .2 + .06 * (k % 2), (x, y, 1.98), M('bone'), seg=6, bevel=0); ball(.035, (x, y, 2.25 + .06 * (k % 2)), M('lamp'), (.8, .8, 1.5), 1)
-    ball(.2, (-.95, .12, .2 - bob), dark, sub=3); chain((-.3, .0, 1.05), (-.88, .1, .38), 10, iron, .12, .055)
+    for k in range(4): x, y = -.42 - .06 * (k % 2), -.24 + k * .16; cyl(.035, .03, .2 + .06 * (k % 2), (x, y, 1.98), bone, seg=6, bevel=0); ball(.035, (x, y, 2.25 + .06 * (k % 2)), eye, (.8, .8, 1.5), 1)
+    # Cowl over a caged skull.
+    Q.frame(s_['N'], g); ball(.27, (.1, 0, 2.28), cloth, (1.15, .95, 1.05), 3); ball(.2, (.24, 0, 2.22), dark, (.9, .85, 1.0), 2); ball(.15, (.32, 0, 2.18), bone, (.75, .85, 1.2), 2); [ball(.035, (.43, s * .055, 2.23), eye, sub=1) for s in (-1, 1)]; cyl(.27, .015, .62, (.06, 0, 2.3), cloth, (0, -.75, 0), 14, .02)
+    for z in (2.08, 2.18): ring(.21, .018, (.24, 0, z), dark)
+    kit._parent = g
+    for s in (-1, 1):  # arms, long curved blades, loose chains at the elbows
+        sh, el, ha, B = s_['hold'][s]; ball(.23, tuple(sh), M('paint', army), (1.1, 1, .85), 3); tube([tuple(sh), mid(sh, el), tuple(el)], .125, dark, .1); tube([tuple(el), mid(el, ha), tuple(ha)], .1, iron, .11); ball(.13, tuple(el), brass, sub=2); q, w = (1.55, 1.45) if s < 0 else (1.0, 1.0)
+        Q.frame(B, g); plate([(x * q, z * w) for x, z in ((-.2, -.08), (.35, -.12), (.95, .0), (1.3, .26), (.8, .15), (.3, .12), (-.2, .08))], .05, (0, -.025, 0), worn('blade', '#b9b4b8', .85, .28, '#ffffff', .9, .15, .05), bevel=.008); box((.16, .16, .3 * w), (-.05, 0, -.1), brass, bevel=.03); kit._parent = g
+        if not s_.get('dim'): Q.dangle(el, .75, s_['swing'], iron)
+    x, y = s_['ball']; ball(.24, (x, y, .22), dark, sub=3); p = s_['H'] @ Vector((-.3, 0, 1.05)); chain(tuple(p), (x + .1, y, .42), 11, iron, .14, .06)
+    if s_.get('smear'): Q.smear(s_, s_['smear'])
+    if s_.get('oil'): r = s_['oil']; o = ball(1, (.55, .05, .01), worn('oil', '#2a0608', 0, .5, None, 0, 0, 0), (1.45 * r, 1.05 * r, .02), 3); o.name = 'oil'
     return g
 
 
 def goeland(loc, rot=0, army='red', z=4.0):
     """Hunting glider: finger bones, sailcloth, a gull's skull. The model floats at `z`, its shadow lies on the ground."""
     g = group('goeland', loc, rot); h = inner(1, (0, 0, z)); bone, dark, cloth, linen = M('bone'), M('dark'), M('cloth', army), worn('linen', '#d8c8b2', 0, .95, None, 0, 0, 0, None, bump=.6, vary=.35, stain='#8a705c')
-    tube([(.95, 0, .05), (.2, 0, .12), (-.7, 0, .05), (-1.25, 0, .12)], .1, bone, .035); [tube([(x, -.17, -.02), (x, 0, -.2), (x, .17, -.02)], .028, bone) for x in (.5, .3, .1, -.1, -.3)]
+    jump = legers.gull(h); tube([(.95, 0, .05), (.2, 0, .12), (-.7, 0, .05), (-1.25, 0, .12)], .1, bone, .035); [tube([(x, -.17, -.02), (x, 0, -.2), (x, .17, -.02)], .028, bone) for x in (.5, .3, .1, -.1, -.3)]
     for s in (-1, 1):
-        root, elbow, tip = Vector((.45, s * .1, .1)), Vector((.72, s * .95, .42 + .14 * kit.wave())), Vector((-.15, s * 2.05, .22 + .46 * kit.wave(-.1))); tube([tuple(root), tuple((root + elbow) / 2 + Vector((.08, 0, .06))), tuple(elbow)], .06, bone, .05); tube([tuple(elbow), tuple((elbow + tip) / 2 + Vector((.12, 0, .06))), tuple(tip)], .05, bone, .015)
-        ends = [Vector((-.7, s * .12, .02)), Vector((-.72, s * .62, .12)), Vector((-.62, s * 1.1, .16)), Vector((-.5, s * 1.6, .18)), tip]; starts = [root, root.lerp(elbow, .6), elbow, elbow.lerp(tip, .25), tip]
+        root = Vector((.45, s * .1, .1)); elbow, tip, ends = legers.wing(s, root); tube([tuple(root), tuple((root + elbow) / 2 + Vector((.08, 0, .06))), tuple(elbow)], .06, bone, .05); tube([tuple(elbow), tuple((elbow + tip) / 2 + Vector((.12, 0, .06))), tuple(tip)], .05, bone, .015)
+        starts = [root, root.lerp(elbow, .6), elbow, elbow.lerp(tip, .25), tip]
         for p, q in zip(starts[1:4], ends[1:4]): tube([tuple(p), tuple((p + q) / 2 + Vector((0, 0, .08))), tuple(q)], .03, bone, .012)
         for k in range(4):  # membranes sag between the fingers, trailing edge scalloped
             bm = bmesh.new(); G = []
@@ -749,9 +766,9 @@ def goeland(loc, rot=0, army='red', z=4.0):
                 for j in range(6): bm.faces.new((G[i][j], G[i + 1][j], G[i + 1][j + 1], G[i][j + 1]))
             finish(bm, cloth if k in (1, 3) else linen, smooth=True, solid=.015)
         tube([(-1.0, 0, .1), (-1.35, s * .22, .14), (-1.6, s * .38, .16)], .025, bone, .01); plate([(0, 0), (.62, .0), (.5, .3)], .015, (-1.0, 0, .12), cloth, (math.pi / 2, 0, math.pi - s * .1 if s > 0 else math.pi + .5), 0)
-        cyl(.04, .035, .6, (.35, s * .24, -.1), M('iron'), (0, math.pi / 2, 0), 8, 0); cyl(.05, .05, .1, (.9, s * .24, -.1), M('brass'), (0, math.pi / 2, 0), 8, 0)
+        back = jump[s > 0]; cyl(.04, .035, .6, (.35 - back, s * .24, -.1), M('iron'), (0, math.pi / 2, 0), 8, 0); cyl(.05, .05, .1, (.9 - back, s * .24, -.1), M('brass'), (0, math.pi / 2, 0), 8, 0)
     ball(.17, (1.0, 0, .12), bone, (1.25, .85, .9), 3); tube([(1.1, 0, .12), (1.38, 0, .1), (1.52, 0, -.02)], .085, bone, .012); [ball(.05, (1.08, s * .12, .16), dark, sub=1) for s in (-1, 1)]
-    box((.55, .2, .14), (-.15, 0, .18), M('leather'), bevel=.05); ball(.095, (.22, 0, .3), cloth, sub=2); lantern((-.55, 0, -.2), .8)
+    legers.gull_pilot() if legers.live() else (box((.55, .2, .14), (-.15, 0, .18), M('leather'), bevel=.05), ball(.095, (.22, 0, .3), cloth, sub=2)); kit._parent = legers.gull_lamp(); lantern((-.55, 0, -.2), .8)
     return g
 
 
