@@ -90,7 +90,7 @@ class Brain implements AI {
   private firm: boolean
   /** firm: never gives up before the last building, for missions, where the story decides. */
   constructor(army: 0 | 1, level: AILevel, seed: number, firm = false) {
-    this.firm = firm;     this.me = army; this.foe = army === 0 ? 1 : 0; this.skill = { ...SKILL[level] }; if (firm) this.skill.sites = 0 // missions are written for the bases they start with
+    this.firm = firm;     this.me = army; this.foe = army === 0 ? 1 : 0; this.skill = { ...SKILL[level] }; if (firm) { this.skill.sites = 0; if (level === 'mousse') this.skill.harvesters = 2 } // missions are written for the bases they start with: no Comptoir, no growing village, no strolls
     this.seed = (seed * 2654435761 + 12345) >>> 0
     const styles: Style[] = ['rusher', 'economist', 'raider']
     this.style = styles[((seed % 3) + 3) % 3]
@@ -336,7 +336,7 @@ class Brain implements AI {
     if (p.salt > 3500 && this.has('chantier') < 2 && can('chantier')) return powered('chantier')
     if (p.salt > 3000 && this.has('dortoir') < 2 && can('dortoir')) return powered('dortoir')
     // The gentle levels have more salt than soldiers: their village grows, one harmless house at a time.
-    if (skill.breath && p.salt > 2500 && now > Math.max(210 * S, this.nextHut)) {
+    if (skill.breath && !this.firm && p.salt > 2500 && now > Math.max(210 * S, this.nextHut)) {
       this.nextHut = now + (60 + this.rnd() * 50) * S; const beds = this.has('dortoir'), stills = this.has('condenseur')
       if (beds < 4 && beds <= stills && can('dortoir')) return powered('dortoir'); if (stills < 5 && can('condenseur')) return D.condenseur; if (beds < 4 && can('dortoir')) return powered('dortoir')
     }
@@ -686,7 +686,7 @@ class Brain implements AI {
   }
   /** The gentle levels: soldiers go for a walk in pairs from house to house, stop, look around, and take turns. Never outside the base; an alarm ends it. */
   private stroll(): void {
-    const { skill } = this, now = this.sim.tick; if (!skill.breath) return
+    const { skill } = this, now = this.sim.tick; if (!skill.breath || this.firm) return
     const free = (w: { units: number[] }) => { for (const id of w.units) if (this.roles.get(id) === 'stroll') { this.roles.delete(id); this.orders.delete(id) } }
     for (const w of this.strolls) w.units = w.units.filter(id => this.own.has(id) && this.roles.get(id) === 'stroll')
     if (now - this.alarm < 12 * S || !this.buildings.length || this.yields) { for (const w of this.strolls) free(w); this.strolls = []; return }
