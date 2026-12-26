@@ -30,5 +30,8 @@ export const DEFS: Def[] = [
   unit('penitent', 'Pénitent', 'Véhicules', 'chantier', ['forge'], 640, 9, 600, 'lourd', 75, 142, 7, ['rage'], 'Plus il souffre, plus il frappe.', gun(55, 110, 1.1, 40, 3000, { chair: 1.3, pierre: 1.2 })),
   unit('goeland', 'Goéland', 'Véhicules', 'chantier', ['forge'], 480, 7, 180, 'leger', 60, 300, 11, [], 'Planeur de chasse, voit tout, casse vite.', gun(16, 280, 0.7, 0, 2000, { lourd: 0.7, pierre: 0.3 }, true, true), { air: true }),
   unit('ossuaire', 'Ossuaire', 'Véhicules', 'chantier', ['forge', 'reliquaire'], 1900, 20, 2400, 'lourd', 125, 74, 8, ['feast'], 'Colosse. Les morts autour de lui le réparent.', gun(95, 430, 2.2, 95, 1100, { pierre: 1.3 })),
+  // Kept last: ids are places in this list.
+  unit('arche', 'Arche', 'Véhicules', 'chantier', [], 1500, 18, 1200, 'lourd', 100, 88, 8, ['settle'], 'Une petite Nef sur chenilles. Mène-la près d’un champ de sel : elle s’y déplie en Comptoir.'),
+  { ...building('comptoir', 'Comptoir', 5, 4, 1500, 5, 1900, 15, [], 'Une base de plus : on bâtit autour, on y livre le sel.'), tab: '', sight: 13 },
 ]
 export const D = Object.fromEntries(DEFS.map((d, i) => [d.id, i])) as Record<string, number>

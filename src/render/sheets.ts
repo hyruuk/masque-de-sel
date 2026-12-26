@@ -17,7 +17,7 @@ interface Index { [name: string]: { file?: string; size: number; scale: number; 
 interface Job { url: string; sets: string[]; old: boolean; crop?: number[]; wanted: boolean; state: 'far' | 'asked' | 'here' | 'on'; bits: Pixels | null; source: TextureSource | null; row: number; tries: number; done: Promise<void>; end: () => void; use: (s: TextureSource) => void }
 
 /** Until a model exists, or while it is on its way, its closest kin stands in. */
-const KIN: Record<string, string> = { fossoyeuse: 'pelerin', veuve: 'harponneur', harponneur: 'pelerin', brulesel: 'carene', corne: 'carene', bombarde: 'carene', penitent: 'carene', ossuaire: 'carene', carene: 'skiff', racleuse: 'skiff', goeland: 'skiff', chantier: 'saline', forge: 'dortoir', reliquaire: 'condenseur' }
+const KIN: Record<string, string> = { fossoyeuse: 'pelerin', veuve: 'harponneur', harponneur: 'pelerin', brulesel: 'carene', corne: 'carene', bombarde: 'carene', penitent: 'carene', ossuaire: 'carene', carene: 'skiff', racleuse: 'skiff', arche: 'racleuse', comptoir: 'saline', goeland: 'skiff', chantier: 'saline', forge: 'dortoir', reliquaire: 'condenseur' }
 /** Needed by the first minutes of any game, with the buildings and the ground's furniture. The rest comes behind, in this order. */
 const FIRST = ['pelerin-red', 'harponneur-red', 'skiff-red', 'racleuse-red'], THEN = [/^(pelerin|harponneur)-teal/, /^(skiff|racleuse)-teal/, /-(tir|repos|racle)-/, /-(chute|ventre|poitrine|gorge|mort[a-z]*)-/, /^carene/]
 const PLAIN: Look = { mid: 0.6, walk: 1, pace: 9, heads: 16, scale: 1, top: 2.4, guns: [[0.8, 0, 1]], remains: 'epave-leger' }
