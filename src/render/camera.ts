@@ -10,7 +10,7 @@ const GESTURE = 220 // ms without an event that end a trackpad gesture
 /** Moves the camera from held keys, screen edges, the wheel and the trackpad. Speed is per second of display time and starts and stops softly, so steps are even at any frame rate. */
 export class Rig {
   /** Held directions, -1 to 1. */ private vx = 0; private vy = 0
-  /** The player's setting: 1 = as made. */ speed = 1
+  /** The player's setting: 1 = as made. */ speed = 1; /** Faster on a larger map, 1 to 1.4. */ wide = 1
   private aim = 0; private pivot: { p: Point; x: number; y: number } | null = null // zoom under way: where to, and the ground point that must stay under the pointer
   private mouse: Point | null = null; private beyond: { x: number; y: number; t: number } | null = null; private pad = -1e9
   private aside = false; private wait = 0; private held = 0 // `held` = seconds against an edge; pointer over the side bar: only the very edge of the window scrolls, and only if the hand stays there
@@ -25,11 +25,11 @@ export class Rig {
     const ticks = (e as unknown as { wheelDeltaY?: number }).wheelDeltaY ?? 0, notch = e.deltaMode !== 0 || (e.deltaX === 0 && ticks !== 0 && ticks % 120 === 0), going = e.timeStamp - this.pad < GESTURE
     if (e.ctrlKey || e.metaKey) { this.zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.011), p, true); return }
     if (notch && !going) { this.zoom(Math.exp((e.deltaMode ? -Math.sign(e.deltaY) : Math.max(-3, Math.min(3, ticks / 120))) * 0.16), p); return }
-    this.pad = e.timeStamp; this.pivot = null; const q = Math.max(1, this.speed) / this.cam.zoom; this.cam.x += e.deltaX * q; this.cam.y += e.deltaY * q; this.stage.clamp()
+    this.pad = e.timeStamp; this.pivot = null; const q = (Math.max(1, this.speed) * this.wide) / this.cam.zoom; this.cam.x += e.deltaX * q; this.cam.y += e.deltaY * q; this.stage.clamp()
   }
   /** `now` = follow the fingers; otherwise glide there. */
   zoom(k: number, p: Point, now = false) {
-    const g = this.stage.ground(p), z = this.cam.zoom; if (!this.pivot || Math.hypot(this.pivot.p.x - p.x, this.pivot.p.y - p.y) > 4) { this.pivot = { p, x: g.x, y: g.y * this.k }; this.aim = Math.max(0.2, Math.min(1.6, (this.aim && this.zooming ? this.aim : z) * k)) } else this.aim = Math.max(0.2, Math.min(1.6, this.aim * k))
+    const g = this.stage.ground(p), z = this.cam.zoom; if (!this.pivot || Math.hypot(this.pivot.p.x - p.x, this.pivot.p.y - p.y) > 4) { this.pivot = { p, x: g.x, y: g.y * this.k }; this.aim = Math.max(0.18, Math.min(1.6, (this.aim && this.zooming ? this.aim : z) * k)) } else this.aim = Math.max(0.18, Math.min(1.6, this.aim * k))
     this.zooming = true; if (now) this.near(1)
   }
   private zooming = false
@@ -47,7 +47,7 @@ export class Rig {
     else if (edges) { if (m) { if (m.x <= EDGE) dx--; else if (m.x >= innerWidth - EDGE) dx++; if (m.y <= EDGE) dy--; else if (m.y >= innerHeight - EDGE) dy++ } else if (o && document.hasFocus() && (o.t -= dt) > 0) { dx += o.x; dy += o.y } }
     this.held = dx || dy ? this.held + dt : 0; const f = push(this.held, boxing); dx = kx || Math.max(-1, Math.min(1, dx)) * f; dy = ky || Math.max(-1, Math.min(1, dy)) * f; const l = Math.max(1, Math.hypot(dx, dy)), e = Math.exp(-dt * EASE), ux = dx / l, uy = dy / l
     // Exact path of a speed that glides towards what is asked, whatever the time between two frames
-    const run = (v: number, u: number): [number, number] => [u + (v - u) * e, u * dt + ((v - u) * (1 - e)) / EASE], [vx, mx] = run(this.vx, ux), [vy, my] = run(this.vy, uy), s = (SPEED * this.speed) / this.cam.zoom
+    const run = (v: number, u: number): [number, number] => [u + (v - u) * e, u * dt + ((v - u) * (1 - e)) / EASE], [vx, mx] = run(this.vx, ux), [vy, my] = run(this.vy, uy), s = (SPEED * this.speed * this.wide) / this.cam.zoom
     this.vx = Math.abs(vx) < 0.004 && !ux ? 0 : vx; this.vy = Math.abs(vy) < 0.004 && !uy ? 0 : vy
     if (this.pivot) { this.pivot.x += mx * s; this.pivot.y += my * s; this.near(1 - Math.exp(-dt * 16)) } else if (mx || my) { this.cam.x += mx * s; this.cam.y += my * s; this.stage.clamp() }
   }

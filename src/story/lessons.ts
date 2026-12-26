@@ -25,6 +25,8 @@ export const TEXTS = {
   training: { t: 'Ils arrivent. Ils cherchent leurs bottes. Les bottes se cachent.' },
   group: { t: 'Clique sur « Groupe + » : ces pirates auront un numéro.', more: 'Le bouton « Groupe + » est en bas à gauche. Ctrl + 1 fait la même chose.' },
   capture: { t: 'Un vieux phare ! Clic DROIT à son pied pour le prendre.', more: 'Bouton DROIT au pied du phare. Celui qui le tient gagne de l’argent et voit loin.', finger: 'Un vieux phare ! Touche son pied pour le prendre.' },
+  champ: { t: 'Le champ s’épuise… Fabrique une Arche, onglet Véhicules : elle ouvrira une autre base, près d’un champ tout neuf.' },
+  deplier: { t: 'Voici ton Arche. Choisis-la, puis clic droit sur un champ de sel : elle s’y déplie en Comptoir.', finger: 'Voici ton Arche. Choisis-la, puis touche un champ de sel : elle s’y déplie en Comptoir.' },
   hold: { t: 'Ils tiennent le phare. Cinq secondes, et il s’allume pour toi.' },
 } satisfies Record<string, Words>
 /** « Clique sur le Condenseur : … » */

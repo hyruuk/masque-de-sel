@@ -1,7 +1,7 @@
 import { Rectangle, Texture, TextureSource, type WebGLRenderer } from 'pixi.js'
 import { decode, type Pixels } from './decoder.ts'
 import books from './fx/flipbooks.json'
-import { LOOKS, type Look } from './looks.ts'
+import { BORROWED, LOOKS, type Look } from './looks.ts'
 
 /** The camera looks down at 50 degrees: ground depth shrinks by K, height rises by LIFT per world unit. */
 export const PPU = 62, K = Math.sin((50 * Math.PI) / 180), LIFT = Math.cos((50 * Math.PI) / 180) * PPU
@@ -17,7 +17,7 @@ interface Index { [name: string]: { file?: string; size: number; scale: number; 
 interface Job { url: string; sets: string[]; old: boolean; crop?: number[]; wanted: boolean; state: 'far' | 'asked' | 'here' | 'on'; bits: Pixels | null; source: TextureSource | null; row: number; tries: number; done: Promise<void>; end: () => void; use: (s: TextureSource) => void }
 
 /** Until a model exists, or while it is on its way, its closest kin stands in. */
-const KIN: Record<string, string> = { fossoyeuse: 'pelerin', veuve: 'harponneur', harponneur: 'pelerin', brulesel: 'carene', corne: 'carene', bombarde: 'carene', penitent: 'carene', ossuaire: 'carene', carene: 'skiff', racleuse: 'skiff', arche: 'racleuse', comptoir: 'saline', goeland: 'skiff', chantier: 'saline', forge: 'dortoir', reliquaire: 'condenseur' }
+const KIN: Record<string, string> = { fossoyeuse: 'pelerin', veuve: 'harponneur', harponneur: 'pelerin', brulesel: 'carene', corne: 'carene', bombarde: 'carene', penitent: 'carene', ossuaire: 'carene', carene: 'skiff', racleuse: 'skiff', arche: 'racleuse', comptoir: 'nef', goeland: 'skiff', chantier: 'saline', forge: 'dortoir', reliquaire: 'condenseur' }
 /** Needed by the first minutes of any game, with the buildings and the ground's furniture. The rest comes behind, in this order. */
 const FIRST = ['pelerin-red', 'harponneur-red', 'skiff-red', 'racleuse-red'], THEN = [/^(pelerin|harponneur)-teal/, /^(skiff|racleuse)-teal/, /-(tir|repos|racle)-/, /-(chute|ventre|poitrine|gorge|mort[a-z]*)-/, /^carene/]
 const PLAIN: Look = { mid: 0.6, walk: 1, pace: 9, heads: 16, scale: 1, top: 2.4, guns: [[0.8, 0, 1]], remains: 'epave-leger' }
@@ -111,7 +111,7 @@ const far = this.jobs.filter(q => q.state === 'far'), j = far.find(q => q.wanted
   }
   /** True when the sheet shows another model than the one asked for. */
   borrowed(id: string) { return !['-red', '-teal', ''].some(c => this.sets.has(id + c)) }
-  look(id: string): Look { let q = id; while (this.borrowed(q) && KIN[q]) q = KIN[q]; return LOOKS[q] ?? PLAIN }
+  look(id: string): Look { if (BORROWED[id] && this.borrowed(id)) return BORROWED[id]; let q = id; while (this.borrowed(q) && KIN[q]) q = KIN[q]; return LOOKS[q] ?? PLAIN }
   /** Portrait for the command bar, as an image URL. While the sheet is on its way, a kin's; `img` gets the right one when it comes. */
   icon(id: string, army = 0, img?: HTMLImageElement): string {
     if (img && this.borrowed(id)) this.waiting.push({ img, id, army }); const set = this.sheet(id, army), url = this.icons.get(set); if (url !== undefined) return url
