@@ -387,7 +387,7 @@ export class World implements Sim {
       }
       case 'rally': case 'repair': case 'sell': {
         const b = this.bodies.get(c.building)
-        if (!b || b.mobile || b.army !== a || b.dead) return
+        if (!b || b.army !== a || b.dead || b.mobile && !(c.kind === 'sell' && has(b.d, 'settle') && !b.unfold)) return // an Arche can be sold too: a beaten army must be able to end the war
         if (c.kind === 'rally') { if (finite(c.x, c.y)) { b.rally = { x: Math.min(this.map.w * CELL, Math.max(0, c.x)), y: Math.min(this.map.h * CELL, Math.max(0, c.y)) }; b.primed = this.tick + 1 } }
         else if (c.kind === 'repair') b.repairing = !b.repairing && b.hp < b.d.hp
         else { const back = Math.round(b.d.cost * R.sellBack * b.hp / b.d.hp); p.salt += back; this.emit('sold', b, back); b.dead = true }
