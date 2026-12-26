@@ -94,7 +94,7 @@ def scars(m, rd, blocked, seed):
         if len(out) >= int(46 * w * h / 6144): break
         f = foci[rng.integers(len(foci))]; x, y = f + rng.normal(size=2) * (4.6, 4.0); r = .42 + .85 * rng.random() ** 2.4
         if not (3 < x < w - 3 and 3 < y < h - 3) or free[int(y), int(x)] < r + 1.2: continue
-        if any(math.hypot(x - s['x'] - .5, y - s['y'] - .5) < r + 1.1 for s in m['salt'] + m['relics']) or any(math.hypot(x - s['x'], y - s['y']) < 17 for s in m['starts']) or any(math.hypot(x - a, y - b) < (r + c) * 1.05 for a, b, c in out): continue
+        if any(math.hypot(x - s['x'] - .5, y - s['y'] - .5) < r + 1.1 for s in m['salt'] + m['relics']) or any(math.hypot(x - s['x'], y - s['y']) < 17 for s in m['starts']) or any(abs(x - s['x']) < 10 and abs(y - s['y']) < 8 for s in m.get('sites', [])) or any(math.hypot(x - a, y - b) < (r + c) * 1.05 for a, b, c in out): continue
         out.append((x, y, r))
     return out
 
@@ -142,7 +142,7 @@ def build(id):
     height = np.minimum(tall * np.clip(prof, 0, 1), SEE * .92 * north + .12) * (r_in > 0) + rock * (.14 * mid + .12 * flute + .05 * grit) * step(r_in, .15, .8)
     height += .22 * step(r_out, .9, 0) * (.6 + .5 * mid) * (r_out > 0)  # scree at the foot
     height += .28 * step(l_out, 1.0, 0)
-    YY, XX = np.mgrid[0:H, 0:W].astype(np.float32) / C - PAD; yard = np.clip(np.max([1.55 - np.hypot(XX - s['x'], (YY - s['y']) * 1.08) / 14.5 for s in m['starts']], 0), 0, 1)  # calm ground to build on
+    YY, XX = np.mgrid[0:H, 0:W].astype(np.float32) / C - PAD; yard = np.clip(np.max([1.55 - np.hypot(XX - s['x'], (YY - s['y']) * 1.08) / 14.5 for s in m['starts']] + [1.45 - np.hypot(XX - s['x'], (YY - s['y']) * 1.3) / 8.5 for s in m.get('sites', [])], 0), 0, 1)  # calm ground to build on
     rd = roads(m, blocked); C2 = channels(m, blocked, g == '~', seed + 3); cut = carve(sh, C, C2) + .42 * mid; holes = scars(m, rd, blocked, seed)
     ground = .10 * fbm(sh, C * 6, seed + 40, 3) + .035 * fbm(sh, C * 1.6, seed + 50, 3); calm = step(r_out, 0, 1.5) * (1 - .6 * yard)
     height += ground * calm - .17 * step(cut, .55, -.75) * calm * step(b_out, 0, .4) + .035 * np.exp(-((cut - .75) / .35) ** 2) * calm
@@ -153,7 +153,7 @@ def build(id):
 
     # Masks, all 0 to 1.
     Y, X = np.mgrid[0:H, 0:W].astype(np.float32); X, Y = X / C - PAD, Y / C - PAD
-    base = np.max([1.55 - np.hypot(X - s['x'], (Y - s['y']) * 1.08) / 14.5 for s in m['starts']], 0); earth = np.clip(base, 0, 1)
+    base = np.max([1.55 - np.hypot(X - s['x'], (Y - s['y']) * 1.08) / 14.5 for s in m['starts']] + [.62 * np.clip(1.5 - np.hypot(X - s['x'], (Y - s['y']) * 1.3) / 8.5, 0, 1) for s in m.get('sites', [])], 0); earth = np.clip(base, 0, 1)
     sal = np.zeros(sh, np.float32)
     for s in m['salt']: sal = np.maximum(sal, np.exp(-((X - s['x'] - .5) ** 2 + (Y - s['y'] - .5) ** 2) / 9) * (1.0 if s['amount'] > 1000 else .62))
     line = np.zeros(sh, bool)
