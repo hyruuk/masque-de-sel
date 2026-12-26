@@ -70,8 +70,9 @@ for d in sorted(glob.glob(SRC + '/*/')):
     if os.path.exists(f'{OUT}/{name}.webp') and name in index and os.path.getmtime(f'{OUT}/{name}.webp') > max(map(os.path.getmtime, files)) and not sys.argv[1:]: continue
     body, shade = [], []; f_ = min(1, FINE.get(root, 9) * fine); split = not name.startswith(('burst', 'mort', 'epave-', 'ruine', 'morceaux'))  # remains are decals: their shadow stays in
     apart = any(os.path.exists(f[:-4] + '-ombre.png') for f in files)  # shadows baked on their own; a step without one (turning wheels) uses that of step 0, the game sees to it
+    small = 0
     for f in files:
-        im = Image.open(f).convert('RGBA'); n = os.path.basename(f)[:-4]; size = im.width; small = size // 2
+        im = Image.open(f).convert('RGBA'); n = os.path.basename(f)[:-4]; size = im.width; small = small if apart else size // 2  # steps without a shadow of their own must not undo the size of step 0's
         if split and os.path.exists(f[:-4] + '-ombre.png'): o = Image.open(f[:-4] + '-ombre.png').convert('RGBA'); small = o.width; shade.append((n, *trim(o)))  # baked apart, already half size
         elif split and not apart:
             a = np.array(im); dark = (a[..., :3].max(-1) < 10) & (a[..., 3] < 235); s = a.copy(); s[~dark] = 0; s[..., :3] = 0; a[dark] = 0; im = Image.fromarray(a); sh = Image.fromarray(s).resize((size // 2, size // 2), Image.BOX); shade.append((n, *trim(sh)))
