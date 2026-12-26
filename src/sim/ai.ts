@@ -8,16 +8,17 @@ import { D, DEFS } from './defs.ts'
 type P = { x: number; y: number }
 type Foe = P & { id: number; def: number; hp: number; seen: number; lost: boolean } // lost: no longer where we saw it
 type Field = P & { spots: number[]; known: boolean; left: number }
-type Squad = { units: number[]; kind: 'assault' | 'raid'; state: 'march' | 'fight' | 'retreat'; path: P[]; goal: P; target: number; since: number; start: number; quiet: number }
+type Squad = { units: number[]; kind: 'assault' | 'raid'; state: 'march' | 'fight' | 'retreat'; path: P[]; goal: P; target: number; since: number; start: number; quiet: number; leave?: number }
 type Style = 'rusher' | 'economist' | 'raider'
 type Role = 'scout' | 'loot' | 'relic' | 'squad'
 /** What each level may do. No level gets extra resources. */
-type Skill = { pace: number; harvesters: number; salines: number; phares: number; firstAttack: number; mass: number; counter: number; caution: number; raids: boolean; focus: boolean; relics: number; idle: number; tech: number; party: number; most: number; rest: number; breath: number; visits: readonly (readonly [number, number])[] } // rest: seconds between attacks // breath: seconds between two recruits // party: most units in the first attack, plus half as many each time
+type Skill = { pace: number; harvesters: number; salines: number; phares: number; firstAttack: number; mass: number; counter: number; caution: number; raids: boolean; focus: boolean; relics: number; idle: number; tech: number; party: number; most: number; rest: number; breath: number; cap: number; visits: readonly (readonly [number, number])[] } // cap: share of the player's army it never outgrows, 0 = no limit // rest: seconds between attacks // breath: seconds between two recruits // party: most units in the first attack, plus half as many each time
 
 const SKILL: Record<AILevel, Skill> = {
-  mousse: { pace: 4, harvesters: 2, salines: 1, phares: 2, firstAttack: 860, mass: 0.3, counter: 0, caution: 0, raids: false, focus: false, relics: 1, idle: 0.6, tech: 900, party: 4, most: 26, rest: 100, breath: 6, visits: [[120, 3], [220, 4], [330, 6], [470, 7]] },
-  corsaire: { pace: 2, harvesters: 8, salines: 2, phares: 3, firstAttack: 310, mass: 1, counter: 0.6, caution: 0.55, raids: true, focus: false, relics: 2, idle: 0.08, tech: 260, party: 16, most: 80, rest: 50, breath: 0, visits: [] },
-  amiral: { pace: 1, harvesters: 10, salines: 3, phares: 4, firstAttack: 150, mass: 1.1, counter: 1, caution: 0.75, raids: true, focus: true, relics: 4, idle: 0, tech: 220, party: 999, most: 95, rest: 25, breath: 0, visits: [] },
+  mousse: { pace: 4, harvesters: 2, salines: 1, phares: 1, firstAttack: Infinity, mass: 0.3, counter: 0, caution: 0, raids: false, focus: false, relics: 1, idle: 0.6, tech: Infinity, party: 4, most: 24, rest: 100, breath: 9, cap: 0.6, visits: Array.from({ length: 40 }, (_, i) => [600 + i * 150, Math.min(5, 3 + (i >> 1))] as const) },
+  matelot: { pace: 4, harvesters: 2, salines: 1, phares: 2, firstAttack: 860, mass: 0.3, counter: 0, caution: 0, raids: false, focus: false, relics: 1, idle: 0.6, tech: 900, party: 4, most: 26, rest: 100, breath: 6, cap: 0, visits: [[120, 3], [220, 4], [330, 6], [470, 7]] },
+  corsaire: { pace: 2, harvesters: 8, salines: 2, phares: 3, firstAttack: 310, mass: 1, counter: 0.6, caution: 0.55, raids: true, focus: false, relics: 2, idle: 0.08, tech: 260, party: 16, most: 80, rest: 50, breath: 0, cap: 0, visits: [] },
+  amiral: { pace: 1, harvesters: 10, salines: 3, phares: 4, firstAttack: 150, mass: 1.1, counter: 1, caution: 0.75, raids: true, focus: true, relics: 4, idle: 0, tech: 220, party: 999, most: 95, rest: 25, breath: 0, cap: 0, visits: [] },
 }
 /** Buildings wanted in this order, before the free choices of midgame. Power is added when needed. */
 const OPENING: Record<Style, string[]> = {
@@ -76,12 +77,16 @@ class Brain implements AI {
   private posts = new Map<number, number[]>() // relic index -> its garrison
   private looters = new Map<number, number>() // unit -> wreck index
   private orders = new Map<number, { key: string; at: number }>()
-  private saving = 0; private recruited = -9999; private lastAttack = 0; private attacks = 0; visits = 0; private span = 1 /* how far apart the two homes are: neighbours need more hands at the door */; private alarm = -9999; private nextBuild = 0; private idleUntil = 0
+  private saving = 0; private recruited = -9999; private lastAttack = 0; private attacks = 0; visits = 0; yields = false; private tall = 0 /* most buildings it ever had */; private span = 1 /* how far apart the two homes are: neighbours need more hands at the door */; private alarm = -9999; private nextBuild = 0; private idleUntil = 0
   private grave: { x: number; y: number; at: number }[] = []; private lastPos = new Map<number, P>()
+  private siting: { def: number; spots: number[]; score: (cx: number, cy: number) => number; at: number; list: { cx: number; cy: number; v: number }[] } | null = null
   private badSpot = new Map<string, number>(); private rallied = new Set<number>(); private repairs = new Map<number, { hp: number; at: number }>()
   private gridW = 0; private gridH = 0; private grid = new Float64Array(0); private worn = new Float64Array(0)
 
-  constructor(army: 0 | 1, level: AILevel, seed: number) {
+  private firm: boolean
+  /** firm: never gives up before the last building, for missions, where the story decides. */
+  constructor(army: 0 | 1, level: AILevel, seed: number, firm = false) {
+    this.firm = firm
     this.me = army; this.foe = army === 0 ? 1 : 0; this.skill = { ...SKILL[level] }
     this.seed = (seed * 2654435761 + 12345) >>> 0
     const styles: Style[] = ['rusher', 'economist', 'raider']
@@ -98,6 +103,7 @@ class Brain implements AI {
     if (!this.ready) this.start()
     const t = sim.tick + this.me * 3, pace = this.skill.pace
     if (t % 10 === 0) this.look()
+    if (this.siting) this.weigh()
     if (t % (20 * pace) === 5) this.build()
     if (t % (10 * pace) === 6) this.train()
     if (t % 20 === 7) this.defend()
@@ -227,6 +233,8 @@ class Brain implements AI {
     return s
   }
   private foeArmy(): number { let s = 0; for (const f of this.foes.values()) if (DEFS[f.def].kind === 'unit') s += this.worth(f); return s }
+  /** The one thing Mousse knows without having seen it: how many soldiers the player has. It serves to stay weaker, never to strike. */
+  private get theirs(): Entity[] { return [...this.sim.entities.values()].filter(e => e.army === this.foe && armed(DEFS[e.def]) && DEFS[e.def].kind === 'unit') }
   private has(id: string): number { return this.buildings.reduce((n, b) => n + (b.def === D[id] ? 1 : 0), 0) }
   private get fighters(): Entity[] { return this.units.filter(u => armed(DEFS[u.def]) || DEFS[u.def].traits.includes('heal')) }
   private get reserve(): number[] { return this.fighters.filter(u => !this.roles.has(u.id)).map(u => u.id) }
@@ -235,6 +243,7 @@ class Brain implements AI {
   private build(): void {
     const { sim, me } = this, p = sim.players[me], now = sim.tick, q = p.queues['Bâtiments']
     const done = q.find(i => i.ready)
+    if (this.siting) return
     if (done) { this.site(done.def); return }
     if (q.length || now < this.nextBuild || !this.buildings.length) return
     const want = this.wish()
@@ -252,6 +261,7 @@ class Brain implements AI {
     const powered = (id: string) => p.made - p.used + (DEFS[D[id]].power ?? 0) < 0 && can('condenseur') ? D.condenseur : D[id]
     if (!this.has('nef')) return can('nef') && p.salt >= DEFS[D.nef].cost ? D.nef : -1
     const need: Record<string, number> = {}
+    if (skill.cap && t > 1200 && this.has('saline')) return -1 // discouraged: what falls now stays down
     for (const id of OPENING[this.style]) {
       need[id] = (need[id] ?? 0) + 1
       if (this.has(id) < need[id]) return can(id) ? powered(id) : -1
@@ -283,7 +293,7 @@ class Brain implements AI {
   private expand(): number {
     const f = this.expansion()!
     const close = Math.min(...this.buildings.map(b => far(cell(b), f)))
-    if (close < 14) return this.sim.locked(this.me, D.saline) === '' ? D.saline : -1
+    if (close < 19) return this.sim.locked(this.me, D.saline) === '' ? D.saline : -1
     return this.sim.players[this.me].made - this.sim.players[this.me].used > 130 ? -1 : D.condenseur // a stepping stone; site() leans it towards the field
   }
   private rect(e: Entity) { const d = DEFS[e.def], c = cell(e), w = d.w ?? 1, h = d.h ?? 1; return { x0: Math.round(c.x - w / 2), y0: Math.round(c.y - h / 2), w, h } }
@@ -308,15 +318,18 @@ class Brain implements AI {
       const f = d.id === 'condenseur' && this.has('chantier') && this.has('saline') < this.skill.salines && sim.players[me].made - sim.players[me].used > 15 ? this.expansion() : null
       goal = f ?? this.towards(this.home, this.guess, -10); ideal = f ? 5 : 2
     }
-    const w = d.w!, h = d.h!, mw = sim.map.w, seen = new Set<number>(), list: { cx: number; cy: number; v: number }[] = []
-    const rects = this.buildings.map(b => this.rect(b)), terrain = sim.map.terrain, wide = this.units.filter(u => DEFS[u.def].radius > 60).map(cell)
-    for (const b of rects) for (let cy = b.y0 - h - 5; cy <= b.y0 + b.h + 5; cy++) for (let cx = b.x0 - w - 5; cx <= b.x0 + b.w + 5; cx++) {
+    const w = d.w!, h = d.h!, mw = sim.map.w, seen = new Set<number>(), spots: number[] = [], valid = sim.plot?.(me, def).at
+    const rects = this.buildings.map(b => this.rect(b)), terrain = sim.map.terrain, wide = this.units.filter(u => DEFS[u.def].radius > 60).map(cell), out = d.id === 'saline' && this.has('saline') ? 12 : 6
+    for (const b of rects) for (let cy = Math.max(1, b.y0 - h - out); cy <= Math.min(sim.map.h - h - 1, b.y0 + b.h + out); cy++) for (let cx = Math.max(1, b.x0 - w - out); cx <= Math.min(mw - w - 1, b.x0 + b.w + out); cx++) {
       const k = cy * mw + cx
-      if (cx < 1 || cy < 1 || cx + w >= mw || cy + h >= sim.map.h || seen.has(k)) continue
+      if (seen.has(k)) continue
       seen.add(k)
-      if (terrain[cy][cx] !== '.' || terrain[cy + h - 1][cx + w - 1] !== '.' || terrain[cy][cx + w - 1] !== '.' || terrain[cy + h - 1][cx] !== '.') continue
+      if (valid ? !valid[k] : terrain[cy][cx] !== '.' || terrain[cy + h - 1][cx + w - 1] !== '.' || terrain[cy][cx + w - 1] !== '.' || terrain[cy + h - 1][cx] !== '.') continue
+      if ((this.badSpot.get(def + ':' + k) ?? 0) <= sim.tick) spots.push(k)
+    }
+    const near = d.id === 'saline' ? [] : this.fields.filter(f => f.known && f.left > 0).flatMap(f => f.spots.map(i => sim.map.salt[i]))
+    const score = (cx: number, cy: number) => {
       const mid = { x: cx + w / 2, y: cy + h / 2 }
-      if ((this.badSpot.get(def + ':' + k) ?? 0) > sim.tick) continue
       let v = Math.abs(far(mid, goal) - ideal) + this.rnd() * 1.5
       if (veins.length) { // the Saline stands as close to its crystals as a Racleuse can turn
         v = veins.reduce((n, s) => n + far(s, mid), 0) / veins.length
@@ -325,19 +338,26 @@ class Brain implements AI {
         for (let q = 0.2; q < 0.9; q += 0.2) { const x = mid.x + (goal.x - mid.x) * q, y = mid.y + (goal.y - mid.y) * q; if (rects.some(o => x > o.x0 - 1 && x < o.x0 + o.w + 1 && y > o.y0 - 1 && y < o.y0 + o.h + 1)) v += 2.5 }
       }
       for (const o of rects) if (cx < o.x0 + o.w + margin && cx + w > o.x0 - margin && cy < o.y0 + o.h + margin && cy + h > o.y0 - margin) v += 25
-      if (d.id !== 'saline') for (const f of this.fields) if (f.known && f.left > 0 && f.spots.some(i => far(sim.map.salt[i], mid) < 5 + w / 2)) v += 30
+      if (near.some(s => far(s, mid) < 5 + w / 2)) v += 30
       const room = veins.length ? 0.5 : 2
       for (const u of wide) if (u.x > cx - room && u.x < cx + w + room && u.y > cy - room && u.y < cy + h + room) v += 25
       // leave a way round: rock three cells off would make a trap
       for (const [x, y] of [[cx - 3, cy - 3], [cx + w + 2, cy - 3], [cx - 3, cy + h + 2], [cx + w + 2, cy + h + 2], [mid.x, cy - 3], [mid.x, cy + h + 2], [cx - 3, mid.y], [cx + w + 2, mid.y]]) if (!this.walkable(x, y)) v += veins.length ? 1 : 3
-      list.push({ cx, cy, v })
+      return v
     }
-    list.sort((a, b) => a.v - b.v || a.cy - b.cy || a.cx - b.cx)
-    for (const s of list.slice(0, 150)) if (sim.canPlace(me, def, s.cx, s.cy)) {
-      this.badSpot.set(def + ':' + (s.cy * mw + s.cx), sim.tick + 10 * S) // if it is still in hand next time, try elsewhere
-      this.give({ kind: 'place', def, cx: s.cx, cy: s.cy }); return
+    this.siting = { def, spots, score, at: 0, list: [] }
+  }
+  /** Weighs some of the places for the building in hand, a few each tick, then puts it down. */
+  private weigh(): void {
+    const s = this.siting!, { sim, me } = this, mw = sim.map.w, end = Math.min(s.spots.length, s.at + 120)
+    for (; s.at < end; s.at++) { const k = s.spots[s.at], cx = k % mw, cy = Math.floor(k / mw); s.list.push({ cx, cy, v: s.score(cx, cy) }) }
+    if (s.at < s.spots.length) return
+    this.siting = null; s.list.sort((a, b) => a.v - b.v || a.cy - b.cy || a.cx - b.cx)
+    for (const p of s.list.slice(0, 150)) if (sim.canPlace(me, s.def, p.cx, p.cy)) {
+      this.badSpot.set(s.def + ':' + (p.cy * mw + p.cx), sim.tick + 10 * S) // if it is still in hand next time, try elsewhere
+      this.give({ kind: 'place', def: s.def, cx: p.cx, cy: p.cy }); return
     }
-    if (list.length && this.rnd() < 0.05) this.give({ kind: 'cancel', def })
+    if (s.list.length && this.rnd() < 0.05) this.give({ kind: 'cancel', def: s.def })
   }
 
   // ---------------------------------------------------------------- production
@@ -355,6 +375,11 @@ class Brain implements AI {
         continue
       }
       if (this.units.length >= skill.most * (tab === 'Infanterie' ? 0.85 : 1)) continue
+      if (skill.cap) { // always the smaller army, and one that melts away after a quarter of an hour, so that even a dreamer ends up winning
+        if (tab === 'Véhicules' && this.fighters.filter(u => DEFS[u.def].armor === 'chair').length < 6) continue // visitors go on foot
+        const money = (us: Entity[]) => us.reduce((n, u) => n + DEFS[u.def].cost, 0)
+        if (money(this.fighters) > Math.max(now > 1500 * S ? 0 : 400, Math.min(skill.cap * money(this.theirs), 2200 - Math.max(0, now / S - 840) * 2))) continue
+      }
       if (now - this.recruited < skill.breath * this.span * S * (1 + Math.max(0, now / S - 480) / 200)) continue // the beginner's enemy tires, so that no game drags on
       const def = this.pick(tab)
       if (def < 0) continue
@@ -477,14 +502,17 @@ class Brain implements AI {
     for (const id of ids) this.roles.set(id, 'squad')
     this.squads.push({ units: ids, kind, state: 'march', path: this.route(c, t.p), goal: t.p, target: t.id, since: now, start: this.strength(ids), quiet: now })
   }
+  /** Twice the army it knows of on the other side, and more destroyed than lost: time to finish, all together, or a game that is over would last ten minutes more. */
+  private get winning() { const p = this.sim.players[this.me], all = this.strength(this.fighters.map(u => u.id)); return this.skill.caution > 0 && this.sim.tick > 420 * S && all > 4500 && all > this.foeArmy() * 1.7 && p.kills > p.losses }
   /** Decides when to leave home, with whom. */
   private muster(): void {
     const { sim, skill } = this, now = sim.tick, t = now / S, home = this.reserve
     if (!home.length) return
     const visit = skill.visits[this.visits]
+    if (skill.cap && visit && t > visit[0] && this.theirs.length * skill.cap < 2) return // nobody to receive them: they would rather wait
     if (visit && t > visit[0]) { // a small party on foot, announced by its master: straight to our enemy's door
-      const cost = (id: number) => DEFS[this.own.get(id)!.def].cost, foot = home.filter(id => armed(DEFS[this.own.get(id)!.def])).sort((a, b) => cost(a) - cost(b) || a - b).slice(0, visit[1])
-      if (foot.length < Math.min(3, visit[1])) return
+      const cost = (id: number) => DEFS[this.own.get(id)!.def].cost, foot = home.filter(id => { const d = DEFS[this.own.get(id)!.def]; return armed(d) && (!skill.cap || d.armor === 'chair') }).sort((a, b) => cost(a) - cost(b) || a - b).slice(0, skill.cap ? Math.min(visit[1], Math.floor(this.theirs.length * skill.cap)) : visit[1])
+      if (foot.length < Math.min(skill.cap ? 2 : 3, visit[1])) return
       this.visits++; for (const id of foot) this.roles.set(id, 'squad')
       this.squads.push({ units: foot, kind: 'assault', state: 'march', path: this.route(this.centre(foot), this.guess), goal: this.guess, target: -1, since: now, start: this.strength(foot), quiet: now }); return
     }
@@ -500,14 +528,14 @@ class Brain implements AI {
       if (force > s.start * 0.4 && s.state === 'fight') { const c = this.centre(s.units); this.squads.push({ units: home, kind: 'assault', state: 'march', path: this.route(this.centre(home), c), goal: s.goal, target: s.target, since: now, start: force, quiet: now }); for (const id of home) this.roles.set(id, 'squad') }
       return
     }
-    if (this.attacks && now - this.lastAttack < skill.rest * S) return
-    const need = MASS[this.style] * skill.mass * (1 + 0.4 * Math.min(4, this.attacks)), known = this.foeArmy()
+    if (this.attacks && !this.winning && now - this.lastAttack < skill.rest * S) return
+    const need = MASS[this.style] * skill.mass * (1 + 0.4 * Math.min(4, this.attacks)), known = this.foeArmy(), all = this.winning
     const bored = (now - this.lastAttack) / S > 260 && force > need * 0.5
     const rich = sim.players[this.me].salt > 4000 && force > need * 0.6
-    if ((force > need && force > known * (skill.caution ? 1.1 : 0)) || (bored && force > known * 0.7) || rich || !this.buildings.length) {
+    if ((force > need && force > known * (skill.caution ? 1.1 : 0)) || (bored && force > known * 0.7) || rich || (all && force > 3000) || !this.buildings.length) {
       // keep a small guard at home
       const guard = this.buildings.length && force > 2500 ? home.slice(-Math.ceil(home.length * 0.12)) : []
-      this.send('assault', this.mixed(home.filter(id => !guard.includes(id)), skill.party + (this.attacks * skill.party >> 1)))
+      this.send('assault', this.mixed(home.filter(id => !guard.includes(id)), all ? 999 : skill.party + (this.attacks * skill.party >> 1)))
       this.lastAttack = now; this.attacks++
     }
   }
@@ -530,6 +558,10 @@ class Brain implements AI {
       if (!s.units.length) continue
       const c = this.centre(s.units), ours = this.strength(s.units)
       const around = this.near.filter(e => far(cell(e), c) < 13), theirs = around.reduce((v, e) => v + this.worth(e), 0)
+      if (skill.cap && s.state !== 'retreat') { // Mousse: after half a minute at the player's door they go home, whatever they have or have not done
+        if (!s.leave && this.near.some(e => DEFS[e.def].kind === 'building' && far(cell(e), c) < 10)) s.leave = now + 30 * S
+        if (s.leave && now > s.leave) { s.state = 'retreat'; s.since = now }
+      }
       if (s.state === 'retreat') {
         const safe = this.buildings.length ? this.rallyAt : this.home
         this.go('move', s.units, safe)
@@ -684,6 +716,12 @@ class Brain implements AI {
   }
   private upkeep(): void {
     const now = this.sim.tick
+    this.tall = Math.max(this.tall, this.buildings.length)
+    if (this.skill.cap && this.buildings.length && (!this.has('nef') || this.tall - this.buildings.length >= (now > 1500 * S ? 3 : 5))) this.yields = true // the Commodore gives up: nobody has to hunt his last shed
+    // The others fight to the end of their army; but once it is gone and the base with it, they too know how to lose.
+    if (!this.skill.cap && !this.firm && now > 480 * S && this.buildings.length && (!this.has('nef') || this.tall - this.buildings.length >= 4) && this.strength(this.fighters.map(u => u.id)) < 1500 && this.sim.players[this.me].salt < 4000) this.yields = true
+    if (this.skill.cap && now > 1500 * S && !this.yields) return // too tired to mend
+    if (this.yields) { for (const b of this.buildings) this.give({ kind: 'sell', building: b.id }); return }
     if (this.buildings.length && !this.buildings.some(b => far(cell(b), this.home) < 8)) this.home = cell(this.buildings[0]), this.rallyAt = this.towards(this.home, this.guess, 13)
     for (const b of this.buildings) {
       const d = DEFS[b.def], r = this.repairs.get(b.id)
@@ -713,4 +751,4 @@ class Brain implements AI {
   }
 }
 
-export function createAI(army: 0 | 1, level: AILevel, seed: number): AI { return new Brain(army, level, seed) }
+export function createAI(army: 0 | 1, level: AILevel, seed: number, firm = false): AI { return new Brain(army, level, seed, firm) }

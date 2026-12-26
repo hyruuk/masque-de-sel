@@ -9,6 +9,12 @@ export interface Look {
   kinds?: number
   /** Walk frames per second at the def's normal speed. */
   pace: number
+  /** Ground px covered by one whole cycle of the `walk` frames, for units whose steps follow the ground (a planted foot goes back at an even speed). */
+  stride?: number
+  /** Pictures per person in each pose set, `<id>-<pose>-<army>`: tir (aim, recoil, recovery), repos (stand, look round), chute (falling dead), racle (digging). */
+  poses?: { tir?: number; repos?: number; chute?: number; racle?: number }
+  /** Moving pieces drawn over a building: set `<set>-<army>`, keys `KK-00`, same frame centre as the building. */
+  parts?: { set: string; n: number; fps: number; z?: number }[]
   /** Headings (HH): 16 for units, 1 for buildings (always `00-00`). */
   heads: number
   /** Extra scale on top of the one in sprites.json. */
@@ -28,10 +34,10 @@ export interface Look {
 }
 /** Sprite set of a def: `${id}-red` or `${id}-teal`, its shadow in `${set}-ombre`, both keyed `FF-HH`. */
 export const LOOKS: Record<string, Look> = {
-  pelerin: { mid: 0.5, walk: 6, pace: 9, heads: 16, scale: 1, top: 1.7, guns: [[1, 0, 0.95]], remains: 'mort' },
-  harponneur: { mid: 0.5, walk: 6, pace: 9, heads: 16, scale: 1, top: 1.7, guns: [[1, -0.25, 0.95]], remains: 'mort' },
-  fossoyeuse: { mid: 0.5, walk: 4, pace: 6, heads: 16, scale: 1, top: 1.8, guns: [[0.6, 0.3, 0.9]], remains: 'mort' },
-  veuve: { mid: 0.5, walk: 4, pace: 6, heads: 16, scale: 1, top: 2.1, guns: [[1.6, 0, 1.25]], remains: 'mort' },
+  pelerin: { mid: 0.5, walk: 6, pace: 9, heads: 16, kinds: 4, scale: 1, top: 1.7, guns: [[1, 0, 0.95]], remains: 'mort' },
+  harponneur: { mid: 0.5, walk: 6, pace: 9, heads: 16, kinds: 3, scale: 1, top: 1.7, guns: [[1, -0.25, 0.95]], remains: 'mort' },
+  fossoyeuse: { mid: 0.5, walk: 4, pace: 6, heads: 16, kinds: 3, scale: 1, top: 1.8, guns: [[0.6, 0.3, 0.9]], remains: 'mort' },
+  veuve: { mid: 0.5, walk: 4, pace: 6, heads: 16, kinds: 3, scale: 1, top: 2.1, guns: [[1.6, 0, 1.25]], remains: 'mort' },
   racleuse: { mid: 0.8, walk: 1, pace: 0, heads: 16, scale: 1, top: 2.2, guns: [], remains: 'epave-lourd' },
   skiff: { mid: 1, walk: 1, pace: 0, heads: 16, scale: 1, top: 3, guns: [[1.2, 0, 0.95]], remains: 'epave-leger' },
   brulesel: { mid: 0.8, walk: 1, pace: 0, heads: 16, scale: 1, top: 2, guns: [[1.7, 0, 0.75]], remains: 'epave-leger' },
@@ -48,6 +54,8 @@ export const LOOKS: Record<string, Look> = {
   chantier: { mid: 1.4, walk: 1, pace: 0, heads: 1, scale: 1, top: 4.4, guns: [], remains: 'ruine-grande', smoke: [[-2.5, 1.9, 3.2]], lights: [[-1.5, 0.1, 0.6, 200, 0xff7a30], [2.5, -2.15, 1.05, 120, 0xffc890]] },
   phare: { mid: 1.8, walk: 1, pace: 0, heads: 1, scale: 1, top: 5.6, guns: [[0, 0, 3.9]], remains: 'ruine-petite', lights: [[0, 0, 3.9, 210, 0xffa050]] },
   forge: { mid: 1.6, walk: 1, pace: 0, heads: 1, scale: 1, top: 4.8, guns: [], remains: 'ruine-grande', smoke: [[-1.6, 1.2, 4.2], [-0.8, 1.45, 3.7], [1.5, 1.2, 3.1]], lights: [[0, -1.3, 0.6, 300, 0xff5a1c]] },
+  citerne: { mid: 2.2, walk: 3, pace: 0, heads: 1, scale: 1, top: 5, guns: [], remains: '' }, // scenery of a mission: frames are states, not steps
+  vanne: { mid: 1, walk: 2, pace: 0, heads: 1, scale: 1, top: 3, guns: [], remains: '' },
   reliquaire: { mid: 2, walk: 1, pace: 0, heads: 1, scale: 1, top: 6.4, guns: [], remains: 'ruine-petite', lights: [[0, -1.2, 1.3, 220, 0xd8f4ff], [0, -1.8, 0.2, 170, 0xffa050]] },
 }
 /** What the dead leave. Ground shadow is baked in, so draw them as decals; there is no `-ombre` set.

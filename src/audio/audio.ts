@@ -1,10 +1,13 @@
 // Sound of the game. createAudio() is safe to call at load: buffers are rendered at once, the speakers open in unlock().
 import type { SimEvent } from '../sim/types.ts'
 import { DEFS } from '../sim/defs.ts'
-import { rng, type Layer, type MusicState } from './score.ts'
+import { rng, type Layer } from './score.ts'
 import { Music } from './music.ts'
 import { Kit, SOUNDS, STRUCK, type Spec } from './sfx.ts'
 export type { MusicState } from './score.ts'
+export type { Mood } from './disques.ts'
+import TAPES from './bruits.json'
+import { Records, type Mood } from './disques.ts'
 export type UiSound = 'click' | 'select' | 'order' | 'place' | 'ready' | 'error'
 export type VolumeKind = 'master' | 'music' | 'sfx' | 'ui'
 export interface AudioOptions { seed?: number; context?: OfflineAudioContext; solo?: Layer } // context, solo: measurements only
@@ -39,16 +42,29 @@ function bake(name: string, s: Spec, hiss: AudioBuffer): Promise<AudioBuffer[]> 
   }))
 }
 
+/** Replaces the quick recipes by the layered effects of tools/bruits.py once they are here; without them the recipes simply stay. */
+async function taped(bank: Map<string, AudioBuffer[]>) {
+  try {
+    const f = await fetch('audio/bruits.m4a'); if (!f.ok) return
+    const all = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await f.arrayBuffer()), d = all.getChannelData(0); let k = 0; for (let i = 1; i < RATE * 0.35; i++) if (Math.abs(d[i]) > Math.abs(d[k])) k = i // the lone click before the first sound
+    for (const [name, takes] of Object.entries(TAPES as unknown as Record<string, [number, number][]>)) {
+      const s = SOUNDS[name]; if (!s) continue
+      bank.set('fx-' + name, takes.map(([at, sec]) => { const a = k + Math.round(at * RATE), n = Math.min(Math.round(sec * RATE), d.length - a), b = new AudioBuffer({ length: n, numberOfChannels: 1, sampleRate: RATE }); b.copyToChannel(d.slice(a, a + n), 0); level(b, s.db); return b }))
+      await new Promise(r => setTimeout(r)) // one sound at a time, so that no frame is late
+    }
+  } catch (e) { console.warn('recorded effects unavailable', e) }
+}
+
 interface Playing { name: string; prio: number; end: number; gain: GainNode; src: AudioBufferSourceNode; loud: number }
 export function createAudio(opt: AudioOptions = {}) {
   const seed = opt.seed ?? Math.floor(Math.random() * 1e9), r = rng(seed ^ 0x5A17), bank = new Map<string, AudioBuffer[]>(), vol: Record<VolumeKind, number> = { master: 0.8, music: 0.8, sfx: 0.8, ui: 0.8 }
   const last = new Map<string, number>(), stats = { played: 0, dropped: 0, stolen: 0, most: 0 }, bus = {} as Record<VolumeKind, GainNode>
-  let ctx: BaseAudioContext | null = null, clock = 0, music: Music | null = null, wanted: MusicState | null = null, playing: Playing[] = [], breath = 7, drawn = 0, timer: ReturnType<typeof setInterval> | null = null
-  let room: GainNode, hall: GainNode, duck: GainNode, field: GainNode
+  let ctx: BaseAudioContext | null = null, clock = 0, music: Music | null = null, records: Records | null = null, wanted: Mood | null = null, playing: Playing[] = [], breath = 7, drawn = 0, timer: ReturnType<typeof setInterval> | null = null
+  let wind: HTMLAudioElement | null = null, room: GainNode, hall: GainNode, duck: GainNode, field: GainNode
   // The score's instruments are rendered first; effects become audible as soon as each one is ready.
   const maker = opt.context ?? new OfflineAudioContext(1, 1, RATE), hiss = makeHiss(maker, rng(4)), hull = makeRoom(maker, rng(12))
   const bakeAll = async (set: Record<string, Spec>, prefix: string) => { const jobs = Object.entries(set), work = async () => { for (let j = jobs.shift(); j; j = jobs.shift()) bank.set(prefix + j[0], await bake(j[0], j[1], hiss)) }; await Promise.all([work(), work(), work(), work()]) }
-  const instruments = bakeAll(STRUCK, ''), ready = instruments.then(() => bakeAll(SOUNDS, 'fx-'))
+  const instruments = bakeAll(STRUCK, ''), ready = instruments.then(() => bakeAll(SOUNDS, 'fx-')).then(() => (opt.context ? undefined : taped(bank)))
   const curve = (x: number) => x * x * 1.5625 // 0.8 is unity
 
   function build(c: BaseAudioContext) {
@@ -62,10 +78,11 @@ export function createAudio(opt: AudioOptions = {}) {
     // One room for everything; music and effects enter it after their own volume.
     const verb = c.createConvolver(); verb.normalize = false; verb.buffer = hull; verb.connect(g(bus.master, 0.5))
     room = c.createGain(); room.gain.value = curve(vol.sfx); room.connect(verb); hall = c.createGain(); hall.gain.value = curve(vol.music); hall.connect(verb)
-    music = new Music(c, bank, bus.music, hall, hiss, seed, opt.solo); if (wanted) music.set(wanted)
+    const synth = () => { records = null; music = new Music(c, bank, bus.music, hall, hiss, seed, opt.solo); if (wanted) music.set(wanted === 'mechants' ? 'briefing' : wanted) }
+    if (opt.context) synth(); else { wind = new Audio('audio/vent.m4a'); wind.loop = true; const breeze = g(bus.sfx, 0.34); (c as AudioContext).createMediaElementSource(wind).connect(breeze); records = new Records(c as AudioContext, bus.music, synth); if (wanted) records.set(wanted) }
   }
   const now = () => (opt.context ? clock : ctx!.currentTime)
-  const tick = () => { const t = now(); music?.pump(t, t + AHEAD) }
+  const tick = () => { const t = now(); records?.pump(); music?.pump(t, t + AHEAD) }
 
   /** Any sound by its name in sfx.ts, e.g. play('racle', pan, 0.5) while a Racleuse digs. False when it was not worth a voice. */
   function play(name: string, pan = 0, gain = 1, ui = false): boolean {
@@ -103,7 +120,9 @@ export function createAudio(opt: AudioOptions = {}) {
       const c = ctx as AudioContext; if (c.state !== 'running' && !document.hidden) void c.resume()
     },
     /** Changes at the next bar. Repeating the current state costs nothing, so it may be called every frame. */
-    music(state: MusicState) { if (state === wanted) return; wanted = state; music?.set(state) },
+    music(state: Mood) { if (state === wanted) return; wanted = state; records?.set(state); if (wind) { if (state === 'calme' || state === 'tension' || state === 'bataille') void wind.play().catch(() => {}); else wind.pause() }; music?.set(state === 'mechants' ? 'briefing' : state) },
+    /** The recorded piece now playing, '' when the synthesiser stands in. */
+    get piece() { return records?.playing ?? '' },
     /** A simulation event the player may perceive. pan -1..1 across the screen, gain 0..1 with distance. struck: def of the entity a 'hit' lands on (e.id), for the sound of flesh, metal or stone. */
     event(e: SimEvent, pan: number, gain: number, struck = -1) {
       const d = DEFS[e.def], id = d?.id ?? '', skin = DEFS[struck]?.armor ?? 'chair'

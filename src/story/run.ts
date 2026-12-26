@@ -34,18 +34,28 @@ export type StoryTrigger = Omit<Trigger, 'say'> & When & {
   loop?: number // waits for the start of this loop, see `loop` below
   toll?: number // salt taken from us
   runaway?: boolean // the spawned enemies flee to `to` and never fight
+  stalled?: number // waits until so many seconds have gone by without the enemy losing a building
+  defect?: { units: number; halls?: string } // that many enemy units join us, and every building of this kind with them
+  rescue?: boolean // waits until one of ours has caught up with a runaway: it stops, on our side
   fate?: { alive: string; dead: string } // mark, by what became of the runaways
 }
+/** One picture, one sentence. `image` is a file of public/portraits. */
+export interface Card { text: string; image: string; seconds: number }
+export interface Prop { sprite: string; frame: number; x: number; y: number; mark?: string; then?: number }
 export interface StoryMission extends Mission {
   start: (Group & When)[]; triggers: StoryTrigger[]
   /** Must stay alive. Only it counts for `reach` goals, and enemy waves go for it. */
   bearer?: string
   /** One of the required `reach` goals is enough: the player picks. The others are still due. */
   either?: boolean
+  /** Scenery of this mission only, in cells like the goals (+ 0.5 for the middle of the cell). It blocks nobody. Frame `then` once `mark` is set (MissionRun.marks). */
+  props?: Prop[]
   /** Enemy rounds: they walk the path and start again. */
   patrols?: ({ troops: Omit<Group, 'army'>[]; path: { x: number; y: number }[] } & When)[]
   /** Whoever holds this lighthouse (index in map.relics) receives these troops, every `every` seconds. */
   guests?: { relic: number; every: number; troops: { def: string; n: number }[] }[]
+  /** Cards shown once the mission is won and its last lines are said, like the opening ones. */
+  epilogue?: Card[]
   /** Until the enemy sees us, our troops fire only on an explicit attack order, and walk instead of attack-moving. */
   hush?: boolean
   /** The last n goals of the list count only once every required goal before them is met. */
@@ -92,6 +102,7 @@ export class MissionRun {
   private sim: Sim
   private met: number[] // tick when each goal was first met, -1 before
   private runaways: { ids: number[]; to: { x: number; y: number } }[] = []; private rounds: { ids: number[]; path: { x: number; y: number }[]; leg: number }[] = []; private glimpsed = 0; private exposed = -1
+  private razed = 0; private saved = false
   private lap = 0; private squad: number[] = []; private tape: ({ x: number; y: number } | null)[][] = []; private tapes: ({ x: number; y: number } | null)[][][] = []; private ghosts: { ids: number[]; tape: ({ x: number; y: number } | null)[][] }[] = []
   private holdFrom = -1; private fired = new Set<number>(); private waves = new Set<number>(); private hadBase = false; private seen = new Set<string>()
 
@@ -117,7 +128,7 @@ export class MissionRun {
     const say: Said[] = [], { sim, mission } = this
     if (this.status !== 'playing') return { say, status: this.status }
     for (const e of sim.events) {
-      if (e.kind === 'death' && e.army === 1) this.seen.add('firstblood')
+      if (e.kind === 'death' && e.army === 1) { this.seen.add('firstblood'); if (DEFS[e.def]?.kind === 'building') this.razed = sim.tick }
       if (e.army !== 0) continue
       if (e.kind === 'loot' || e.kind === 'relic') this.seen.add(e.kind)
       if (e.kind === 'underattack') this.seen.add('basehit')
@@ -134,15 +145,17 @@ export class MissionRun {
       if (sim.tick % 20 === 0) { this.roll(); this.patrol(); this.flee() }
       if (this.exposed < 0 && (mission.hush || mission.triggers.some(t => t.seen))) this.spot()
       for (const g of mission.guests ?? []) if (sim.tick % (g.every * TICK_RATE) === 0 && sim.tick) { const a = sim.relicOwner[g.relic], at = sim.map.relics[g.relic]; if (a === 0 || a === 1) for (const t of g.troops) this.put({ def: t.def, n: t.n, army: a, x: Math.floor(at.x), y: Math.floor(at.y) + 3 }) }
+      if (this.runaways.length && mission.triggers.some(t => t.rescue)) this.rescue()
       if (sim.tick % 80 === 0) { this.flock = this.flock.filter(id => sim.entities.has(id)); const b = this.carriers()[0]; if (b) this.go('amove', 0, this.flock, b.x / FP, b.y / FP) }
     }
     mission.triggers.forEach((t, i) => {
       if (this.fired.has(i)) return
       const from = t.seen ? this.exposed : t.goal === undefined ? 0 : this.met[t.goal]
-      if (from < 0 || (t.event && !this.seen.has(t.event)) || sim.tick < from + (t.at ?? 0) * TICK_RATE || !this.holds(t) || (t.loop && this.lap < t.loop)) return
+      if (from < 0 || (t.event && !this.seen.has(t.event)) || sim.tick < from + (t.at ?? 0) * TICK_RATE || !this.holds(t) || (t.loop && this.lap < t.loop) || (t.stalled && sim.tick < this.razed + t.stalled * TICK_RATE) || (t.rescue && !this.saved)) return
       this.fired.add(i)
       if (t.mark) this.marks.add(t.mark)
       if (t.reclaim) this.reclaim(t.reclaim)
+      if (t.defect) this.defect(t.defect.units, t.defect.halls)
       if (t.toll) sim.players[0].salt = Math.max(0, sim.players[0].salt - t.toll)
       if (t.fate) this.marks.add(this.runaways.some(q => q.ids.some(id => sim.entities.has(id))) ? t.fate.alive : t.fate.dead)
       if (t.say) say.push(...t.say.filter(l => this.holds(l)).map(({ who, text, mood, first }) => ({ who, text, mood, ...(first && { first }) })))
@@ -190,6 +203,19 @@ export class MissionRun {
   }
   private flee(): void { // every second: an AI may have other plans for them
     for (const c of this.runaways) this.go('move', 1, c.ids.filter(id => { const e = this.sim.entities.get(id); return !!e && !this.near(e, c.to, 2) }), (c.to.x + 0.5) * CELL, (c.to.y + 0.5) * CELL)
+  }
+  /** One of ours has caught up with the runaway: it changes sides and stands still. */
+  private rescue(): void {
+    const { sim } = this
+    for (const c of this.runaways) for (const id of c.ids) {
+      const e = sim.entities.get(id); if (!e || e.army !== 1) continue
+      for (const u of sim.entities.values()) if (u.army === 0 && DEFS[u.def].kind === 'unit' && Math.hypot(u.x - e.x, u.y - e.y) < 1.6 * CELL * FP) { this.halt(1, [id]); e.army = 0; this.saved = true; c.ids = c.ids.filter(q => q !== id); break }
+    }
+  }
+  private defect(n: number, halls?: string): void {
+    const { sim } = this, mine = [...sim.entities.values()].filter(e => e.army === 1), units = mine.filter(e => DEFS[e.def].kind === 'unit' && DEFS[e.def].weapon).slice(0, n)
+    for (const e of [...units, ...mine.filter(e => DEFS[e.def].id === halls)]) e.army = 0
+    for (const a of [0, 1] as const) this.halt(a, [...sim.entities.values()].filter(e => e.army === a && DEFS[e.def].kind === 'unit' && !DEFS[e.def].traits.includes('harvest')).map(e => e.id))
   }
   private silence(): void {
     for (const e of this.sim.entities.values()) if (e.army === 0 && e.order !== 'attack') {

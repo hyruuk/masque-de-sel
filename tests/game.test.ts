@@ -1,13 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Session, VISITS } from '../src/game/session.ts'
-import { DEFS } from '../src/sim/defs.ts'
+import { replay } from '../src/game/kept.ts'
+import { D, DEFS } from '../src/sim/defs.ts'
+import { MISSIONS } from '../src/story/missions.ts'
 
-test('Mousse: small parties come one after the other, each announced as it leaves; Corsaire says nothing', () => {
-  for (const level of ['mousse', 'corsaire'] as const) {
+test('Matelot: small parties come one after the other, each announced as it leaves; Mousse leaves ten quiet minutes; Corsaire says nothing', () => {
+  for (const level of ['matelot', 'mousse', 'corsaire'] as const) {
     const s = new Session({ map: 'recif', level, seed: 5 }), said: { t: number; text: string }[] = []; let sent = 0, first = 0
     for (let t = 0; t < 420 * 20 && !s.over; t++) { s.step(); for (const l of s.said.splice(0)) said.push({ t, text: l.text }); if (s.ai!.visits > sent) { sent = s.ai!.visits; first ||= t } }
-    if (level === 'corsaire') { assert.equal(sent, 0); assert.equal(said.length, 0); continue }
+    if (level !== 'matelot') { assert.equal(sent, 0); assert.equal(said.length, 0); continue }
     assert.ok(sent >= 2, `${sent} sent`); assert.ok(first >= 120 * 20, 'time to build first'); assert.deepEqual(said.map(l => l.text), VISITS.slice(0, sent))
   }
 })
@@ -18,4 +20,22 @@ test('the story of the battle names the first death, the best unit and the fall 
   for (let t = 0; t < 400 * 20 && !s.over; t++) s.step()
   const told = s.story.tell(s.sim).join(' '); assert.match(told, /^Premier mort à \d+:\d\d, chez /); if (s.over === 'won') assert.match(told, /Leur Nef est tombée à \d+:\d\d\./)
   assert.ok(!/undefined|NaN/.test(told), told)
+})
+
+test('a kept game is rebuilt exactly from its seed and the orders, and refused when the rules have changed', async () => {
+  const mission = MISSIONS.find(m => m.id === 'etrennes')!
+  for (const setup of [{ map: 'recif', level: 'corsaire' as const, seed: 11 }, { map: mission.map, level: 'mousse' as const, seed: 5, mission }]) {
+    const s = new Session(setup), mine = () => [...s.sim.entities.values()].filter(e => e.army === 0 && DEFS[e.def].kind === 'unit' && !DEFS[e.def].traits.includes('harvest')).map(e => e.id)
+    for (let t = 0; t < 3000 && !s.over; t++) {
+      if (t % 400 === 100) s.sim.order({ kind: 'amove', player: 0, army: 0, units: mine(), x: 1500 + t, y: 2000 })
+      if (t === 40) s.sim.order({ kind: 'train', player: 0, army: 0, def: D.condenseur })
+      s.step()
+    }
+    s.sim.order({ kind: 'stop', player: 0, army: 0, units: mine() }) // given in the pause, just before leaving
+    assert.ok(s.log.length >= 9 && s.log.every(([, c]) => c.player === 0 && c.army === 0), 'only the orders of the player are written down')
+    const k = JSON.parse(JSON.stringify({ map: setup.map, level: setup.level, mission: 'mission' in setup ? mission.id : undefined, seed: s.seed, tick: s.sim.tick, sum: s.sim.checksum(), log: s.log, groups: [], cam: { x: 0, y: 0, zoom: 1 } }))
+    const back = await replay(k); assert.ok(back, 'rebuilt'); assert.deepEqual(back.log, s.log); assert.deepEqual(back.stats, s.stats); assert.deepEqual(back.run?.progress, s.run?.progress)
+    for (let t = 0; t < 600; t++) { s.step(); back.step() } assert.equal(back.sim.checksum(), s.sim.checksum(), 'and goes on in the same way')
+    assert.equal(await replay({ ...k, sum: k.sum + 1 }), null)
+  }
 })

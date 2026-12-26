@@ -1,11 +1,12 @@
-import { BufferImageSource, Container, GlProgram, Mesh, MeshGeometry, RenderTexture, Shader, Sprite, UniformGroup, UPDATE_PRIORITY, type Application, type Texture, type TextureSource } from 'pixi.js'
+import { BufferImageSource, Container, GlProgram, Mesh, MeshGeometry, Rectangle, RenderTexture, Shader, Sprite, UniformGroup, UPDATE_PRIORITY, type Application, type Texture, type WebGLRenderer, type TextureSource } from 'pixi.js'
 import type { FxArt } from './fxart.ts'
 
 const vertex = `
 in vec2 aPosition; in vec2 aUV; out vec2 vUV;
 uniform mat3 uProjectionMatrix; uniform mat3 uWorldTransformMatrix; uniform mat3 uTransformMatrix;
 void main() { vUV = aUV; gl_Position = vec4((uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix * vec3(aPosition, 1.0)).xy, 0.0, 1.0); }`
-const uniforms = `uniform highp vec4 uCam; uniform highp vec4 uGrid; uniform highp vec4 uView; uniform highp float uTime;`
+const uniforms = `uniform highp vec4 uCam; uniform highp vec4 uGrid; uniform highp vec4 uView; uniform highp vec4 uFit; uniform highp float uTime;
+/* the world fills only a corner of its texture when the machine needs relief: uFit.xy = that corner, zw = its last pixel */ vec2 fit(vec2 p) { return min(p * uFit.xy, uFit.zw); }`
 
 /** Slow, soft things, computed at a quarter of the size: red = explored, green = in sight, blue = relief of the fog bank, alpha = sun between the clouds. */
 const AIR = `precision highp float; in vec2 vUV; out vec4 finalColor; uniform sampler2D uFog; uniform sampler2D uNoise; ${uniforms}
@@ -29,18 +30,18 @@ void main() {
   finalColor = vec4(seen, lit, relief, sun);
 }`
 const BRIGHT = `precision highp float; in vec2 vUV; out vec4 finalColor; uniform sampler2D uTexture; ${uniforms}
-vec3 hot(vec2 d) { vec3 c = texture(uTexture, vUV + d * uView.zw).rgb; float m = max(c.r, max(c.g, c.b)), s = m - min(c.r, min(c.g, c.b)); return c * smoothstep(0.7, 1.0, m) * smoothstep(0.12, 0.45, s); }
+vec3 hot(vec2 d) { vec3 c = texture(uTexture, min(fit(vUV) + d * uView.zw, uFit.zw)).rgb; float m = max(c.r, max(c.g, c.b)), s = m - min(c.r, min(c.g, c.b)); return c * smoothstep(0.7, 1.0, m) * smoothstep(0.12, 0.45, s); }
 void main() { finalColor = vec4((hot(vec2(-1.0, -1.0)) + hot(vec2(1.0, -1.0)) + hot(vec2(-1.0, 1.0)) + hot(vec2(1.0, 1.0))) * 0.25, 1.0); }`
 const BLUR = `precision highp float; in vec2 vUV; out vec4 finalColor; uniform sampler2D uTexture; uniform highp vec4 uStep;
 void main() { vec3 c = texture(uTexture, vUV).rgb * 0.2; for (int i = 1; i < 6; i++) { float k = float(i) * 1.6 - 0.5; c += (texture(uTexture, vUV + uStep.xy * k).rgb + texture(uTexture, vUV - uStep.xy * k).rgb) * 0.4 * (1.0 - float(i) / 6.0) / 2.5; } finalColor = vec4(c, 1.0); }`
 
 /** The picture: light from fires and lamps on what was drawn, glow, sharpening, dust, fog of war, grade. */
 const LOOK = `precision highp float; in vec2 vUV; out vec4 finalColor;
-uniform sampler2D uTexture; uniform sampler2D uLight; uniform sampler2D uAir; uniform sampler2D uGlow; uniform sampler2D uNoise; ${uniforms}
+uniform sampler2D uTexture; uniform sampler2D uLight; uniform sampler2D uAir; uniform sampler2D uGlow; uniform sampler2D uNoise; ${uniforms} uniform highp vec4 uShade; uniform highp vec4 uSun; uniform highp vec4 uDust;
 const vec3 Y = vec3(0.3, 0.59, 0.11);
 void main() {
-  vec2 px = uView.zw * uCam.w; /* when sprites are drawn larger than they were made, sharpen at the size of their own pixels */ vec3 c = texture(uTexture, vUV).rgb;
-  vec3 e = texture(uTexture, vUV + vec2(px.x, 0.0)).rgb, w = texture(uTexture, vUV - vec2(px.x, 0.0)).rgb, s = texture(uTexture, vUV + vec2(0.0, px.y)).rgb, n = texture(uTexture, vUV - vec2(0.0, px.y)).rgb;
+  vec2 px = uView.zw * uCam.w; /* when sprites are drawn larger than they were made, sharpen at the size of their own pixels */ vec2 at = fit(vUV); vec3 c = texture(uTexture, at).rgb;
+  vec3 e = texture(uTexture, min(at + vec2(px.x, 0.0), uFit.zw)).rgb, w = texture(uTexture, at - vec2(px.x, 0.0)).rgb, s = texture(uTexture, min(at + vec2(0.0, px.y), uFit.zw)).rgb, n = texture(uTexture, at - vec2(0.0, px.y)).rgb;
   vec2 rise = vec2(dot(e - w, Y), dot(s - n, Y)); // brightness read as height: rough, but enough to give a lamp a side
   c = max(c + (c - (n + s + e + w) * 0.25) * 0.45, 0.0);
   vec4 air = texture(uAir, vUV);
@@ -52,9 +53,9 @@ void main() {
   c += texture(uGlow, vUV).rgb * 0.5;
   // Dust in the air: thicker far away and where the sun comes through
   float far = 1.0 - vUV.y, dust = (0.045 + 0.10 * far * far) * (0.45 + air.b * 0.9) * (0.55 + 0.65 * air.a);
-  c = mix(c, vec3(0.80, 0.63, 0.52), dust);
-  float l = dot(c, Y); c = mix(vec3(l), c, 1.10);
-  c = c * mix(vec3(0.90, 0.97, 1.15), vec3(1.06, 1.0, 0.92), smoothstep(0.08, 0.6, l)) * 1.10 + vec3(0.012, 0.010, 0.024);
+  c = mix(c, uDust.rgb, dust * uDust.a);
+  float l = dot(c, Y); c = mix(vec3(l), c, uSun.a);
+  c = c * mix(uShade.rgb, uSun.rgb, smoothstep(0.08, 0.6, l)) * uShade.a + vec3(0.012, 0.010, 0.024);
   float top = max(c.r, max(c.g, c.b)), held = top > 0.66 ? 0.66 + 0.33 * (1.0 - exp(-(top - 0.66) / 0.4)) : top; c = mix(c, vec3(top), 0.35 * smoothstep(1.3, 2.6, top)) * held / max(top, 0.001); // soft shoulder that keeps the hue: fire stays orange
   c = mix(c, c * c * (3.0 - 2.0 * c), 0.3);
   // Fog of war
@@ -67,15 +68,22 @@ void main() {
   finalColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`
 
+/** One sky per map. shade = colour of the shadows and overall light; sun = colour of the lit parts and strength of colour; dust = the air, and how thick. */
+export const MOODS: Record<string, { shade: number[]; sun: number[]; dust: number[]; /** Tint of the ground alone: a little cooler and darker than what stands on it, so that figures come forward. */ ground: number }> = {
+  estran: { shade: [0.9, 0.97, 1.15, 1.1], sun: [1.05, 1, 0.94, 1.08], dust: [0.8, 0.66, 0.57, 1], ground: 0xcdd6f0 }, // late afternoon on hot salt
+  naufrage: { shade: [0.82, 1, 1.16, 1.08], sun: [1, 1.01, 0.95, 1.02], dust: [0.58, 0.64, 0.66, 1.15], ground: 0xdcdee6 }, // after the storm: slate and pale gold
+  recif: { shade: [0.98, 0.9, 1.2, 1.1], sun: [1.1, 0.97, 0.95, 1.14], dust: [0.86, 0.58, 0.6, 1], ground: 0xdcd8ec }, // rose evening over the dead coral
+}
 /** Draws the world into textures, then the finished picture as one mesh on the stage. */
 export class Post {
   /** Holds everything that is lit. */ readonly scene = new Container()
   /** Light of this frame: soft discs, added together. */ readonly lights = new Container(); readonly lamps = new Container()
   readonly view: Mesh<MeshGeometry, Shader>
   private scenes = RenderTexture.create({ width: 8, height: 8 }); private light = RenderTexture.create({ width: 8, height: 8 }); private air = RenderTexture.create({ width: 8, height: 8 }); private glow = [0, 1].map(() => RenderTexture.create({ width: 8, height: 8 }))
-  private group = new UniformGroup({ uCam: { value: new Float32Array(4), type: 'vec4<f32>' }, uGrid: { value: new Float32Array(4), type: 'vec4<f32>' }, uView: { value: new Float32Array(4), type: 'vec4<f32>' }, uTime: { value: 0, type: 'f32' } })
+  private group = new UniformGroup({ uFit: { value: new Float32Array([1, 1, 1, 1]), type: 'vec4<f32>' }, uCam: { value: new Float32Array(4), type: 'vec4<f32>' }, uGrid: { value: new Float32Array(4), type: 'vec4<f32>' }, uView: { value: new Float32Array(4), type: 'vec4<f32>' }, uTime: { value: 0, type: 'f32' } })
+  private tone = new UniformGroup({ uShade: { value: new Float32Array(MOODS.estran.shade), type: 'vec4<f32>' }, uSun: { value: new Float32Array(MOODS.estran.sun), type: 'vec4<f32>' }, uDust: { value: new Float32Array(MOODS.estran.dust), type: 'vec4<f32>' } })
   private steps = [0, 1].map(() => new UniformGroup({ uStep: { value: new Float32Array(4), type: 'vec4<f32>' } }))
-  private passes: { mesh: Mesh<MeshGeometry, Shader>; root: Container; target: RenderTexture }[]; private pool: Sprite[] = []; private n = 0; private size = ''; private fine = 1; on = false
+  private passes: { mesh: Mesh<MeshGeometry, Shader>; root: Container; target: RenderTexture }[]; private pool: Sprite[] = []; private n = 0; private size = ''; private fine = 1; private most = 1; private corner = new RenderTexture({ source: this.scenes.source, frame: new Rectangle(0, 0, 8, 8) }); on = false; /** Leaves the last picture on the page. */ skip = false; readonly gauge: Gauge
   /** World pixels per sprite pixel: below 1 once sprites are baked finer, and the sharpening fades by itself. */ texel = 1
   constructor(private readonly app: Application, private readonly art: FxArt, blank: TextureSource) {
     art.noise.source.addressMode = 'repeat'; this.lights.addChild(this.lamps)
@@ -86,17 +94,22 @@ export class Post {
       pass(quad(AIR, { uFog: blank, uNoise: noise, view: u }), this.air), pass(quad(BRIGHT, { uTexture: this.scenes.source, view: u }), a),
       pass(quad(BLUR, { uTexture: a.source, step: this.steps[0] }), b), pass(quad(BLUR, { uTexture: b.source, step: this.steps[1] }), a),
     ]
-    this.view = quad(LOOK, { uTexture: this.scenes.source, uLight: this.light.source, uAir: this.air.source, uGlow: a.source, uNoise: noise, view: u })
+    this.view = quad(LOOK, { uTexture: this.scenes.source, uLight: this.light.source, uAir: this.air.source, uGlow: a.source, uNoise: noise, view: u, mood: this.tone })
     // The passes run just before the stage is drawn, whoever asks for it. The ticker holds the render it was given at start, so it needs the new one.
-    const old = app.render; app.ticker.remove(old, app); app.render = () => { if (this.on) this.run(); old.call(app) }; app.ticker.add(app.render, app, UPDATE_PRIORITY.LOW)
+    this.gauge = new Gauge((app.renderer as WebGLRenderer).gl)
+    const old = app.render; app.ticker.remove(old, app); app.render = () => { if (this.skip) return; this.gauge.start(); if (this.on) this.run(); old.call(app); this.gauge.stop() }; app.ticker.add(app.render, app, UPDATE_PRIORITY.LOW)
   }
   open(fog: BufferImageSource, grid: [number, number, number, number]) { this.passes[0].mesh.shader!.resources.uFog = fog; (this.group.uniforms.uGrid as Float32Array).set(grid); this.on = true }
+  /** The weather of a map. */
+  mood(map: string) { const m = MOODS[map] ?? MOODS.estran, u = this.tone.uniforms; (u.uShade as Float32Array).set(m.shade); (u.uSun as Float32Array).set(m.sun); (u.uDust as Float32Array).set(m.dust); this.tone.update() }
   close(blank: Texture) { this.passes[0].mesh.shader!.resources.uFog = blank.source; this.on = false }
   /** Starts a frame. */
   begin(w: number, h: number, sx: number, sy: number, zoom: number, time: number) {
     // Seen from afar on a plain screen, the world is drawn larger and reduced: finer mipmaps, smooth edges. A dense screen needs none of it.
-    const k = this.app.renderer.resolution, room = Math.sqrt(4.2e6 / (w * h)) / k, need = 1.25 / (zoom * k); this.fine = k * Math.max(1, Math.floor(Math.min(1.5, room, need) * 4) / 4)
-    const u = this.group.uniforms; (u.uCam as Float32Array).set([sx, sy, zoom, Math.min(1.5, Math.max(1, zoom * this.fine * this.texel * 0.75))]); (u.uView as Float32Array).set([w, h, 1 / w / this.fine, 1 / h / this.fine]); u.uTime = time; this.group.update(); this.view.scale.set(w, h)
+    // The texture is made once for the largest case; a smaller need, or a tired machine, only uses a corner of it. Nothing is ever allocated in play.
+    const k = this.app.renderer.resolution, room = Math.max(1, Math.min(1.5, Math.sqrt(4.2e6 / (w * h)) / k)); this.most = k * room; this.fine = Math.max(0.5, k * Math.max(1, Math.min(room, 1.25 / (zoom * k))) * this.gauge.quality)
+    const W = Math.round(w * this.most), H = Math.round(h * this.most), pw = Math.min(W, Math.round(w * this.fine)), ph = Math.min(H, Math.round(h * this.fine)); this.corner.frame.width = pw / this.most; this.corner.frame.height = ph / this.most; this.scene.scale.set(pw / this.most / w, ph / this.most / h)
+    const u = this.group.uniforms; (u.uCam as Float32Array).set([sx, sy, zoom, Math.min(1.5, Math.max(1, zoom * this.fine * this.texel * 0.75))]); (u.uView as Float32Array).set([w, h, 1 / W, 1 / H]); (u.uFit as Float32Array).set([pw / W, ph / H, (pw - 0.5) / W, (ph - 0.5) / H]); u.uTime = time; this.group.update(); this.view.scale.set(w, h)
     this.lamps.scale.set(zoom); this.lamps.position.set(sx, sy); for (let i = this.n; i < this.pool.length; i++) this.pool[i].visible = false; this.n = 0
   }
   /** Lights the ground and whatever stands near this point of the picture (world pixels, already projected). */
@@ -105,14 +118,33 @@ export class Post {
     this.n++; s.visible = true; s.position.set(x, y); s.scale.set(r / 64, (r / 64) * 0.82); s.tint = color; s.alpha = Math.min(1, a)
   }
   private run() {
-    const r = this.app.renderer, { width: w, height: h } = this.app.screen, k = this.fine, key = `${w}x${h}x${k}`
+    const r = this.app.renderer, { width: w, height: h } = this.app.screen, k = this.most, key = `${w}x${h}x${k}`
     if (key !== this.size) {
       this.size = key; const q = (t: RenderTexture, d: number) => t.resize(Math.max(2, Math.ceil(w / d)), Math.max(2, Math.ceil(h / d)), 1); this.scenes.resize(w, h, k); q(this.light, 3); q(this.air, 3); for (const g of this.glow) q(g, 3)
       ;(this.steps[0].uniforms.uStep as Float32Array)[0] = 3 / w; (this.steps[1].uniforms.uStep as Float32Array)[1] = 3 / h; for (const s of this.steps) s.update()
       for (const p of this.passes) p.mesh.scale.set(p.target.width, p.target.height); this.lights.scale.set(1 / 3)
     }
     for (let i = this.n; i < this.pool.length; i++) this.pool[i].visible = false
-    r.render({ container: this.scene, target: this.scenes, clear: true, clearColor: [0.09, 0.07, 0.1, 1] }); r.render({ container: this.lights, target: this.light, clear: true, clearColor: [0, 0, 0, 1] })
+    r.render({ container: this.scene, target: this.corner, clear: true, clearColor: [0.09, 0.07, 0.1, 1] }); r.render({ container: this.lights, target: this.light, clear: true, clearColor: [0, 0, 0, 1] })
     for (const p of this.passes) r.render({ container: p.root, target: p.target, clear: true })
+  }
+}
+
+/** Measures what each picture costs the graphics card and trades resolution for time, a hundredth at a step: no step can be seen, and none allocates anything. */
+export class Gauge {
+  /** 1 = every pixel of the screen. */ quality = 1; /** Milliseconds of the card per picture; 0 = unknown. */ ms = 0; /** Time between two pictures we aim at, in ms. */ goal = 1000 / 60
+  private readonly ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null; private asked: WebGLQuery[] = []; private spare: WebGLQuery[] = []; private running = false; private n = 0; private wait = 0
+  constructor(private readonly gl: WebGL2RenderingContext) { this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as never }
+  start() {
+    const { gl, ext } = this; if (!ext) return
+    while (this.asked.length && gl.getQueryParameter(this.asked[0], gl.QUERY_RESULT_AVAILABLE)) { const q = this.asked.shift()!, v = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; this.spare.push(q); if (!gl.getParameter(ext.GPU_DISJOINT_EXT) && v > 0 && v < 400) this.ms = this.ms ? this.ms + (v - this.ms) * 0.15 : v }
+    if (this.n++ % 3 || this.asked.length > 4) return
+    const q = this.spare.pop() ?? gl.createQuery(); if (!q) return; gl.beginQuery(ext.TIME_ELAPSED_EXT, q); this.asked.push(q); this.running = true
+  }
+  stop() { if (this.running) { this.running = false; this.gl.endQuery(this.ext!.TIME_ELAPSED_EXT) } }
+  /** Once a frame. `late` = share of recent frames that missed their turn, used when the card cannot be asked. */
+  steer(dt: number, late: number) {
+    if ((this.wait += dt) < 0.1) return; this.wait = 0; const load = this.ms ? this.ms / this.goal : late > 0.2 ? 1 : late < 0.02 ? 0.3 : 0.6
+    if (load > 0.72) this.quality = Math.max(0.6, this.quality - (load > 1 ? 0.02 : 0.01)); else if (load < 0.5) this.quality = Math.min(1, this.quality + 0.005)
   }
 }

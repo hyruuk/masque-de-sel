@@ -1,7 +1,7 @@
 // The war itself: orders, economy, construction, combat, movement, fog. Deterministic, 20 steps per second, no rendering.
 // Entity and Ghost x, y are in 1/FP px; everything else (commands, events, rally, spawn) is in px. An order given now is obeyed on the next step.
 import { DEFS, D } from './defs.ts'
-import { CELL, FP, TICK_RATE, type Army, type Command, type Def, type Entity, type Ghost, type Hull, type MapData, type Player, type QueueItem, type Sim, type SimEvent } from './types.ts'
+import { CELL, FP, TICK_RATE, type Army, type Command, type Def, type Entity, type Ghost, type Hull, type MapData, type Player, type Plot, type QueueItem, type Sim, type SimEvent } from './types.ts'
 import { Body, angle, type Pack, type Task, type Way } from './body.ts'
 import { Fog } from './fog.ts'
 import { CAGE, FAR, Nav, STEP } from './path.ts'
@@ -14,7 +14,8 @@ interface Shell { due: number; x: number; y: number; target: Body; from: Body; a
 interface Fire { x: number; y: number; r: number; left: number; army: Army; def: number }
 interface Spot { x: number; y: number; way: Way | null }
 const TABS: Tab[] = ['Bâtiments', 'Infanterie', 'Véhicules']
-const BIN = 340 // px, side of a bin of the neighbour grid: more than the space two of the largest want
+const FINE = 100 // px, side of a square of the grid of infantry: more than the space two of them look at
+const BIN = 380 // px, side of a bin of the neighbour grid: more than the space two of the largest want
 const seconds = (s: number) => Math.max(1, Math.round(s * TICK_RATE))
 const player = (salt: number): Player => ({ salt, made: 0, used: 0, queues: { 'Bâtiments': [], Infanterie: [], 'Véhicules': [] }, kills: 0, losses: 0, mined: 0, rejeu: -1, bounty: 0, repeat: [] })
 const has = (d: Def, trait: string) => d.traits.includes(trait)
@@ -33,10 +34,10 @@ export class World implements Sim {
   private bodies = new Map<number, Body>(); private units: Body[] = []; private halls: Body[] = []
   private fogs: [Fog, Fog]; private memory: [Map<number, Ghost>, Map<number, Ghost>] = [new Map(), new Map()]; private shown: [Ghost[], Ghost[]] = [[], []]
   private next = 1; private orders: Command[] = []; private rng: Rng
-  private pairs = new Int32Array(4096); fires: Fire[] = []; hulls: Hull[] = []; private shells: Shell[] = []; private fallen: [{ def: number; tick: number }[], { def: number; tick: number }[]] = [[], []]
-  private had = [false, false]; private razed = [0, 0] /* buildings each army lost */; private low = [false, false]; private bell = [-9999, -9999]; private bellAt = [{ x: 0, y: 0 }, { x: 0, y: 0 }]
+  private sought = -1; private pairs = new Int32Array(4096); fires: Fire[] = []; hulls: Hull[] = []; private shells: Shell[] = []; private fallen: [{ def: number; tick: number }[], { def: number; tick: number }[]] = [[], []]
+  private sweep = -1 /* tick of the second look after a new building */; private had = [false, false]; private razed = [0, 0] /* buildings each army lost */; private low = [false, false]; private bell = [-9999, -9999]; private bellAt = [{ x: 0, y: 0 }, { x: 0, y: 0 }]
   private relicTimer: Int32Array; private relicClaim: Int8Array
-  private heads: Int32Array; private links = new Int32Array(1024); private bw: number; private bh: number; private hits: Body[] = []
+  private heads: Int32Array; private links = new Int32Array(1024); private bw: number; private bh: number; private fw: number; private fh: number; private small: Int32Array; private chain = new Int32Array(1024); private hits: Body[] = []
   private reserved: Uint8Array // cells of relics: nothing is built there
 
   constructor(map: MapData, seed: number, setup: { salt?: [number, number]; bases?: [boolean, boolean] } = {}) {
@@ -46,6 +47,7 @@ export class World implements Sim {
     this.saltLeft = Int32Array.from(map.salt, c => c.amount); this.relicOwner = new Int8Array(map.relics.length).fill(-1); this.wreckTaken = new Uint8Array(map.wrecks.length)
     this.relicTimer = new Int32Array(map.relics.length); this.relicClaim = new Int8Array(map.relics.length).fill(-1)
     this.nav = new Nav(map); this.bw = Math.ceil(map.w * CELL / BIN) + 1; this.bh = Math.ceil(map.h * CELL / BIN) + 1; this.heads = new Int32Array(this.bw * this.bh)
+    this.fw = Math.ceil(map.w * CELL / FINE) + 1; this.fh = Math.ceil(map.h * CELL / FINE) + 1; this.small = new Int32Array(this.fw * this.fh)
     this.reserved = new Uint8Array(map.w * map.h); for (const p of map.relics) this.reserved[p.y * map.w + p.x] = 1
     for (const a of [0, 1] as const) if (setup.bases?.[a] ?? true) this.opening(a)
     for (const a of [0, 1] as const) this.look(a)
@@ -84,6 +86,51 @@ export class World implements Sim {
     for (let i = 0; i < this.saltLeft.length; i++) { const s = this.map.salt[i]; if (this.saltLeft[i] > 0 && s.x >= cx && s.x < cx + d.w! && s.y >= cy && s.y < cy + d.h!) return false }
     return this.halls.some(b => b.army === army && !b.dead && Math.max(b.cx - cx - d.w!, cx - b.cx - b.d.w!, b.cy - cy - d.h!, cy - b.cy - b.d.h!) <= R.buildReach)
   }
+  private plots = new Map<number, Plot>()
+  /** Every valid place at once, for the ghost and the marks on the ground. Refreshed twice a second and after each new building. */
+  plot(army: Side, def: number): Plot {
+    const key = def * 2 + army, old = this.plots.get(key), d = DEFS[def], { w, h, terrain } = this.map, bw = d.w!, bh = d.h!
+    if (old && old.base === this.nav.version && this.tick - old.tick < 10 && this.tick >= old.tick) return old
+    const shut = new Uint8Array(w * h), sum = new Int32Array((w + 1) * (h + 1)), at = new Uint8Array(w * h), cells = new Uint8Array(w * h)
+    this.saltLeft.forEach((n, i) => { const s = this.map.salt[i]; if (n > 0) shut[s.y * w + s.x] = 1 })
+    for (let y = 0; y < h; y++) for (let x = 0, row = 0; x < w; x++) { const k = y * w + x; row += shut[k] || terrain[y][x] !== '.' || !this.fog[army][k] || this.nav.solid[0][k] || this.reserved[k] ? 1 : 0; sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1] + row }
+    const full = (x: number, y: number) => sum[(y + bh) * (w + 1) + x + bw] - sum[y * (w + 1) + x + bw] - sum[(y + bh) * (w + 1) + x] + sum[y * (w + 1) + x]
+    for (const b of this.halls) if (b.army === army && !b.dead) for (let y = Math.max(0, b.cy - bh - R.buildReach); y <= Math.min(h - bh, b.cy + b.d.h! + R.buildReach); y++) for (let x = Math.max(0, b.cx - bw - R.buildReach); x <= Math.min(w - bw, b.cx + b.d.w! + R.buildReach); x++) {
+      if (at[y * w + x] || full(x, y)) continue
+      at[y * w + x] = 1; for (let j = y; j < y + bh; j++) cells.fill(1, j * w + x, j * w + x + bw)
+    }
+    const same = old && old.at.every((v, i) => v === at[i]), p = same ? { ...old, tick: this.tick, base: this.nav.version } : { at, cells, stamp: (old?.stamp ?? 0) + 1, tick: this.tick, base: this.nav.version }
+    this.plots.set(key, p); return p
+  }
+  /** The valid place nearest to a wished one (top-left cell, fractions allowed), within `reach` cells. When it has to move, it rather leaves an alley to the neighbours. */
+  nearest(army: Side, def: number, x: number, y: number, reach = 14): { cx: number; cy: number } | null {
+    const { at } = this.plot(army, def), { w, h } = this.map, d = DEFS[def], x0 = Math.round(x), y0 = Math.round(y)
+    if (at[y0 * w + x0] && x0 >= 0 && y0 >= 0 && x0 < w) return { cx: x0, cy: y0 }
+    let best: { cx: number; cy: number } | null = null, record = Infinity
+    for (let cy = Math.max(0, y0 - reach); cy <= Math.min(h - 1, y0 + reach); cy++) for (let cx = Math.max(0, x0 - reach); cx <= Math.min(w - 1, x0 + reach); cx++) if (at[cy * w + cx]) {
+      let v = Math.sqrt((cx - x) ** 2 + (cy - y) ** 2); if (v >= record || v > reach) continue
+      if (this.halls.some(b => cx <= b.cx + b.d.w! && cx + d.w! >= b.cx && cy <= b.cy + b.d.h! && cy + d.h! >= b.cy)) v += 1.1
+      if (v < record) { record = v; best = { cx, cy } }
+    }
+    return best
+  }
+  refusal(army: Side, def: number, cx: number, cy: number): string {
+    if (this.canPlace(army, def, cx, cy)) return ''
+    const d = DEFS[def], { w, h, terrain, salt } = this.map, seen: Record<string, number> = {}, note = (s: string) => { seen[s] = (seen[s] ?? 0) + 1 }
+    if (!this.halls.some(b => b.army === army && !b.dead && Math.max(b.cx - cx - d.w!, cx - b.cx - b.d.w!, b.cy - cy - d.h!, cy - b.cy - b.d.h!) <= R.buildReach)) return `Trop loin : à ${R.buildReach} cases au plus d’un de tes bâtiments.`
+    for (let y = cy; y < cy + d.h!; y++) for (let x = cx; x < cx + d.w!; x++) {
+      const k = y * w + x
+      if (x < 0 || y < 0 || x >= w || y >= h) note('Ici, la carte s’arrête.')
+      else if (!this.fog[army][k]) note('Personne n’est encore allé voir ici : envoie d’abord une troupe.')
+      else if (terrain[y][x] === '#') note('Il y a un rocher : il faut du sol plat.')
+      else if (terrain[y][x] === '~') note('C’est de la saumure : ton bâtiment coulerait.')
+      else if (this.nav.solid[0][k]) note('Il y a déjà un bâtiment ici.')
+      else if (this.reserved[k]) note('Il y a un vieux phare ici : place réservée.')
+      else if (salt.some((s, i) => this.saltLeft[i] > 0 && s.x === x && s.y === y)) note('Il y a du sel ici : on ne bâtit pas sur l’argent.')
+      else if (terrain[y][x] === ',') note('C’est un passage : il doit rester libre.')
+    }
+    return Object.entries(seen).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'Pas la place ici.'
+  }
   order(c: Command): void { this.orders.push(c) }
 
   /** x, y in px: centre of the unit or of the footprint. Buildings are complete at once and snap to cells. */
@@ -94,7 +141,7 @@ export class World implements Sim {
     x = Math.min(this.map.w * CELL - 40, Math.max(40, x)); y = Math.min(this.map.h * CELL - 40, Math.max(40, y))
     const b = new Body(this.next++, def, d, army, x, y)
     if (!b.air && this.nav.clear[b.layer][this.nav.node(x, y)] < b.size) { const n = this.nav.snap(x, y, b.layer, b.size); if (n >= 0) { b.x = b.px = this.nav.nx(n) * FP; b.y = b.py = this.nav.ny(n) * FP } }
-    b.postX = b.x / FP; b.postY = b.y / FP; b.facing = army === 1 ? 32768 : 0; b.hidden = has(d, 'stealth')
+    b.campX = b.postX = b.x / FP; b.campY = b.postY = b.y / FP; b.facing = army === 1 ? 32768 : 0; b.hidden = has(d, 'stealth')
     if (has(d, 'harvest')) b.order = 'harvest'
     this.bodies.set(b.id, b); this.units.push(b)
     return b.id
@@ -118,7 +165,7 @@ export class World implements Sim {
     this.bin()
     const now = this.orders; this.orders = []
     for (const c of now) this.obey(c)
-    if (this.nav.settled) this.free()
+    if (this.nav.settled) { this.free(); this.sweep = this.tick + 40 } else if (this.tick === this.sweep) this.free()
     this.nav.work()
     for (const u of this.units) { u.px = u.x; u.py = u.y; u.fx = u.fy = 0 }
     this.power(); this.produce(); this.keep()
@@ -329,28 +376,28 @@ export class World implements Sim {
     const dead = this.fallen[a].filter(f => this.tick - f.tick <= R.rejeuMemory).slice(-R.rejeuCount)
     if (!dead.length) return
     const raised = dead.map(f => this.bodies.get(this.spawn(f.def, a, x, y))!), plan = this.plan(raised, x, y)
-    raised.forEach((u, i) => { u.x = u.px = Math.round(plan[i].x * FP); u.y = u.py = Math.round(plan[i].y * FP); u.postX = plan[i].x; u.postY = plan[i].y; u.revenant = true; u.fades = this.tick + R.rejeuLife })
+    raised.forEach((u, i) => { u.x = u.px = Math.round(plan[i].x * FP); u.y = u.py = Math.round(plan[i].y * FP); u.campX = u.postX = plan[i].x; u.campY = u.postY = plan[i].y; u.revenant = true; u.fades = this.tick + R.rejeuLife })
     this.fallen[a] = []; this.players[a].rejeu = R.rejeuEvery
     this.emit('rejeu', { def: D.reliquaire, army: a, id: -1, x: x * FP, y: y * FP }, raised.length)
   }
   private clear(u: Body): void {
-    u.order = 'idle'; u.foe = u.chase = null; u.list = []; u.pend = u.moving = u.away = u.home = false; u.stall = u.atEnd = 0; u.postX = u.x / FP; u.postY = u.y / FP
+    u.order = 'idle'; u.foe = u.chase = null; u.list = []; u.pend = u.moving = u.away = u.home = false; u.stall = u.atEnd = 0; u.campX = u.postX = u.x / FP; u.campY = u.postY = u.y / FP
   }
   private begin(u: Body, t: Task): void {
     u.order = t.kind === 'amove' && has(u.d, 'harvest') ? 'move' : t.kind; u.tx = t.x; u.ty = t.y; u.tway = t.way; u.pack = t.pack ?? null; u.crew = -1
-    u.foe = u.chase = null; u.pend = true; u.away = u.home = false; u.stall = u.atEnd = u.slip = u.flank = 0; u.think = 0; u.hasW = false; u.moving = false
+    u.foe = u.chase = null; u.pend = true; u.away = u.home = false; u.stall = u.atEnd = u.slip = u.flank = 0; u.berth = null; u.think = 0; u.hasW = false; u.moving = false; u.returns = 0
     if (t.way && !this.nav.line(u.x / FP, u.y / FP, t.x, t.y, u.layer, u.size)) this.nav.field(t.way.key, u.layer, u.size, t.way.nodes) // asked for at once, so that it is ready when the unit starts
   }
   /** After a change of the buildings: nobody stays walled in by them. */
   private free(): void {
     for (const u of this.units) {
-      if (u.air || u.dead) continue
+      if (u.air || u.dead || this.nav.solid[u.layer][Math.floor(u.y / (FP * CELL)) * this.map.w + Math.floor(u.x / (FP * CELL))]) continue // it is walking out: see separate()
       const nav = this.nav, X = u.x / FP, Y = u.y / FP, step = nav.snap(X, Y, u.layer, u.size)
       const wedged = step < 0 || (nav.nx(step) - X) ** 2 + (nav.ny(step) - Y) ** 2 > (STEP * 2.2) ** 2 // squeezed where it cannot even turn
       if (wedged || nav.caged(step, u.layer, u.size)) {
         const n = nav.snap(X, Y, u.layer, u.size, -1)
         if (n < 0) continue
-        u.x = u.px = nav.nx(n) * FP; u.y = u.py = nav.ny(n) * FP; u.think = 0; u.hasW = false; u.chase = null; if (!u.pend) { u.postX = u.x / FP; u.postY = u.y / FP }
+        u.x = u.px = nav.nx(n) * FP; u.y = u.py = nav.ny(n) * FP; u.think = 0; u.hasW = false; u.chase = null; if (!u.pend) { u.campX = u.postX = u.x / FP; u.campY = u.postY = u.y / FP }
       }
     }
     this.bin()
@@ -420,13 +467,10 @@ export class World implements Sim {
   private room(u: Body, x: number, y: number): Spot {
     const p = this.plan([u], x, y)[0]
     if (u.air || !p.way) return p
-    const list = this.nav.spread(this.nav.node(p.x, p.y), u.layer, u.size)
+    const list = this.nav.spread(this.nav.node(p.x, p.y), u.layer, u.size), spots = this.units.filter(o => o !== u && !o.dead && !o.air).map(o => ({ x: o.pend ? o.tx : o.x / FP, y: o.pend ? o.ty : o.y / FP, r: ((o.room + u.room) * 1.05) ** 2 })).filter(o => Math.abs(o.x - p.x) < 1400 && Math.abs(o.y - p.y) < 1400)
     for (let k = 0, m; k < 900 && (m = list.at(k)) >= 0; k++) {
       const X = this.nav.nx(m), Y = this.nav.ny(m); let ok = true
-      for (const o of this.units) if (o !== u && !o.dead && !o.air) {
-        const ox = o.pend ? o.tx : o.x / FP, oy = o.pend ? o.ty : o.y / FP, r = (o.room + u.room) * 1.05
-        if ((ox - X) ** 2 + ((oy - Y) * 0.87) ** 2 < r * r) { ok = false; break }
-      }
+      for (const o of spots) if ((o.x - X) ** 2 + ((o.y - Y) * 0.87) ** 2 < o.r) { ok = false; break }
       if (ok) return { x: X, y: Y, way: this.point(m, u.layer, u.size) }
     }
     return p
@@ -455,8 +499,8 @@ export class World implements Sim {
     else if (u.order === 'attack') this.assault(u)
     else if (has(u.d, 'heal')) this.nurse(u)
     else if (u.d.weapon) this.watch(u)
-    else if (u.pend) this.drive(u)
-    else u.moving = false
+    else if (u.pend && !u.home) this.drive(u)
+    else this.back(u)
     u.target = u.foe && !u.foe.dead ? u.foe.id : -1
   }
   /** Goes on towards the goal of the order. */
@@ -478,12 +522,39 @@ export class World implements Sim {
     const X = u.x / FP, Y = u.y / FP
     if (f.mobile) { u.gx = f.x / FP; u.gy = f.y / FP; u.short = short + f.d.radius }
     else { const w = f.d.w! * CELL / 2, h = f.d.h! * CELL / 2; u.gx = Math.min(f.x / FP + w, Math.max(f.x / FP - w, X)); u.gy = Math.min(f.y / FP + h, Math.max(f.y / FP - h, Y)); u.short = short }
+    if (u.berth && u.berth.f === f && !f.mobile) { if (u.chase !== f) { u.think = u.stall = u.atEnd = 0; u.hasW = false } u.chase = f; u.gx = u.berth.x; u.gy = u.berth.y; u.short = 0; u.way = u.berth.way; u.moving = true; return }
     if (u.chase !== f || (f.mobile && this.tick >= u.repath)) {
       if (u.chase !== f) { u.think = 0; u.stall = 0; u.atEnd = 0; u.hasW = false }
       u.chase = f; u.repath = this.tick + 15 + u.id % 5
       if (!u.air) u.way = f.mobile ? this.point(this.snapTo(u, u.gx, u.gy), u.layer, u.size) : this.wayTo(f, u)
     }
     u.moving = true
+  }
+  /** Many vehicles against one building: each gets its own place round it, the first ones close to the walls, or those behind would never fire. */
+  private seat(u: Body, f: Body, d: number): boolean {
+    const w = u.d.weapon!, b = u.berth, siege = has(u.d, 'siege'), least = w.min ? w.min + 80 : u.room // those who anchor go past the first ones, before these take root
+    if (f.mobile || u.d.radius < 40 || u.air || u.deployed || w.range < 150 || has(u.d, 'stealth')) return false
+    if (b && b.f === f && this.tick < b.until) return (u.x / FP - b.x) ** 2 + (u.y / FP - b.y) ** 2 > 40 * 40
+    if (this.sought === this.tick || (this.tick + u.id) % 10 || d > w.range + 400 || (b && b.f === f && d <= w.range) || d < least) return false
+    this.sought = this.tick; u.berth = null
+    const nav = this.nav, X = u.x / FP, Y = u.y / FP, fx = f.x / FP, fy = f.y / FP, most = w.range * 0.92, lab = this.label(u), reg = nav.region(u.layer, u.size), taken: { x: number; y: number; r: number }[] = []; let crowd = 0
+    for (const o of this.units) if (o !== u && !o.dead && !o.air && o.army === u.army) {
+      if (o.foe === f && o.d.radius >= 40) crowd++
+      const at = o.berth && o.berth.f === f && o.foe === f ? o.berth : { x: o.x / FP, y: o.y / FP }
+      if (Math.abs(at.x - fx) < 900 + w.range && Math.abs(at.y - fy) < 900 + w.range && (o.d.radius >= 40 || !o.moving)) taken.push({ x: at.x, y: at.y, r: o.room + u.room })
+    }
+    if (crowd < (siege ? 2 : 7)) return false
+    const rx = f.d.w! * CELL / 2 + most, ry = f.d.h! * CELL / 2 + most; let best = -1, record = Infinity
+    for (let y = fy - ry; y <= fy + ry; y += STEP) for (let x = fx - rx; x <= fx + rx; x += STEP) {
+      if (x < 0 || y < 0 || x > this.map.w * CELL || y > this.map.h * CELL) continue
+      const n = nav.node(x, y), nx = nav.nx(n), ny = nav.ny(n), g = f.gap(nx, ny)
+      if (g > most || g < least || nav.clear[u.layer][n] < u.size || reg[n] !== lab) continue
+      const cost = Math.sqrt((nx - X) ** 2 + (ny - Y) ** 2) + g * 1.5
+      if (cost < record && !taken.some(t => (t.x - nx) ** 2 + ((t.y - ny) * 0.87) ** 2 < t.r * t.r)) { record = cost; best = n }
+    }
+    if (best < 0) return false
+    u.berth = { f, x: nav.nx(best), y: nav.ny(best), way: this.point(best, u.layer, u.size), until: this.tick + (siege ? 800 : 300) }; u.chase = null
+    return true
   }
   private snapTo(u: Body, x: number, y: number): number {
     const x2 = Math.round(x / CELL) * CELL, y2 = Math.round(y / CELL) * CELL, lab = this.label(u), n = this.nav.node(x2, y2)
@@ -513,9 +584,10 @@ export class World implements Sim {
   /** Shoots if it can, comes closer if it must. */
   private engage(u: Body, f: Body, mayMove: boolean): boolean {
     const w = u.d.weapon!, X = u.x / FP, Y = u.y / FP, d = f.gap(X, Y)
+    const goes = mayMove && this.seat(u, f, d)
     if (d <= w.range && d >= (w.min ?? 0)) {
-      if (mayMove && u.moving && u.chase === f && d > w.range * 0.8 && w.range > 150 && !u.deployed && !has(u.d, 'siege') && !has(u.d, 'stealth')) { // a few more steps while shooting: they leave room for those behind
-        this.follow(u, f, w.range * 0.78); if (this.tick >= u.ready && (u.d.radius < 40 || Math.abs(((angle(f.x - u.x, f.y - u.y) - u.facing + 98304) & 65535) - 32768) < 9000)) this.fire(u, f); return true
+      if (goes || mayMove && u.moving && u.chase === f && d > w.range * 0.8 && w.range > 150 && !u.deployed && !has(u.d, 'siege') && !has(u.d, 'stealth')) { // a few more steps while shooting: they leave room for those behind
+        this.follow(u, f, w.range * 0.78); if (!has(u.d, 'siege') && this.tick >= u.ready && (u.d.radius < 40 || Math.abs(((angle(f.x - u.x, f.y - u.y) - u.facing + 98304) & 65535) - 32768) < 9000)) this.fire(u, f); return true
       }
       u.moving = false; u.chase = null; u.atEnd = 0; u.flank = 0
       if (has(u.d, 'siege') && !u.deployed) { if (u.order !== 'idle' && u.order !== 'hold') this.anchor(u, true); return true }
@@ -545,15 +617,25 @@ export class World implements Sim {
     if (f && this.engage(u, f, !still)) { if (u.moving) { u.home = false; u.pend = u.order === 'amove'; if (u.order === 'idle') u.away = true } return }
     u.foe = null
     if (u.order === 'amove') { if (u.deployed && this.tick < u.ready + 40) return; this.drive(u); return }
+    if (this.back(u)) return
+    if (beat && u.order === 'idle' && u.army >= 0 && this.salvage(u)) return
+  }
+  /** At rest. Friends who arrive push it aside: a little, and it stays where it is; far, and it returns to its place once they have gone. True on the way back. */
+  private back(u: Body): boolean {
     if (u.order === 'idle' && u.away && !u.deployed) {
-      if (!u.pend) { const p = this.plan([u], u.postX, u.postY)[0]; u.tx = p.x; u.ty = p.y; u.tway = p.way; u.pend = u.home = true }
-      this.drive(u); return
+      if (!u.pend) { const p = this.room(u, u.postX, u.postY); u.tx = p.x; u.ty = p.y; u.tway = p.way; u.pend = u.home = true }
+      this.drive(u); return true
     }
     u.moving = false
-    if (beat && u.order === 'idle' && u.army >= 0 && this.salvage(u)) return
-    if (u.order === 'idle' && !u.deployed && this.tick - u.shoved > 25) { // friends pushed it aside: a little, and it stays where it is; far, and it goes back once they have gone
-      const off = (X - u.postX) ** 2 + (Y - u.postY) ** 2; if (off > (u.d.radius + 320) ** 2) u.away = true; else if (off > 4) { u.postX = X; u.postY = Y }
+    if (u.order === 'idle' && !u.deployed && this.tick - u.shoved > 25) {
+      const X = u.x / FP, Y = u.y / FP
+      const off = (X - u.campX) ** 2 + (Y - u.campY) ** 2; u.postX = X; u.postY = Y
+      if (off > (u.returns || u.radius < 40 ? u.radius + 200 : 90) ** 2 && (this.tick + u.id) % 20 === 0) {
+        const p = this.room(u, u.campX, u.campY) // its place may be taken now
+        if ((p.x - u.campX) ** 2 + (p.y - u.campY) ** 2 < off * 0.4) { u.away = true; u.returns++; u.postX = u.campX; u.postY = u.campY } else { u.campX = X; u.campY = Y }
+      }
     }
+    return false
   }
   private scan(u: Body, reach: number): Body | null {
     const w = u.d.weapon!, X = u.x / FP, Y = u.y / FP; let best: Body | null = null, record = Infinity, close: Body | null = null, closest = Infinity
@@ -784,7 +866,7 @@ export class World implements Sim {
   }
   private arrive(u: Body): void {
     u.moving = false; u.vx = u.vy = 0
-    if (u.order !== 'idle') this.finish(u); else { u.pend = u.home = u.away = false; u.postX = u.x / FP; u.postY = u.y / FP }
+    if (u.order !== 'idle') this.finish(u); else { u.pend = u.home = u.away = false; u.campX = u.postX = u.x / FP; u.campY = u.postY = u.y / FP }
   }
   private move(u: Body): void {
     if (!u.moving || u.deployed || u.setting) { u.vx = u.vy = 0; u.ax = u.ay = 0; return }
@@ -829,38 +911,50 @@ export class World implements Sim {
     const us = this.units, now = this.tick, W = this.map.w * CELL, H = this.map.h * CELL, nav = this.nav, mw = this.map.w; let n = 0
     for (const u of us) { u.x = Math.min(W * FP - 1, Math.max(0, u.x)); u.y = Math.min(H * FP - 1, Math.max(0, u.y)) }
     this.bin()
-    for (let j = 0; j < this.bh; j++) for (let i = 0; i < this.bw; i++) for (let p = this.heads[j * this.bw + i]; p >= 0; p = this.links[p]) {
-      const a = us[p]
-      if (a.dead) continue
-      for (let e = 0; e < 5; e++) { // same bin, then half of the neighbours: each pair once
-        const ni = i + (e === 0 ? 0 : e === 1 ? 1 : e - 3), nj = j + (e < 2 ? 0 : 1)
-        if (ni < 0 || ni >= this.bw || nj >= this.bh) continue
-        for (let q = e ? this.heads[nj * this.bw + ni] : this.links[p]; q >= 0; q = this.links[q]) {
-          const b = us[q], look = a.room + b.room + 45, dx = (a.x - b.x) / FP, dy = (a.y - b.y) / FP
-          if (dx > look || dx < -look || dy > look || dy < -look || b.dead || b.air !== a.air) continue
-          if ((a.slip > now || b.slip > now) && (a.d.radius < 40 || b.d.radius < 40 || a.squeeze > now || b.squeeze > now)) continue
-          const d2 = dx * dx + dy * dy
-          if (d2 >= look * look) continue
-          if (a.moving || b.moving) { const d = Math.max(0.5, Math.sqrt(d2)); if (d < (a.d.radius + b.d.radius) * 0.94 + 45) { if (a.moving) this.dodge(a, b, -dx / d, -dy / d); if (b.moving) this.dodge(b, a, dx / d, dy / d) } }
-          if (n + 2 > this.pairs.length) { const more = new Int32Array(this.pairs.length * 2); more.set(this.pairs); this.pairs = more }
-          this.pairs[n++] = p; this.pairs[n++] = q
-        }
+    // Numbers read by the inner loops, side by side in memory: bodies are visited hundreds of thousands of times a second.
+    if (this.flat.length < us.length * 8) this.flat = new Float64Array(us.length * 16)
+    const F = this.flat; for (let i = 0, o = 0; i < us.length; i++, o += 8) { const u = us[i]; F[o] = u.x / FP; F[o + 1] = u.y / FP; F[o + 2] = u.fx; F[o + 3] = u.fy; F[o + 4] = u.room; F[o + 5] = u.radius; F[o + 6] = this.mass(u, false); F[o + 7] = this.mass(u, true) }
+    /** Two bodies close enough to matter: they dodge now, and are kept as a pair if they may touch. */
+    const meet = (a: Body, b: Body, p: number, q: number) => {
+      const o = p * 8, e = q * 8, look = F[o + 4] + F[e + 4] + 45, dx = F[o] - F[e], dy = F[o + 1] - F[e + 1]
+      if (dx > look || dx < -look || dy > look || dy < -look || b.air !== a.air) return
+      const d2 = dx * dx + dy * dy
+      if (d2 >= look * look || ((a.slip > now || b.slip > now) && (a.radius < 40 || b.radius < 40 || a.squeeze > now || b.squeeze > now))) return
+      const d = Math.max(0.5, Math.sqrt(d2))
+      if ((a.moving || b.moving) && d < (a.radius + b.radius) * 0.94 + 45) { if (a.moving) this.dodge(a, b, -dx / d, -dy / d); if (b.moving) this.dodge(b, a, dx / d, dy / d) }
+      if (d > a.room + b.room + 20) return // out of touch even after the pushes of this tick
+      if (n + 2 > this.pairs.length) { const more = new Int32Array(this.pairs.length * 2); more.set(this.pairs); this.pairs = more }
+      this.pairs[n++] = p; this.pairs[n++] = q
+    }
+    // The crowd on a fine grid of its own, each pair once: same square, then half of the neighbours.
+    const fw = this.fw, fh = this.fh, heads = this.small, links = this.chain.length < us.length ? this.chain = new Int32Array(us.length * 2) : this.chain; heads.fill(-1)
+    for (let i = us.length - 1; i >= 0; i--) { const u = us[i]; if (u.radius >= 40 || u.dead) continue; const k = Math.floor(u.y / (FINE * FP)) * fw + Math.floor(u.x / (FINE * FP)); links[i] = heads[k]; heads[k] = i }
+    for (let p = 0; p < us.length; p++) {
+      const a = us[p]; if (a.dead) continue
+      if (a.radius < 40) {
+        const i = Math.floor(a.x / (FINE * FP)), j = Math.floor(a.y / (FINE * FP)); for (let q = links[p]; q >= 0; q = links[q]) meet(a, us[q], p, q)
+        for (let e = 0; e < 4; e++) { const ni = i + (e ? e - 2 : 1), nj = j + (e ? 1 : 0); if (ni >= 0 && ni < fw && nj < fh) for (let q = heads[nj * fw + ni]; q >= 0; q = links[q]) meet(a, us[q], p, q) }
+        continue
       }
+      const i = Math.floor(a.x / (BIN * FP)), j = Math.floor(a.y / (BIN * FP)) // a vehicle looks at everybody round it
+      for (let nj = Math.max(0, j - 1); nj <= Math.min(this.bh - 1, j + 1); nj++) for (let ni = Math.max(0, i - 1); ni <= Math.min(this.bw - 1, i + 1); ni++) for (let q = this.heads[nj * this.bw + ni]; q >= 0; q = this.links[q]) { const b = us[q]; if (q !== p && !b.dead && (b.radius < 40 || q > p)) meet(a, b, p, q) }
     }
     // Three rounds, each starting from where the last one left the bodies: one is not enough in a crowd.
     for (let round = 0; round < 3; round++) for (let k = 0; k < n; k += 2) {
-      const a = us[this.pairs[k]], b = us[this.pairs[k + 1]], core = (a.d.radius + b.d.radius) * 0.96
-      let wish = a.room + b.room; if (a.army !== b.army) wish = Math.max(core, Math.min(wish, a.grip + b.d.radius, b.grip + a.d.radius)) // never out of each other's reach
-      let dx = (a.x - b.x) / FP + a.fx - b.fx; const dy = (a.y - b.y) / FP + a.fy - b.fy, flat = dy * 0.87, s2 = dx * dx + flat * flat // the camera flattens depth: a little more space north to south
+      const p = this.pairs[k], q = this.pairs[k + 1], o = p * 8, e = q * 8
+      let wish = F[o + 4] + F[e + 4], dx = F[o] - F[e] + F[o + 2] - F[e + 2]; const dy = F[o + 1] - F[e + 1] + F[o + 3] - F[e + 3], flat = dy * 0.87, s2 = dx * dx + flat * flat // the camera flattens depth: a little more space north to south
+      if (s2 >= wish * wish) continue
+      const a = us[p], b = us[q], core = (F[o + 5] + F[e + 5]) * 0.96; if (a.army !== b.army) wish = Math.max(core, Math.min(wish, a.grip + b.radius, b.grip + a.radius)) // never out of each other's reach
       if (s2 >= wish * wish) continue
       if (dx * dx + dy * dy < 0.01) dx = (a.id + b.id) & 1 ? 1 : -1
       const d = Math.max(0.5, Math.sqrt(dx * dx + dy * dy)), soft = wish - Math.sqrt(s2), deep = core - d
       if (deep <= 0 && soft < 12 && !a.moving && !b.moving) continue // close enough: standing bodies do not fidget
-      const by = (deep > 0 ? deep * 0.45 : 0) + Math.min(1.2, soft * 0.06), ma = this.mass(a, b), mb = this.mass(b, a), f = by / d / (ma + mb)
-      a.fx += dx * f * mb; a.fy += dy * f * mb; b.fx -= dx * f * ma; b.fy -= dy * f * ma
+      const by = (deep > 0 ? deep * 0.45 : 0) + Math.min(1.2, soft * 0.06), kin = a.army === b.army, ma = F[o + (kin && b.moving ? 7 : 6)], mb = F[e + (kin && a.moving ? 7 : 6)], f = by / d / (ma + mb)
+      F[o + 2] += dx * f * mb; F[o + 3] += dy * f * mb; F[e + 2] -= dx * f * ma; F[e + 3] -= dy * f * ma
     }
-    for (const u of us) {
-      if (u.dead) continue
+    for (let i = 0; i < us.length; i++) {
+      const u = us[i]; if (u.dead) continue
+      u.fx = F[i * 8 + 2]; u.fy = F[i * 8 + 3]
       const f = Math.sqrt(u.fx * u.fx + u.fy * u.fy); if (f > 0) u.shoved = now
       const cap = f > 8 ? 8 / f : 1, m = u.air ? 40 : 20
       let x = Math.min(W - m, Math.max(m, u.x / FP + u.fx * cap)), y = Math.min(H - m, Math.max(m, u.y / FP + u.fy * cap))
@@ -869,7 +963,7 @@ export class World implements Sim {
         if (inside(x, y)) { // a building rose here, or a crowd pushed it in
           const bx = u.px / FP, by = u.py / FP
           if (!inside(bx, by)) { x = bx; y = by }
-          else { const n = nav.snap(x, y, u.layer, u.size, -1); if (n >= 0) { const ex = nav.nx(n) - x, ey = nav.ny(n) - y, s = Math.min(1, 14 / (Math.sqrt(ex * ex + ey * ey) || 1)); x += ex * s; y += ey * s } }
+          else { const n = nav.snap(x, y, u.layer, u.size, -1); if (!u.pend) { u.campX = u.postX = x; u.campY = u.postY = y } if (n >= 0) { const ex = nav.nx(n) - x, ey = nav.ny(n) - y, s = Math.min(1, 14 / (Math.sqrt(ex * ex + ey * ey) || 1)); x += ex * s; y += ey * s } }
         }
         if (!inside(x, y) && nav.push(x, y, u.hard, u.layer)) { const ex = nav.out.x - x, ey = nav.out.y - y, l = Math.sqrt(ex * ex + ey * ey), s = l > 14 ? 14 / l : 1; if (!inside(x + ex * s, y + ey * s)) { x += ex * s; y += ey * s } }
       }
@@ -877,12 +971,14 @@ export class World implements Sim {
     }
   }
   /** How hard it is to push: standing friends give way to those who walk; anchored ones never move. */
-  private mass(u: Body, by: Body): number {
-    const m = u.d.radius * u.d.radius
+  private flat = new Float64Array(4096)
+  /** pushed: by a friend who walks. */
+  private mass(u: Body, pushed: boolean): number {
+    const m = u.radius * u.radius
     if (u.deployed || u.setting) return m * 1e6
     if (u.moving) return m
     if (u.order === 'hold') return m * 20
-    return u.army === by.army && by.moving ? u.foe ? m * 12 : m * 0.25 : m * 3
+    return pushed ? u.foe ? m * 12 : m * 0.25 : m * 3
   }
   /** Sidestep round someone in front who will not move out of the way. n = unit vector from u to o. */
   private dodge(u: Body, o: Body, nx: number, ny: number): void {

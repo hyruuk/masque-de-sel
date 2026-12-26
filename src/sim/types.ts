@@ -56,6 +56,9 @@ export interface Ghost { id: number; def: number; army: Army; x: number; y: numb
 /** A wrecked vehicle that infantry of `army`'s enemy can board for a while. x, y in px, left in ticks, claim 0..1. */
 export interface Hull { id: number; def: number; army: Army; x: number; y: number; facing: number; left: number; claim: number }
 
+/** Where a building may stand now. at: top-left cells of valid footprints; cells: all the cells such footprints cover; stamp changes with the content. */
+export interface Plot { at: Uint8Array; cells: Uint8Array; stamp: number; tick: number; base: number }
+
 /** `player` issues, `army` obeys: two players may share one army. x, y in px; cx, cy in cells (top-left of the footprint). */
 export type Command = { player: number; army: number } & (
   | { kind: 'move' | 'amove'; units: number[]; x: number; y: number; queue?: boolean }
@@ -88,6 +91,9 @@ export interface Sim {
   /** True if `army` may see this entity now (fog and stealth). */
   sees(army: 0 | 1, id: number): boolean
   canPlace(army: 0 | 1, def: number, cx: number, cy: number): boolean
+  /** For the eyes of the player only. refusal: '' if it can be placed, else why not, in plain French. */
+  plot?(army: 0 | 1, def: number): Plot
+  refusal?(army: 0 | 1, def: number, cx: number, cy: number): string
   /** '' if available, else a short French reason. */
   locked(army: 0 | 1, def: number): string
   order(c: Command): void
@@ -96,8 +102,8 @@ export interface Sim {
   checksum(): number
 }
 /** `src/sim/ai.ts` exports `createAI(army, level, seed): AI`. It reads only what its army sees and acts only through `sim.order`. */
-export interface AI { think(sim: Sim): void; readonly visits: number } // visits: small announced parties sent so far
-export type AILevel = 'mousse' | 'corsaire' | 'amiral'
+export interface AI { think(sim: Sim): void; readonly visits: number; readonly yields?: boolean } // visits: small announced parties sent so far; yields: it gives up and dismantles its base
+export type AILevel = 'mousse' | 'matelot' | 'corsaire' | 'amiral'
 
 // Story. `src/story/missions.ts` exports `MISSIONS: Mission[]`.
 export interface Line { who: string; text: string; mood?: string } // who: key of CAST in src/story/cast.ts

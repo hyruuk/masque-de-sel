@@ -712,13 +712,13 @@ def bombarde(loc, rot=0, army='red', deployed=False):
 
 def penitent(loc, rot=0, army='red', step=None):
     """Light walker in a monk's cowl, chained to its own ballast, two blades for arms."""
-    g = group('penitent', loc, rot, 1.05); iron, dark, brass, cloth = M('iron'), M('dark'), M('brass'), M('cloth', army); a = 0 if step is None else step * 2 * math.pi; bob = .05 * abs(math.sin(a))
+    g = group('penitent', loc, rot, 1.05); iron, dark, brass, cloth = M('iron'), M('dark'), M('brass'), M('cloth', army); walk = kit.POSE['mode'] == 'walk'; ph = kit.POSE['f']; a = 2 * math.pi * ph; bob = -.03 - .05 * math.cos(2 * a - .6) if walk else 0
     for s in (-1, 1):
-        f = -s * .42 * math.cos(a); up = max(0, s * math.sin(a)) * .32; hip, knee, hock, ank = (-.05, s * .3, 1.2), (f * .5 + .42, s * .45, .95 + up * .5), (f - .28, s * .45, .5 + up), (f + .02, s * .45, .13 + up)
+        x_, up = gait(ph + (0 if s < 0 else .5)) if walk else (-s * .5, 0); f = .4 * x_; up *= .34; hip, knee, hock, ank = (-.05, s * .3, 1.2), (f * .5 + .42, s * .45, .95 + up * .5), (f - .28, s * .45, .5 + up), (f + .02, s * .45, .13 + up)
         tube([hip, tuple((p + q) / 2 for p, q in zip(hip, knee)), knee], .15, dark, .12); tube([knee, tuple((p + q) / 2 for p, q in zip(knee, hock)), hock], .11, iron, .08); tube([hock, tuple((p + q) / 2 for p, q in zip(hock, ank)), ank], .08, dark, .09); ball(.14, knee, brass, sub=2); ball(.1, hock, iron, sub=2)
         for d in (-.12, .0, .12): tube([(f, s * .45 + d * .4, .1 + up), (f + .2, s * .45 + d, .14 + up), (f + .38, s * .45 + d * 1.5, up)], .055, iron, .015)
         box((.3, .2, .08), (f - .04, s * .45, up), dark, bevel=.03); tube([(hip[0] - .1, s * .36, 1.2), (f * .6 - .05, s * .52, .9), (f - .2, s * .5, .55 + up)], .03, brass)
-    b = inner(1, (0, 0, bob)); box((.5, .62, .3), (-.05, 0, 1.1), dark, bevel=.07); ball(.46, (.02, 0, 1.75), iron, (.92, 1.12, .95), 3)
+    b = inner(1, (0, -.06 * kit.wave(), 1.1 + bob)); b.rotation_euler = (.07 * kit.wave(), .05 + .05 * kit.wave(.1, 2) if walk else 0, -.13 * kit.wave(.25)); inner(1, (0, 0, -1.1)); box((.5, .62, .3), (-.05, 0, 1.1), dark, bevel=.07); ball(.46, (.02, 0, 1.75), iron, (.92, 1.12, .95), 3)
     for k in range(4): [tube([(-.2, s * .5, 1.55 + k * .14), (.25, s * .46, 1.5 + k * .14), (.47, s * .06, 1.42 + k * .14)], .04, M('bone'), .025) for s in (-1, 1)]
     cyl(.16, .16, .05, (.4, 0, 1.45), M('lamp'), (0, math.pi / 2, 0), 12)
     # Cowl over a caged skull; mantle hanging down the back.
@@ -726,7 +726,7 @@ def penitent(loc, rot=0, army='red', step=None):
     for z in (2.08, 2.18): ring(.21, .018, (.24, 0, z), dark)
     ring(.42, .05, (0, 0, 1.98), dark, (0, .15, 0)); chain((-.35, -.45, 1.9), (.42, .2, 1.45), 9, iron, .02, .06); chain((-.35, .45, 1.9), (.42, -.2, 1.45), 9, iron, .02, .06)
     for s in (-1, 1):  # arms swing against the legs; long curved blades
-        sw = s * .22 * math.cos(a); sh, el, ha = (0, s * .55, 1.92), (-.1 + sw * .5, s * .88, 1.5), (.35 + sw, s * .84, 1.25); ball(.2, sh, M('paint', army), (1.1, 1, .85), 3); tube([sh, tuple((p + q) / 2 for p, q in zip(sh, el)), el], .11, dark, .09); tube([el, tuple((p + q) / 2 for p, q in zip(el, ha)), ha], .09, iron, .1); ball(.12, el, brass, sub=2)
+        sw = s * .26 * math.cos(a) if walk else s * .12; sh, el, ha = (0, s * .55, 1.92), (-.1 + sw * .5, s * .88, 1.5), (.35 + sw, s * .84, 1.25); ball(.2, sh, M('paint', army), (1.1, 1, .85), 3); tube([sh, tuple((p + q) / 2 for p, q in zip(sh, el)), el], .11, dark, .09); tube([el, tuple((p + q) / 2 for p, q in zip(el, ha)), ha], .09, iron, .1); ball(.12, el, brass, sub=2)
         plate([(-.2, -.08), (.35, -.12), (.95, .0), (1.3, .26), (.8, .15), (.3, .12), (-.2, .08)], .045, (ha[0], s * .84, ha[2]), worn('blade', '#b9b4b8', .85, .28, '#ffffff', .9, .15, .05), (0, .28, 0), .008); box((.16, .14, .22), (ha[0] - .05, s * .84 + .02, ha[2] - .1), brass, bevel=.03)
     for k in range(4): x, y = -.42 - .06 * (k % 2), -.24 + k * .16; cyl(.035, .03, .2 + .06 * (k % 2), (x, y, 1.98), M('bone'), seg=6, bevel=0); ball(.035, (x, y, 2.25 + .06 * (k % 2)), M('lamp'), (.8, .8, 1.5), 1)
     ball(.2, (-.95, .12, .2 - bob), dark, sub=3); chain((-.3, .0, 1.05), (-.88, .1, .38), 10, iron, .12, .055)
@@ -738,7 +738,7 @@ def goeland(loc, rot=0, army='red', z=4.0):
     g = group('goeland', loc, rot); h = inner(1, (0, 0, z)); bone, dark, cloth, linen = M('bone'), M('dark'), M('cloth', army), worn('linen', '#d8c8b2', 0, .95, None, 0, 0, 0, None, bump=.6, vary=.35, stain='#8a705c')
     tube([(.95, 0, .05), (.2, 0, .12), (-.7, 0, .05), (-1.25, 0, .12)], .1, bone, .035); [tube([(x, -.17, -.02), (x, 0, -.2), (x, .17, -.02)], .028, bone) for x in (.5, .3, .1, -.1, -.3)]
     for s in (-1, 1):
-        root, elbow, tip = Vector((.45, s * .1, .1)), Vector((.72, s * .95, .42)), Vector((-.15, s * 2.05, .22)); tube([tuple(root), tuple((root + elbow) / 2 + Vector((.08, 0, .06))), tuple(elbow)], .06, bone, .05); tube([tuple(elbow), tuple((elbow + tip) / 2 + Vector((.12, 0, .06))), tuple(tip)], .05, bone, .015)
+        root, elbow, tip = Vector((.45, s * .1, .1)), Vector((.72, s * .95, .42 + .14 * kit.wave())), Vector((-.15, s * 2.05, .22 + .46 * kit.wave(-.1))); tube([tuple(root), tuple((root + elbow) / 2 + Vector((.08, 0, .06))), tuple(elbow)], .06, bone, .05); tube([tuple(elbow), tuple((elbow + tip) / 2 + Vector((.12, 0, .06))), tuple(tip)], .05, bone, .015)
         ends = [Vector((-.7, s * .12, .02)), Vector((-.72, s * .62, .12)), Vector((-.62, s * 1.1, .16)), Vector((-.5, s * 1.6, .18)), tip]; starts = [root, root.lerp(elbow, .6), elbow, elbow.lerp(tip, .25), tip]
         for p, q in zip(starts[1:4], ends[1:4]): tube([tuple(p), tuple((p + q) / 2 + Vector((0, 0, .08))), tuple(q)], .03, bone, .012)
         for k in range(4):  # membranes sag between the fingers, trailing edge scalloped

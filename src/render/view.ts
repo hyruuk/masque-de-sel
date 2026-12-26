@@ -1,18 +1,21 @@
 import { type Application, Container, Graphics, Sprite, Text, Texture, type WebGLRenderer } from 'pixi.js'
 import { DEFS } from '../sim/defs.ts'
+import type { Prop } from '../story/run.ts'
 import { CELL, FP, type Army, type Entity, type Ghost, type Sim, type SimEvent } from '../sim/types.ts'
+import { Ambience } from './ambience.ts'
 import { Effects } from './effects.ts'
 import { FogView } from './fogview.ts'
 import { canvas, makeFx, type FxArt } from './fxart.ts'
 import { Ground } from './ground.ts'
 import { REMAINS, type Look } from './looks.ts'
-import { Post } from './post.ts'
+import { Motion, Mover, pose } from './motion.ts'
+import { MOODS, Post } from './post.ts'
 import { K, LIFT, PPU, type Frame, type Sheets } from './sheets.ts'
 
-const HEADS = 16, TAU = Math.PI * 2
+const TAU = Math.PI * 2
 export const COLORS = { bone: 0xf0dcb4, red: 0xff5a48, teal: 0x45e6dc, brass: 0xd6a75a, good: 0xb7c26a, bad: 0xd8442e, salt: 0xa8f0ea }
-/** ox, oy = drawn beside its true place, so that units give each other room. */
-interface Actor { body: Sprite; shade: Sprite; foot: Sprite | null; ox: number; oy: number; gx: number; gy: number; r: number; trail: number; head: number; phase: number; key: string; flash: number; alpha: number; crop: Texture | null; scaffold: Sprite | null; look: Look; seen: boolean; shots: number }
+/** ox, oy = drawn beside its true place, so that units give each other room. m, legs, f, code: units only, see motion.ts; code = which picture. */
+interface Actor { parts: Sprite[] | null; m: Motion | null; legs: Sprite | null; f: Frame | null; code: number; next: Actor | null; body: Sprite; shade: Sprite; foot: Sprite | null; ox: number; oy: number; gx: number; gy: number; r: number; key: string; alpha: number; crop: Texture | null; scaffold: Sprite | null; look: Look; seen: boolean; shots: number }
 interface Collapse { s: Sprite; f: Frame; tex: Texture; bottom: number; age: number; x: number; y: number; w: number; h: number }
 export interface Camera { x: number; y: number; zoom: number }
 
@@ -20,39 +23,50 @@ export interface Camera { x: number; y: number; zoom: number }
 export class WorldView {
   readonly scene = new Container(); readonly root = new Container(); readonly overlay = new Container(); readonly selected = new Set<number>()
   ground: Ground | null = null; fog: FogView | null = null; time = 0; me: 0 | 1 = 0; hover = -1
-  private sim: Sim | null = null; private art: FxArt; readonly fx: Effects; readonly post: Post
+  private sim: Sim | null = null; private art: FxArt; readonly fx: Effects; readonly post: Post; private readonly life: Ambience; readonly mover: Mover
   private decals = new Container(); private shades = new Container(); private marks = new Container(); private actors = new Container(); private air = new Container(); private glows = new Container(); bars = new Container()
   private units = new Map<number, Actor>(); private ghosts = new Map<number, Sprite>(); private falls: Collapse[] = []
-  private salt: { s: Sprite; shade: Sprite; i: number; v: number; size: number; full: number }[] = []; private relics: { s: Sprite; x: number; y: number }[] = []; private wrecks: { s: Sprite; x: number; y: number }[] = [];
+  private salt: { s: Sprite; shade: Sprite; i: number; v: number; size: number; full: number }[] = []; private relics: { s: Sprite; x: number; y: number }[] = []; private wrecks: { s: Sprite; x: number; y: number }[] = []; private props: { s: Sprite; shade: Sprite; q: Prop; n: number; mid: number }[] = []; private marks_: ReadonlySet<string> = new Set()
   private rects: Sprite[] = []; private rectN = 0; private rings: Sprite[] = []; private ringN = 0; private scaffolds = new Map<string, Texture>()
-  private box = { l: 0, r: 0, t: 0, b: 0 }
+  private box = { l: 0, r: 0, t: 0, b: 0 }; private readonly room: number // graphics memory left for the ground, in MB
 
   constructor(readonly app: Application, readonly sheets: Sheets) {
     this.art = makeFx(); this.actors.sortableChildren = true; this.decals.isRenderGroup = true; this.glows.blendMode = 'add'; this.post = new Post(app, this.art, Texture.WHITE.source)
     this.fx = new Effects(this.art, sheets, this.post, { decals: this.decals, actors: this.actors, air: this.air, glow: this.glows }, (x, y, pad) => this.shows(x, y, pad))
+    this.mover = new Mover(this.art, sheets)
+    this.life = new Ambience(this.art, { shades: this.shades, actors: this.actors, air: this.air, glow: this.glows, low: this.marks })
     this.scene.addChild(this.root); this.post.scene.addChild(this.scene); app.stage.addChild(this.post.view, this.bars, this.overlay); app.stage.eventMode = 'none'
     this.post.texel = sheets.frame('pelerin-red/00-00')?.scale ?? 1
     // Sent to the graphics card now, behind the loading page, not at the first shot of a battle. A phone keeps loading as it goes, to save memory.
-    if (!matchMedia('(pointer: coarse)').matches) for (const s of sheets.sources()) { s.autoGarbageCollect = false; (app.renderer as WebGLRenderer).texture.initSource(s) }
+    // Pixi drops a texture unused for a minute and sends it again when it comes back: a hitch in mid-scroll. Nothing of ours is ever dropped.
+    const small = matchMedia('(pointer: coarse)').matches; let MB = 0; for (const t of Object.values(this.art).flat() as Texture[]) if (t?.source) t.source.autoGarbageCollect = false
+    if (!small) for (const s of sheets.sources()) { s.autoGarbageCollect = false; (app.renderer as WebGLRenderer).texture.initSource(s); MB += (s.pixelWidth * s.pixelHeight * 16) / 3e6 }
+    this.room = small ? 90 : Math.max(110, 740 - MB)
   }
   get height() { return this.sim ? this.sim.map.h * CELL * K : 1 }
   get width() { return this.sim ? this.sim.map.w * CELL : 1 }
 
   open(sim: Sim, me: 0 | 1, reveal = false) {
     this.close(); this.sim = sim; this.me = me; const m = sim.map
-    this.ground = new Ground(m); this.fog = new FogView(m.w, m.h); this.fog.reveal = reveal; this.post.open(this.fog.source, [m.w, m.h, CELL, CELL * K])
-    this.root.addChild(this.ground.root, this.decals, this.shades, this.marks, this.actors, this.air, this.glows); this.ground.root.tint = 0xe6e0ea
+    const g = this.ground; if (!g || g.map.id !== m.id || g.map.w !== m.w || g.map.h !== m.h) { g?.destroy(); this.ground = new Ground(m, this.app.renderer as WebGLRenderer, this.room) } // the next game on the same map starts at once
+    this.fog = new FogView(m.w, m.h); this.fog.reveal = reveal; this.post.mood(m.id); this.post.open(this.fog.source, [m.w, m.h, CELL, CELL * K])
+    this.root.addChild(this.ground!.root, this.mover.tracks.mesh, this.decals, this.shades, this.marks, this.mover.low.mesh, this.actors, this.air, this.mover.high.mesh, this.glows); this.ground!.root.tint = (MOODS[m.id] ?? MOODS.estran).ground
     m.salt.forEach((q, i) => { const j = (q.x * 31 + q.y * 17) % 11, x = (q.x + 0.5) * CELL + j * 2 - 10, y = (q.y + 0.62) * CELL + ((j % 5) * 3 - 6) / K, shade = this.stand('sel-ombre', x, y, 0.4, this.shades, '02-00'), s = this.stand('sel', x, y, 0.4, this.actors, '02-00'); this.salt.push({ s, shade, i, v: (q.x * 7 + q.y * 13) % 6, size: 2, full: q.amount || 1 }) })
     m.relics.forEach(q => { const x = (q.x + 0.5) * CELL, y = (q.y + 0.5) * CELL, own = ['relique', 'phare-ancien', 'relic'].find(n => this.sheets.has(n)), set = own ?? this.sheets.sheet('phare', 0), l = this.sheets.look(own ?? 'phare'), s = this.stand(set, x, y, l.mid, this.actors); this.stand(set + '-ombre', x, y, l.mid, this.shades); if (!own) s.tint = 0xb9b2c4; this.relics.push({ s, x, y }) })
     m.wrecks.forEach((q, k) => { const x = (q.x + 0.5) * CELL, y = (q.y + 0.5) * CELL, set = ['epave-lourd', 'epave-teal'].find(n => this.sheets.has(n)); if (!set) return; const s = this.stand(set, x, y, 0.6, this.actors, `00-0${k % 4}`); this.wrecks.push({ s, x, y }) })
     this.fog.update(sim.fog[me], 0, true)
   }
+  /** Scenery of a mission (cisterns, the great valve). Call after `open`. A prop shows its frame `then` once `mark` is in `marks`. */
+  furnish(props: Prop[], marks: ReadonlySet<string>) {
+    this.marks_ = marks
+    for (const q of props) { if (!this.sheets.has(q.sprite)) continue; const x = (q.x + 0.5) * CELL, y = (q.y + 0.5) * CELL, mid = this.sheets.look(q.sprite).mid, f = `0${q.frame}-00`; this.props.push({ s: this.stand(q.sprite, x, y, mid, this.actors, f), shade: this.stand(q.sprite + '-ombre', x, y, mid, this.shades, f), q, n: q.frame, mid }) }
+  }
   close() {
     if (!this.sim) return
     for (const c of [this.decals, this.shades, this.marks, this.actors, this.air, this.glows, this.bars]) for (const q of c.removeChildren()) q.destroy()
     for (const a of this.units.values()) a.crop?.destroy(); for (const f of this.falls) f.tex.destroy()
-    this.post.close(Texture.WHITE); this.fx.clear(); this.ground?.root.removeFromParent(); this.ground?.destroy(); this.fog?.source.destroy()
-    this.units.clear(); this.ghosts.clear(); this.selected.clear(); this.falls = []; this.salt = []; this.relics = []; this.wrecks = []; this.rects = []; this.rings = []; this.tools = []; this.words = []; this.wreckage = []; this.arcs = new Graphics(); this.rectN = this.ringN = 0; this.sim = null; this.hover = -1
+    this.post.close(Texture.WHITE); this.fx.clear(); this.life.clear(); this.mover.clear(); this.ground?.root.removeFromParent(); this.fog?.source.destroy()
+    this.units.clear(); this.ghosts.clear(); this.selected.clear(); this.falls = []; this.salt = []; this.relics = []; this.wrecks = []; this.props = []; this.rects = []; this.rings = []; this.tools = []; this.words = []; this.wreckage = []; this.arcs = new Graphics(); this.rectN = this.ringN = 0; this.sim = null; this.hover = -1
   }
 
   // Small makers
@@ -67,7 +81,8 @@ export class WorldView {
 
   // Effects
   private shot(f: SimEvent) {
-    const d = DEFS[f.def], id = d.id, v = this.units.get(f.id), look = this.sheets.look(id), guns = (v && this.sim!.entities.get(f.id)?.deployed && look.deployedGuns) || look.guns, [gr, gl, gz0] = guns[(v ? v.shots++ : 0) % (guns.length || 1)] ?? [0.8, 0, 1], gz = gz0 + (d.air && this.sheets.borrowed(id) ? 3 : 0), a = Math.atan2(f.ty - f.y, f.tx - f.x), x = f.x + (Math.cos(a) * gr + Math.sin(a) * gl) * PPU, y = f.y + (Math.sin(a) * gr - Math.cos(a) * gl) * PPU, heavy = (d.weapon?.splash ?? 0) > 0, sa = Math.atan2((f.ty - y) * K + gz * LIFT, f.tx - x)
+    const d = DEFS[f.def], id = d.id, v = this.units.get(f.id), look = this.sheets.look(id), guns = (v && this.sim!.entities.get(f.id)?.deployed && look.deployedGuns) || look.guns, [gr, gl, gz0] = guns[(v ? v.shots++ : 0) % (guns.length || 1)] ?? [0.8, 0, 1], gz = gz0 + (d.air && this.sheets.borrowed(id) ? 3 : 0), a = Math.atan2(f.ty - f.y, f.tx - f.x), m = v?.m && v.body.visible && !v.m.fresh ? v.m : null, x = (m ? m.x : f.x) + (Math.cos(a) * gr + Math.sin(a) * gl) * PPU, y = (m ? m.y : f.y) + (Math.sin(a) * gr - Math.cos(a) * gl) * PPU, heavy = (d.weapon?.splash ?? 0) > 0, sa = Math.atan2((f.ty - y) * K + gz * LIFT, f.tx - x)
+    if (m) this.mover.recoil(m, Math.cos(a), Math.sin(a), id === 'penitent' ? -1.6 : id === 'brulesel' ? 0.12 : Math.min(1.5, 0.25 + (d.weapon?.damage ?? 0) / 62))
     if (id === 'brulesel') { this.fx.jet(x, y, gz, f.tx, f.ty * K - 0.3 * LIFT); return }
     this.fx.muzzle(x, y, gz, sa, heavy, id === 'corne' ? 0x9fe8ff : undefined)
     const x1 = f.tx, y0 = y * K - gz * LIFT, y1 = f.ty * K - 0.6 * LIFT, life = Math.max(0.05, f.ticks / 20)
@@ -75,7 +90,7 @@ export class WorldView {
     if (id === 'penitent') { this.fx.sparks(x, y, 5, 0xffd090, 0.5); return }
     const lob = id === 'bombarde' ? 260 : 0, t = this.fx.take(this.art.tracer, this.glows); t.anchor.set(1, 0.5); t.rotation = sa; t.position.set(x, y0); t.scale.set(heavy ? 0.9 : id === 'veuve' ? 1.2 : 0.5, heavy ? 0.8 : 0.35); if (id === 'harponneur') t.tint = 0xd8d0c8
     this.fx.add(t, life, (p, k) => { const px = p.s.x, py = p.s.y; p.s.position.set(x + (x1 - x) * k, y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * lob); if (lob) p.s.rotation = Math.atan2(p.s.y - py, p.s.x - px); if (heavy) this.post.lamp(p.s.x, p.s.y + 24, 120, 0xffa050, 0.55) })
-    if (heavy) { for (let i = 0; i < 5; i++) this.fx.puff(x + Math.cos(a) * i * 16, y + Math.sin(a) * i * 16, gz, 78, 1.3, 0xb9a494, 0.55, Math.cos(a) * 50 + 14, 16); if (v && d.kind === 'unit') v.flash = 1; if (id === 'ossuaire' || id === 'bombarde') this.fx.shake = Math.max(this.fx.shake, 4) } else if (Math.random() < 0.22) this.fx.puff(x, y, gz, 40, 0.8, 0xc8b8a8, 0.5)
+    if (heavy) { for (let i = 0; i < 5; i++) this.fx.puff(x + Math.cos(a) * i * 16, y + Math.sin(a) * i * 16, gz, 78, 1.3, 0xb9a494, 0.55, Math.cos(a) * 50 + 14, 16); if (id === 'ossuaire' || id === 'bombarde') this.fx.shake = Math.max(this.fx.shake, 4) } else if (Math.random() < 0.22) this.fx.puff(x, y, gz, 40, 0.8, 0xc8b8a8, 0.5)
   }
   private event(f: SimEvent) {
     const d = DEFS[f.def]
@@ -83,6 +98,7 @@ export class WorldView {
     if (f.kind === 'death') { this.death(f); return }
     if (!this.shows(f.x, f.y)) return
     if (f.kind === 'hit') {
+      this.struck(f, d?.weapon?.splash ?? 0)
       if (d?.id === 'brulesel') { if (Math.random() < 0.35) this.fx.leave(f.x + Math.random() * 40 - 20, f.y + Math.random() * 30 - 15, 26 + Math.random() * 26, 1.6 + Math.random()); if (Math.random() < 0.2) this.fx.decal(this.art.scorches[0], f.x, f.y, 44, 0.5) }
       else if (d?.id === 'corne') this.fx.pop(f.x, f.y, 0.4, 120, 0x9fe8ff, 0.3, 0.6)
       else if (d?.weapon?.splash) { this.fx.burst(f.x, f.y, d.id === 'ossuaire' || d.id === 'bombarde' ? 1.2 : d.id === 'phare' || d.id === 'penitent' ? 0.55 : 0.78); if (d.id === 'ossuaire' || d.id === 'bombarde') this.fx.shake = Math.max(this.fx.shake, 4) }
@@ -101,17 +117,32 @@ export class WorldView {
     else if (f.kind === 'placed') { const w = ((d?.w ?? 2) * CELL) / 2, h = ((d?.h ?? 2) * CELL) / 2; for (let i = 0; i < 26; i++) { const a = Math.random() * TAU; this.fx.puff(f.x + Math.cos(a) * w, f.y + Math.sin(a) * h, 0.1, 110, 1.5, 0xd8b89c, 0.6, Math.cos(a) * 60, 14 - Math.sin(a) * 26) } this.fx.shake = Math.max(this.fx.shake, 3) }
     else if (f.kind === 'rejeu') { this.fx.pop(f.x, f.y, 0.5, 700, 0xb48aff, 1.8, 1); this.fx.flare(f.x, f.y, 0.6, 1100, 0xa07aff, 2.6, 1); for (let i = 0; i < 40; i++) { const a = Math.random() * TAU, r = Math.random() * 280; this.fx.puff(f.x + Math.cos(a) * r, f.y + Math.sin(a) * r, 0.1, 100, 2.4, 0xb9a0e8, 0.6, 0, 60) } this.fx.shake = 8 }
   }
+  /** Those a shot reaches stagger. */
+  private struck(f: SimEvent, splash: number) {
+    if (!splash) { const m = this.units.get(f.id)?.m; if (m && !m.fresh) this.mover.flinch(m, f.tx, f.ty, f.amount); return }
+    for (const v of this.units.values()) if (v.m && v.body.visible && Math.abs(v.m.x - f.x) < splash + 20 && Math.abs(v.m.y - f.y) < splash + 20) this.mover.flinch(v.m, f.x, f.y, f.amount)
+  }
+  /** A soldier dies: thrown by the shell that killed him, or felled by the shot. */
+  private fell(f: SimEvent, v: Actor) {
+    const m = v.m!, id = m.def.id, land = (x: number, y: number) => { if (!this.sim) return; this.fx.decal(this.art.bloods[Math.floor(Math.random() * 2)], x, y, 30 + Math.random() * 20, 0.9); this.remains('mort', { ...f, x, y }, 0xe0d2c8) }
+    let bx = m.x + (Math.random() - 0.5) * 20, by = m.y - 10, thrown = false
+    for (const q of this.sim!.events) if (q.kind === 'hit') { const w = DEFS[q.def]?.weapon, r = Math.hypot(q.x - f.x, q.y - f.y); if (w && w.splash >= 40 && r < w.splash + 40 && !DEFS[q.def].traits.includes('burn')) { bx = q.x; by = q.y; thrown = true; break } if (r < 60) { bx = q.tx; by = q.ty } }
+    const kinds = v.look.kinds ?? 1, who = this.person(f.id, kinds), hd = String(m.head).padStart(2, '0'), g = this.sheets.frame(`${this.sheets.sheet(id, f.army)}/${String(who * v.look.walk).padStart(2, '0')}-${hd}`) ?? v.f; if (!g) { land(f.x, f.y); return }
+    this.mover.fell(m, this.actors, this.shades, `${id}-chute-${f.army === 1 ? 'teal' : 'red'}`, who, hd, g, v.look.mid, bx, by, thrown, land)
+  }
+  private person(id: number, kinds: number) { return (Math.imul(id, 0x9e3779b1) >>> 20) % kinds }
   private death(f: SimEvent) {
     const d = DEFS[f.def], v = this.units.get(f.id)
     if (!(v ? v.seen : true) || !this.lit(f.x, f.y)) return
     if (d.kind === 'building') { this.collapse(f, v); return }
+    if (d.radius < 30 && v?.m && v.body.visible) { this.fell(f, v); return }
     if (d.radius < 30) { this.fx.decal(this.art.bloods[Math.floor(Math.random() * 2)], f.x, f.y, 34 + Math.random() * 16, 0.9); this.remains('mort', f, 0xe0d2c8); return }
     this.fx.burst(f.x, f.y, d.id === 'ossuaire' ? 2 : 1.25); this.fx.shake = Math.max(this.fx.shake, 9); this.remains(this.sheets.look(d.id).remains, f, 0xc0b0a8)
     const big = d.id === 'ossuaire' ? 1.7 : 1; this.fx.leave(f.x - 10, f.y - 20, (54 + Math.random() * 26) * big, 11 + Math.random() * 7); this.fx.leave(f.x + (Math.random() * 90 - 45) * big, f.y + (8 + Math.random() * 18) * big, 24 + Math.random() * 14, 6 + Math.random() * 6)
   }
   private remains(kind: string, f: SimEvent, tint: number) {
     const r = REMAINS[kind], army = f.army === 1 ? 'teal' : 'red', set = [r?.army ? `${kind}-${army}` : kind, kind.startsWith('epave') ? 'epave-teal' : ''].find(n => n && this.sheets.has(n)); if (!set) return
-    const s = this.stand(set, f.x, f.y, r?.mid ?? 0.6, this.decals, this.sheets.any(set)); s.tint = set === 'epave-teal' ? 0x8a7a72 : tint; this.fx.keep(s); if (kind.startsWith('epave')) { this.wreckage.push({ s, x: f.x, y: f.y }); if (this.wreckage.length > 60) this.wreckage.shift() }
+    const s = this.stand(set, f.x, f.y, r?.mid ?? 0.6, this.decals, this.sheets.any(set)); s.tint = set === 'epave-teal' ? 0x8a7a72 : tint; this.fx.keep(s); if (kind.startsWith('epave')) { const y0 = s.y, tilt = Math.random() < 0.5 ? -1 : 1; this.fx.add(this.fx.take(Texture.EMPTY, this.air), 0.9, (_p, k) => { if (s.destroyed) return; const q = k < 0.35 ? 1 - (k / 0.35) ** 2 : 0.22 * Math.sin(((k - 0.35) / 0.65) * Math.PI) * (1 - k); s.y = y0 - 20 * q; s.rotation = tilt * 0.13 * (k < 0.35 ? q : -q) }); this.wreckage.push({ s, x: f.x, y: f.y }); if (this.wreckage.length > 60) this.wreckage.shift() }
   }
   private collapse(f: SimEvent, v?: Actor) {
     const d = DEFS[f.def], w = d.w! * CELL, h = d.h! * CELL, q = this.sheets.frame(`${this.sheets.sheet(d.id, f.army)}/00-00`); this.fx.shake = Math.max(this.fx.shake, 14)
@@ -159,37 +190,39 @@ export class WorldView {
   private speak(dt: number, zoom: number) { this.words = this.words.filter(q => { if ((q.age += dt) > 1.5) { q.t.destroy(); return false } q.t.y -= dt * 34; q.t.scale.set(Math.min(1.4, 0.75 / zoom)); q.t.alpha = Math.min(1, (1.5 - q.age) * 2.5); return true }) }
   private lamp(x: number, y: number, z: number, r: number, color: number, a: number) { this.fx.light(x, y, z, r, color, a) }
   /** Units drawn on top of each other step aside a little; the simulation knows nothing of it. */
+  private readonly cells: (Actor | null)[] = new Array(1024).fill(null); private readonly near: Actor[] = []
   private spread(dt: number) {
-    const grid = new Map<number, Actor[]>(), all: Actor[] = [], C = 100
-    for (const v of this.units.values()) if (v.r && v.body.visible) { all.push(v); const k = Math.floor((v.gx + v.ox) / C) * 4096 + Math.floor((v.gy + v.oy) / C), l = grid.get(k); if (l) l.push(v); else grid.set(k, [v]) }
+    const { cells, near } = this, C = 100, slot = (i: number, j: number) => (Math.imul(i, 73) + Math.imul(j, 151)) & 1023; near.length = 0; cells.fill(null)
+    for (const v of this.units.values()) if (v.r && v.body.visible) { near.push(v); const k = slot(Math.floor((v.gx + v.ox) / C), Math.floor((v.gy + v.oy) / C)); v.next = cells[k]; cells[k] = v }
     const q = Math.min(1, dt * 7)
-    for (const v of all) {
+    for (const v of near) {
       const i = Math.floor((v.gx + v.ox) / C), j = Math.floor((v.gy + v.oy) / C); let px = 0, py = 0
-      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const o of grid.get((i + a) * 4096 + j + b) ?? []) { if (o === v) continue; const dx = v.gx + v.ox - o.gx - o.ox, dy = (v.gy + v.oy - o.gy - o.oy) * 0.84, d = Math.hypot(dx, dy) || 0.1, gap = v.r + o.r - d; if (gap > 0) { const m = (gap * o.r) / (v.r + o.r) / d; px += dx * m; py += dy * m } }
+      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let o = cells[slot(i + a, j + b)]; o; o = o.next) { if (o === v) continue; const dx = v.gx + v.ox - o.gx - o.ox, dy = (v.gy + v.oy - o.gy - o.oy) * 0.84, d = Math.hypot(dx, dy) || 0.1, gap = v.r + o.r - d; if (gap > 0) { const m = (gap * o.r) / (v.r + o.r) / d; px += dx * m; py += dy * m } }
       v.ox += (px - v.ox * 0.12) * q; v.oy += (py - v.oy * 0.12) * q; const l = Math.hypot(v.ox, v.oy), m = v.r < 30 ? 12 : 4; if (l > m) { v.ox *= m / l; v.oy *= m / l }
     }
   }
 
   private make(e: Entity): Actor {
     const d = DEFS[e.def], body = new Sprite(), shade = new Sprite(); this.actors.addChild(body); this.shades.addChild(shade);
-    const unit = d.kind === 'unit', foot = unit && !d.air && d.radius >= 30 ? new Sprite(this.art.contact) : null; if (foot) { foot.anchor.set(0.5); foot.scale.set((d.radius * 3.1) / 64, (d.radius * 3.1 * K) / 64); this.shades.addChild(foot) }
-    return { body, shade, foot, ox: 0, oy: 0, gx: 0, gy: 0, r: !unit || d.air ? 0 : d.radius < 30 ? 26 : d.radius * 1.3, trail: 0, head: (e.facing / 65536) * HEADS, phase: Math.random() * 6, key: '', flash: 0, alpha: this.time < 0.1 ? 1 : 0, crop: null, scaffold: null, look: this.sheets.look(d.id), seen: false, shots: 0 }
+    const unit = d.kind === 'unit', wide = d.radius < 30 ? 2.9 : 3.1, foot = unit && !d.air ? new Sprite(this.art.contact) : null; if (foot) { foot.anchor.set(0.5); foot.scale.set((d.radius * wide) / 64, (d.radius * wide * K) / 64); this.shades.addChild(foot) }
+    const m = unit ? new Motion(e.id, e.def) : null, legs = m && ['pelerin', 'harponneur', 'fossoyeuse', 'veuve', 'penitent', 'ossuaire'].includes(d.id) ? new Sprite() : null; if (legs) this.actors.addChild(legs)
+    return { parts: null, m, legs, f: null, code: -1, next: null, body, shade, foot, ox: 0, oy: 0, gx: 0, gy: 0, r: !unit || d.air ? 0 : d.radius < 30 ? 26 : d.radius * 1.3, key: '', alpha: this.time < 0.1 ? 1 : 0, crop: null, scaffold: null, look: this.sheets.look(d.id), seen: false, shots: 0 }
   }
-  private free(id: number, v: Actor) { v.body.destroy(); v.shade.destroy(); v.foot?.destroy(); v.scaffold?.destroy(); v.crop?.destroy(); this.units.delete(id); this.selected.delete(id) }
-  private hide(v: Actor) { v.body.visible = v.shade.visible = false; if (v.foot) v.foot.visible = false; if (v.scaffold) v.scaffold.visible = false; }
+  private free(id: number, v: Actor) { if (v.parts) for (const s of v.parts) s.destroy(); v.body.destroy(); v.legs?.destroy(); v.shade.destroy(); v.foot?.destroy(); v.scaffold?.destroy(); v.crop?.destroy(); this.units.delete(id); this.selected.delete(id) }
+  private hide(v: Actor) { if (v.parts) for (const s of v.parts) s.visible = false; if (v.m) v.m.fresh = true; if (v.legs) v.legs.visible = false; v.body.visible = v.shade.visible = false; if (v.foot) v.foot.visible = false; if (v.scaffold) v.scaffold.visible = false; }
 
   /** `a` blends the last two ticks, so motion is smooth at any refresh rate. */
   draw(a: number, dt: number, cam: Camera, w: number, h: number) {
     const sim = this.sim; if (!sim) return
     this.time += dt; this.rectN = this.ringN = this.toolN = 0
-    const sx = w / 2 - cam.x * cam.zoom + (Math.random() - 0.5) * this.fx.shake, sy = h / 2 - cam.y * cam.zoom + (Math.random() - 0.5) * this.fx.shake
+    const px = this.app.renderer.resolution, sx = Math.round((w / 2 - cam.x * cam.zoom + (Math.random() - 0.5) * this.fx.shake) * px) / px, sy = Math.round((h / 2 - cam.y * cam.zoom + (Math.random() - 0.5) * this.fx.shake) * px) / px // whole pixels of the screen: the ground slides without shimmering
     for (const c of [this.root, this.overlay, this.bars]) { c.scale.set(cam.zoom); c.position.set(sx, sy) }
     const box = (this.box = { l: cam.x - w / 2 / cam.zoom, r: cam.x + w / 2 / cam.zoom, t: cam.y - h / 2 / cam.zoom, b: cam.y + h / 2 / cam.zoom })
     this.post.begin(w, h, sx, sy, cam.zoom, this.time); this.fog!.update(sim.fog[this.me], dt)
-    if (this.ground!.baked) for (const t of this.ground!.root.children.slice(1)) t.visible = t.x < box.r && t.x + 1024 > box.l && t.y < box.b && t.y + 1024 > box.t
+    this.ground!.aim(box, dt)
     for (const [id, v] of this.units) if (!sim.entities.has(id)) this.free(id, v)
     for (const e of sim.entities.values()) this.actor(sim, e, a, dt, cam.zoom)
-    this.spread(dt); this.scenery(sim, dt); this.hulls(sim, cam.zoom); this.speak(dt, cam.zoom); this.fx.step(dt); this.tumble(dt)
+    this.spread(dt); this.scenery(sim, dt); this.hulls(sim, cam.zoom); this.speak(dt, cam.zoom); this.mover.step(dt); this.fx.step(dt); this.life.step(dt, box, this.width, this.height); this.tumble(dt)
     for (let i = this.rectN; i < this.rects.length; i++) this.rects[i].visible = false
     for (let i = this.ringN; i < this.rings.length; i++) this.rings[i].visible = false
     for (let i = this.toolN; i < this.tools.length; i++) this.tools[i].visible = false
@@ -199,36 +232,25 @@ export class WorldView {
     const d = DEFS[e.def]; let v = this.units.get(e.id); const mine = e.army === this.me, seen = mine || this.fog!.reveal || sim.sees(this.me, e.id)
     if (!v) { if (!seen) return; v = this.make(e); this.units.set(e.id, v) }
     v.seen = seen; v.alpha = Math.min(1, Math.max(0, v.alpha + (seen ? dt : -dt) * 4)); if (!v.alpha && !seen) { this.hide(v); return }
-    // Soldiers keep a small offset and heading of their own, so ranks look like a crowd
-    const loose = d.kind === 'unit' && d.radius < 30, gx = (e.px + (e.x - e.px) * a) / FP + (loose ? ((e.id * 37) % 23) - 11 : 0), gy = (e.py + (e.y - e.py) * a) / FP + (loose ? ((e.id * 53) % 23) - 11 : 0), x = gx + v.ox, y = gy + v.oy, big = d.kind === 'building' ? d.w! * CELL * 0.8 : d.radius * 2 + 120, z = d.air ? (this.sheets.borrowed(d.id) ? 3.1 : 0) + Math.sin(this.time * 2 + e.id) * 0.12 : 0, b = this.box
-    if (x < b.l - big || x > b.r + big || y * K < b.t - big || y * K > b.b + big + 200) { this.hide(v); return }
+    // Soldiers keep a small place of their own, so ranks look like a crowd
+    const m = v.m, foot = !!m && d.radius < 30, gx = (e.px + (e.x - e.px) * a) / FP + (foot ? ((e.id * 37) % 23) - 11 : 0), gy = (e.py + (e.y - e.py) * a) / FP + (foot ? ((e.id * 53) % 23) - 11 : 0), big = m ? d.radius * 2 + 120 : d.w! * CELL * 0.8, z = d.air ? (this.sheets.borrowed(d.id) ? 3.1 : 0) + Math.sin(this.time * 2 + e.id) * 0.12 : 0, b = this.box
+    if (gx < b.l - big || gx > b.r + big || gy * K < b.t - big || gy * K > b.b + big + 200) { this.hide(v); return }
     v.body.visible = v.shade.visible = true; v.gx = gx; v.gy = gy
-    const foot = d.radius < 30 && d.kind === 'unit', dx = (e.x - e.px) / FP, dy = (e.y - e.py) / FP, moving = Math.hypot(dx, dy) > 0.4, want = ((e.facing / 65536) * HEADS + (loose && !moving ? ((e.id * 29) % 5) * 0.4 - 0.8 : 0) + HEADS) % HEADS
-    const turn = ((want - v.head + HEADS * 1.5) % HEADS) - HEADS / 2; v.head = (v.head + Math.sign(turn) * Math.min(Math.abs(turn), dt * (foot ? 30 : 14)) + HEADS) % HEADS
-    if (v.look.walk > 1 && moving) v.phase = (v.phase + dt * (v.look.pace || 9)) % (v.look.walk || 1)
-    const set = this.sheets.sheet(e.deployed && v.look.deployed && this.sheets.has(`${v.look.deployed}-red`) ? v.look.deployed : d.id, e.army), hd = String(Math.round(v.head) % HEADS).padStart(2, '0'), walk = v.look.walk || 1, step = walk > 1 ? Math.floor(v.phase) : 0, kinds = (v.look as { kinds?: number }).kinds ?? 1, at = (n: number) => `${String(n).padStart(2, '0')}-${hd}`, fr = d.kind === 'building' ? '00-00' : at(((e.id * 7) % kinds) * walk + step), plain = at(step), key = `${set}/${fr}`, mid = v.look.mid, up = d.kind === 'building' ? e.built / 1000 : 1
-    if (up < 1 || key !== v.key) {
-      const f = this.sheets.frame(key) ?? this.sheets.frame(`${set}/${plain}`) ?? this.sheets.frame(`${set}/00-${hd}`) ?? this.sheets.frame(`${set}/00-00`)
-      if (!f) { v.body.texture = Texture.WHITE; v.body.anchor.set(0.5, 0.8); v.body.width = v.body.height = d.radius * 1.6 || 200; v.key = key }
-      else {
-        if (v.key !== key) { const s = this.sheets.frame(`${set}-ombre/${fr}`) ?? this.sheets.frame(`${set}-ombre/${plain}`) ?? this.sheets.frame(`${set}-ombre/00-${hd}`); if (s) this.dress(v.shade, s); else v.shade.texture = Texture.EMPTY }
-        if (up < 1) {
-          const r = f.texture.frame, p = Math.max(0.03, Math.min(1, up * 1.06)); if (!v.crop) v.crop = new Texture({ source: f.texture.source, frame: r.clone(), dynamic: true })
-          v.crop.frame.y = r.y + r.height * (1 - p); v.crop.frame.height = r.height * p; v.crop.update(); v.body.texture = v.crop; v.body.scale.set(f.scale); v.body.anchor.set(f.ax, (f.ay - (1 - p)) / p); v.key = ''
-        } else { this.dress(v.body, f); v.key = key; v.crop?.destroy(); v.crop = null }
-      }
-    }
-    v.flash = Math.max(0, v.flash - dt * 7); const back = v.flash * 7, ang = (v.head / HEADS) * TAU, sway = d.id === 'ossuaire' && moving ? Math.abs(Math.sin(this.time * 2.6)) * 5 : 0, f1 = Math.max(0, e.hp / d.hp)
-    v.body.position.set(x - Math.cos(ang) * back, y * K - (mid + z) * LIFT + Math.sin(ang) * back * K - sway); v.shade.position.set(x + z * 34, y * K - mid * LIFT + z * 26); v.body.zIndex = d.air ? y + 20000 : y
-    v.body.alpha = v.alpha * (e.hidden ? 0.45 : 1); v.shade.alpha = v.alpha * up * (d.air ? 0.6 : 1); v.body.tint = e.revenant ? 0x86a4ff : !foot && f1 < 0.5 ? (f1 < 0.25 ? 0xa8948c : 0xc8b6ae) : 0xffffff; if (e.revenant) { v.body.alpha *= 0.62; v.shade.alpha *= 0.3; if (Math.random() < dt * 5) this.fx.puff(x, y, 0.7, 44, 1.4, 0xcfe0ff, 0.55, Math.random() * 30 - 15, 34) }
+    const up = m ? 1 : e.built / 1000, f1 = Math.max(0, e.hp / d.hp); let x = gx, y = gy
+    if (m) {
+      m.dig = e.order === 'harvest' && !m.walking && d.traits.includes('harvest') && Math.hypot(e.x - e.px, e.y - e.py) < 60 ? 1 : 0
+      const aiming = e.target >= 0 && !m.walking; this.mover.advance(m, v.look, gx + v.ox, gy + v.oy, (e.facing / 65536) * TAU, dt, aiming, seen); x = m.x; y = m.y; this.wear(e, v, m, aiming, z)
+    } else this.raise(e, v, x, y, up)
+    v.body.zIndex = d.air ? y + 20000 : y; v.body.alpha = v.alpha * (e.hidden ? 0.45 : 1); v.shade.alpha = v.alpha * up * (d.air ? 0.6 : 1); v.body.tint = e.revenant ? 0x86a4ff : !foot && f1 < 0.5 ? (f1 < 0.25 ? 0xa8948c : 0xc8b6ae) : 0xffffff; if (e.revenant) { v.body.alpha *= 0.62; v.shade.alpha *= 0.3; if (Math.random() < dt * 5) this.fx.puff(x, y, 0.7, 44, 1.4, 0xcfe0ff, 0.55, Math.random() * 30 - 15, 34) }
+    if (!m && v.look.parts && up >= 1) this.turn(v, e.army, y)
+    if (v.legs?.visible) { v.legs.zIndex = y - 0.01; v.legs.alpha = v.body.alpha; v.legs.tint = v.body.tint }
     if (e.revenant) this.lamp(x, y, 0.4, 130, 0x7a8cff, 0.55)
-    if (v.foot) { v.foot.visible = true; v.foot.position.set(x + d.radius * 0.18, y * K + d.radius * 0.1); v.foot.alpha = v.body.alpha * 0.85 }
+    if (v.foot) { v.foot.visible = true; v.foot.position.set(x + d.radius * 0.18, y * K + d.radius * 0.1); v.foot.alpha = v.body.alpha * (foot ? 0.7 : 0.85) }
     if (d.kind === 'building') this.building(e, v, x, y, up, f1, dt)
     else {
-      if (moving && !foot && !d.air && Math.random() < dt * 9) this.fx.puff(x - Math.cos(ang) * d.radius, y + Math.sin(ang) * d.radius * 0.6, 0.1, 62, 1.5, 0xd2b299, 0.42, 8, 9)
-      if (moving && !foot && !d.air && (v.trail += Math.hypot(dx, dy) * dt * 20) > 26) { v.trail = 0; const m = Math.atan2(dy * K, dx); this.fx.decal(this.art.track, x, y, d.radius * 0.62, 0.38, m || 0.001) }
+      const ang = m!.turn
       if (!foot && f1 < 0.45) { this.fx.column(`u${e.id}`, x, y, (v.look.top * 0.45) + z, 46, 0.85, 0x8c8286, y + 2); if (f1 < 0.33) this.fx.hull(`u${e.id}`, x, y, d.radius, v.look.top + z * 2, ang, Math.min(1, 1.3 - f1 * 3)) }
-      if (e.order === 'harvest' && !moving && d.traits.includes('harvest') && Math.random() < dt * 14) this.fx.puff(x + Math.cos(ang) * 90, y - Math.sin(ang) * 90, 0.2, 46, 0.9, 0xdffcf6, 0.6, Math.random() * 60 - 30, 40)
+      if (m!.dig && seen) this.mover.scrape(m!, dt)
       if (e.deployed) this.ring(x, y, d.radius * 1.3, COLORS.brass, 0.5)
     }
     const sel = this.selected.has(e.id), hov = this.hover === e.id, color = mine ? COLORS.bone : e.army < 0 ? COLORS.brass : COLORS.red, top = y * K - (v.look.top + z) * LIFT - 14
@@ -241,6 +263,35 @@ export class WorldView {
       if (d.traits.includes('harvest') && e.cargo > 0) for (let i = 0; i < Math.min(5, Math.ceil(e.cargo / 140)); i++) this.rect(x - W / 2 + i * 9, top + bh + 5, 7, 7, COLORS.salt)
     }
     if (e.rank > 0) this.badge(this.chevrons(e.rank), x + (d.kind === 'building' ? d.w! * 34 : Math.max(38, d.radius * 1.5)) / 2 + 12 / zoom, top + 2, 0.5 / zoom, v.alpha)
+  }
+  /** Picks and places the picture of a unit. Names are made only when the picture changes. */
+  private wear(e: Entity, v: Actor, m: Motion, aiming: boolean, z: number) {
+    const { look } = v, deep = e.deployed && !!look.deployed && this.sheets.has(`${look.deployed}-red`), p = deep ? null : pose(this.sheets, m, look, e.army, aiming, this.time), walk = look.walk || 1
+    const k = p ? p.k : m.gait ? (m.step >= 0 ? m.step : look.stride ? Math.round(walk / 4) : 0) : walk > 1 ? Math.floor(m.phase) % walk : 0, code = ((p ? p.set.length * 8 + p.n : 0) * 2 + +deep) * 4096 + k * 32 + m.head + (e.army === 1 ? 0.5 : 0)
+    if (code !== v.code) {
+      const set = p ? p.set : this.sheets.sheet(deep ? look.deployed! : m.def.id, e.army), hd = String(m.head).padStart(2, '0'), at = (n: number) => `${String(n).padStart(2, '0')}-${hd}`, who = this.person(e.id, look.kinds ?? 1), own = at(who * (p ? p.n : walk) + k), base = this.sheets.sheet(m.def.id, e.army)
+      v.code = code; v.key = `${set}/${own}`; let f = this.sheets.frame(v.key); if (!f) { v.key = `${set}/${at(k)}`; f = this.sheets.frame(v.key) } if (!f) { v.key = `${set}/${at(0)}`; f = this.sheets.frame(v.key) } if (!f) { v.key = `${base}/${at(0)}`; f = this.sheets.frame(v.key) ?? this.sheets.frame(`${base}/00-00`) }
+      if (!f) { v.body.texture = Texture.WHITE; v.body.anchor.set(0.5, 0.8); v.body.width = v.body.height = m.def.radius * 1.6; v.f = null; v.body.position.set(m.x, m.y * K); return }
+      v.f = f; this.dress(v.body, f); const s = this.sheets.frame(`${set}-ombre/${own}`) ?? this.sheets.frame(`${set}-ombre/${at(k)}`) ?? this.sheets.frame(`${set}-ombre/${at(0)}`) ?? this.sheets.frame(`${base}-ombre/${at(0)}`); if (s) this.dress(v.shade, s); else v.shade.texture = Texture.EMPTY
+    }
+    const f = v.f; if (!f) { v.body.position.set(m.x, m.y * K); return }
+    if (v.legs) { const on = this.mover.figure(m, v.key, f, look.mid, v.body, v.legs, v.shade, m.def.radius < 30 ? 0.95 + ((e.id * 41) % 13) / 100 : 1); v.legs.visible = on; if (on) return; v.body.anchor.set(f.ax, f.ay); v.body.texture = f.texture }
+    this.mover.hull(m, f, look.mid, z * LIFT, v.body, v.shade)
+  }
+  /** Wheels, pumps and bellows of a building. */
+  private turn(v: Actor, army: number, y: number) {
+    const list = v.look.parts!; if (!v.parts) v.parts = list.map(() => { const s = new Sprite(Texture.EMPTY); this.actors.addChild(s); return s })
+    for (let i = 0; i < list.length; i++) { const p = list[i], s = v.parts[i], f = this.sheets.frame(`${p.set}-${army === 1 ? 'teal' : 'red'}/${String(Math.floor(this.time * p.fps) % p.n).padStart(2, '0')}-00`); s.visible = !!f; if (!f) continue; this.dress(s, f); s.position.copyFrom(v.body.position); s.zIndex = y + (p.z ?? 1) * 0.1; s.alpha = v.body.alpha; s.tint = v.body.tint }
+  }
+  /** The picture of a building, or the part of it that already stands. */
+  private raise(e: Entity, v: Actor, x: number, y: number, up: number) {
+    const d = DEFS[e.def], set = this.sheets.sheet(d.id, e.army), key = `${set}/00-00`, mid = v.look.mid; v.body.position.set(x, y * K - mid * LIFT); v.shade.position.set(x, y * K - mid * LIFT); if (up >= 1 && key === v.key) return
+    const f = this.sheets.frame(key); if (!f) { v.body.texture = Texture.WHITE; v.body.anchor.set(0.5, 0.8); v.body.width = v.body.height = 200; v.key = key; return }
+    if (v.key !== key) { const s = this.sheets.frame(`${set}-ombre/00-00`); if (s) this.dress(v.shade, s); else v.shade.texture = Texture.EMPTY }
+    if (up < 1) {
+      const r = f.texture.frame, p = Math.max(0.03, Math.min(1, up * 1.06)); if (!v.crop) v.crop = new Texture({ source: f.texture.source, frame: r.clone(), dynamic: true })
+      v.crop.frame.y = r.y + r.height * (1 - p); v.crop.frame.height = r.height * p; v.crop.update(); v.body.texture = v.crop; v.body.scale.set(f.scale); v.body.anchor.set(f.ax, (f.ay - (1 - p)) / p); v.key = ''
+    } else { this.dress(v.body, f); v.key = key; v.crop?.destroy(); v.crop = null }
   }
   private building(e: Entity, v: Actor, x: number, y: number, up: number, hp: number, dt: number) {
     const d = DEFS[e.def], w = d.w! * CELL, h = d.h! * CELL
@@ -257,8 +308,9 @@ export class WorldView {
     const spot = (i: number): [number, number, number] => [x + (((e.id * 37 + i * 61) % 100) / 100 - 0.5) * w * 0.6, y + (((e.id * 53 + i * 29) % 100) / 100 - 0.5) * h * 0.4, 0.6 + (((i * 47 + e.id) % 10) / 9) * v.look.top * 0.35]
     if (hp < 0.66) { const n = hp < 0.33 ? 4 : hp < 0.5 ? 3 : 1; for (let i = 0; i < n; i++) { const [px, py, pz] = spot(i); this.fx.column(`b${e.id}:${i}`, px, py, pz + 0.4, 60 + ((e.id * 7 + i * 23) % 40), hp < 0.4 ? 0.95 : 0.65, 0x90868a, y + 2) } }
     if (hp < 0.5) for (let i = 0; i < (hp < 0.25 ? 5 : hp < 0.37 ? 3 : 2); i++) { const [px, py, pz] = spot(i), back = i % 2 === 0; this.fx.burn(`b${e.id}:${i}`, px, back ? y - h * 0.3 : py, back ? v.look.top * 0.26 : pz, back ? 62 + ((e.id * 13 + i * 31) % 40) : 24 + ((e.id * 13 + i * 31) % 18), back ? y - 1 : y + 3 + i) } // big ones rise from behind the roof, small ones come out of the front
-    ;(v.look.smoke ?? []).forEach(([cx, cy, cz], i) => this.fx.column(`c${e.id}:${i}`, x + cx * PPU, y - cy * PPU, cz, 46, 0.5, 0xd8c8c4, y + 1))
+    ;(v.look.smoke ?? []).forEach(([cx, cy, cz], i) => this.fx.column(`c${e.id}:${i}`, x + cx * PPU, y - cy * PPU, cz, 62 + ((e.id * 7 + i * 13) % 22), 0.78, 0xcfc0be, y + 1))
     const dim = d.id === 'phare' && e.army === this.me && this.sim!.players[this.me].used > this.sim!.players[this.me].made ? 0.1 : 1
+    this.life.home(e.id, d.id, v.body.x, v.body.y, y, e.army === 1 ? 0x2fb8ae : 0xc8262c, v.alpha, dim < 1)
     for (const [cx, cy, cz, r, c] of v.look.lights ?? []) this.lamp(x + cx * PPU, y - cy * PPU, cz * 0.8, r * 1.35, c, 0.6 * dim * (0.85 + 0.15 * Math.sin(this.time * 7 + e.id + cx)))
   }
 
@@ -268,6 +320,12 @@ export class WorldView {
     for (const q of this.salt) { const left = sim.saltLeft[q.i], f = left / q.full, p = sim.map.salt[q.i]; q.s.visible = q.shade.visible = left > 0 && inside(q.s.x, q.s.y / K, 90) && (reveal || fog[p.y * w + p.x] > 0); if (q.s.visible) { const n = f > 0.66 ? 2 : f > 0.3 ? 1 : 0; if (n !== q.size || !q.s.label) { q.size = n; q.s.label = 'sel'; for (const [t, o] of [['sel', q.s], ['sel-ombre', q.shade]] as [string, Sprite][]) { const g = this.sheets.frame(`${t}/0${n}-0${q.v}`); if (g) this.dress(o, g) } } if (Math.random() < dt * 0.06 && this.lit(q.s.x, q.s.y / K)) twinkle(q.s.x + Math.random() * 30 - 15, q.s.y - 30 - Math.random() * 30, 0xdffffa, 1) } }
     this.relics.forEach((r, i) => { const o = sim.relicOwner[i], known = reveal || fog[Math.floor(r.y / CELL) * w + Math.floor(r.x / CELL)] > 0, on = known && inside(r.x, r.y, 400); r.s.visible = on; if (!on) return; const c = o === 0 ? 0xff6a50 : o === 1 ? 0x45e6dc : 0xcfc4e8, a = (o < 0 ? 0.4 : 0.85) * (0.85 + 0.15 * Math.sin(this.time * 3)); this.lamp(r.x, r.y, 3.9, 150, c, a); this.lamp(r.x, r.y + 30, 0.4, 300, c, a * 0.6); this.ring(r.x, r.y, 4 * CELL, o === 0 ? COLORS.red : o === 1 ? COLORS.teal : COLORS.bone, 0.28) })
     this.wrecks.forEach((q, i) => { q.s.visible = inside(q.x, q.y, 300); q.s.tint = sim.wreckTaken[i] ? 0x8a7c7a : 0xb09a8a; if (q.s.visible && !sim.wreckTaken[i] && Math.random() < dt * 5 && this.lit(q.x, q.y)) twinkle(q.x + Math.random() * 120 - 60, q.y * K - Math.random() * 70, 0xffe0a0, 1.4) })
+    for (const p of this.props) {
+      const { q } = p, x = p.s.x, y = p.s.zIndex, on = inside(x, y, 460) && (reveal || fog[Math.floor(q.y) * w + Math.floor(q.x)] > 0); p.s.visible = p.shade.visible = on
+      const n = q.mark && q.then !== undefined && this.marks_.has(q.mark) ? q.then : q.frame; if (n !== p.n) { p.n = n; for (const [t, o] of [[q.sprite, p.s], [q.sprite + '-ombre', p.shade]] as [string, Sprite][]) { const g = this.sheets.frame(`${t}/0${n}-00`); if (g) this.dress(o, g) } if (this.lit(x, y)) this.fx.pop(x, y, 1.4, 320, COLORS.salt, 1.2, 0.8) }
+      if (on && q.sprite === 'vanne' && n === 1 && Math.random() < dt * 9) this.fx.puff(x + 130 + Math.random() * 50 - 25, y + 120 + Math.random() * 30, 0.1, 60, 1.1, 0xdffcf6, 0.55, Math.random() * 60 - 30, 34) // spray where the water lands
+      if (on && q.sprite === 'citerne' && q.frame === 1 && Math.random() < dt * 2.5) this.fx.puff(x + Math.random() * 120 - 60, y, 4.2, 80, 2.4, 0xf0e4e0, 0.35, 10, 26) // a warm bath
+    }
     for (const f of sim.fires ?? []) if (this.shows(f.x, f.y)) this.fx.burn(`s${Math.round(f.x)}:${Math.round(f.y)}`, f.x, f.y, 0, 34 + ((f.x * 7 + f.y * 3) % 26))
     // Buildings remembered under the fog
     const live = new Set<number>()
@@ -290,7 +348,7 @@ export class WorldView {
     const sim = this.sim!; let best = 1e9, id = -1
     for (const e of sim.entities.values()) {
       if (!ok(e) || !(e.army === this.me || this.fog!.reveal || sim.sees(this.me, e.id))) continue
-      const d = DEFS[e.def], v = this.units.get(e.id), ex = e.x / FP + (v?.ox ?? 0), ey = e.y / FP + (v?.oy ?? 0) - (d.air ? (3.1 * LIFT) / K : 0); let q: number
+      const d = DEFS[e.def], v = this.units.get(e.id), on = v?.m && !v.m.fresh ? v.m : null, ex = on ? on.x : e.x / FP, ey = (on ? on.y : e.y / FP) - (d.air ? (3.1 * LIFT) / K : 0); let q: number
       if (d.kind === 'building') { const dx = Math.max(0, Math.abs(x - ex) - (d.w! * CELL) / 2), dy = Math.max(0, y > ey ? y - ey - (d.h! * CELL) / 2 : ey - y - (d.h! * CELL) / 2 - 60); q = dx || dy ? 1e9 : 60 }
       else { const tall = d.radius < 30 ? 44 : 34; q = Math.hypot(x - ex, Math.max(0, Math.abs(y - (ey - tall / 2)) - tall / 2)) - d.radius; if (q > (d.radius < 30 ? 14 : 8)) q = 1e9 }
       if (q < best) { best = q; id = e.id }

@@ -296,6 +296,15 @@ test('last stand: once an army has lost three buildings and keeps four at most, 
   for (const id of doomed) { const e = w.entities.get(id)!; e.hp = 1; w.spawn(D.carene, 0, e.x / FP + 260, e.y / FP) }
   run(w, 300); assert.ok(doomed.every(id => !w.entities.has(id))); assert.deepEqual(w.ghosts(0).map(g => g.id).sort(), [...left].sort()); assert.ok(!w.ghosts(1).some(g => g.id === own), 'only for the loser')
 })
+test('a group sent against one building uses its guns: nobody anchors in front of the others', () => {
+  for (const [def, least] of [['bombarde', 8], ['carene', 8], ['pelerin', 10]] as const) {
+    const open: MapData = { ...MAP, w: 96, h: 64, terrain: Array.from({ length: 64 }, (_, y) => Array.from({ length: 96 }, (_, x) => (x === 0 || y === 0 || x === 95 || y === 63 ? '#' : '.')).join('')), starts: [{ x: 8, y: 55 }, { x: 86, y: 8 }], salt: [], relics: [], wrecks: [] }
+    const w = new World(open, 2, { bases: [false, false] }), t = w.spawn(D.saline, 1, c(60), c(30)); w.spawn(D.nef, 1, c(86), c(8)); w.spawn(D.nef, 0, c(8), c(55)); w.spawn(D.goeland, 0, c(56), c(30))
+    const ids = Array.from({ length: 12 }, (_, k) => w.spawn(D[def], 0, c(36 + (k % 4) * 2.6), c(24 + Math.floor(k / 4) * 2.6))), fired = new Set<number>(); run(w, 1); say(w, 0, { kind: 'attack', units: ids, target: t })
+    for (let k = 0; k < 1100; k++) { w.entities.get(t)!.hp = DEFS[D.saline].hp; w.step(); if (k > 700) for (const e of w.events) if (e.kind === 'shot' && ids.includes(e.id)) fired.add(e.id) }
+    assert.ok(fired.size >= least, `${def}: ${fired.size} of 12 fire`)
+  }
+})
 test('melee: vehicles never sit inside each other, infantry keep their distance, attackers spread round the target, and it stays fast', () => {
   const w = field({ salt: [0, 0] }), kinds = [D.carene, D.brulesel, D.pelerin, D.pelerin, D.harponneur, D.carene, D.pelerin, D.pelerin], ids: number[][] = [[], []]
   for (const a of [0, 1] as const) { for (let k = 0; k < 40; k++) ids[a].push(w.spawn(kinds[k % 8], a, c(a ? 31 - (k % 8) * 1.8 : 3 + (k % 8) * 1.8), c(14 + Math.floor(k / 8) * 3.4))); for (const i of ids[a]) w.entities.get(i)!.hp *= 6 }

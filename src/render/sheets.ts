@@ -10,7 +10,8 @@ export interface Book { frames: Texture[]; fps: number; foot: number; w: number;
 const BOOKS = import.meta.glob('./fx/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 /** Units are repacked at load with a drawn edge: dark on the shadow side, lit on the sun side, so they stand out of a crowd at no cost per frame. */
 const PAD = 5, EDGE: Record<string, string> = { red: 'rgba(255,190,140,.62)', teal: 'rgba(196,226,200,.55)' }
-interface Index { [name: string]: { size: number; scale: number; frames: Record<string, number[]> } }
+/** `file`: this set shares the picture of another one. */
+interface Index { [name: string]: { file?: string; size: number; scale: number; frames: Record<string, number[]> } }
 
 /** Until a model exists, its closest kin stands in, with a written name on the field (see WorldView). */
 const KIN: Record<string, string> = { fossoyeuse: 'pelerin', veuve: 'harponneur', brulesel: 'carene', corne: 'carene', bombarde: 'carene', penitent: 'carene', goeland: 'skiff', chantier: 'saline', forge: 'dortoir', reliquaire: 'condenseur' }
@@ -22,10 +23,10 @@ export class Sheets {
   private frames = new Map<string, Frame>(); private sets = new Set<string>(); private names = new Map<string, string[]>(); private resolved = new Map<string, string>(); private icons = new Map<string, string>()
   readonly books: Record<'fire' | 'blast' | 'plume', Book[]> = { fire: [], blast: [], plume: [] }
   static async load(progress: (f: number) => void): Promise<Sheets> {
-    const s = new Sheets(), index = (await (await fetch('sprites/sprites.json')).json()) as Index, names = Object.keys(index).filter(n => n !== 'plate'); let done = 0
+    const s = new Sheets(), index = (await (await fetch('sprites/sprites.json')).json()) as Index, names = Object.keys(index), files = new Map<string, Promise<Texture['source']>>(); let done = 0
     await Promise.all(names.map(async n => {
       try {
-        const source = Texture.from(await image(`sprites/${n}.webp`)).source; source.autoGenerateMipmaps = true; source.scaleMode = 'linear'
+        const file = index[n].file ?? n; if (!files.has(file)) files.set(file, image(`sprites/${file}.webp`).then(i => { const s = Texture.from(i).source; s.autoGenerateMipmaps = true; s.scaleMode = 'linear'; return s })); const source = await files.get(file)!
         for (const [f, [x, y, w, h, ox, oy]] of Object.entries(index[n].frames)) s.frames.set(`${n}/${f}`, { texture: new Texture({ source, frame: new Rectangle(x, y, w, h) }), ax: (index[n].size / 2 - ox) / w, ay: (index[n].size / 2 - oy) / h, scale: index[n].scale ?? 1 })
         s.sets.add(n); if (Object.keys(index[n].frames).length >= 16 && !n.endsWith('-ombre')) s.edge(n, Object.keys(index[n].frames), source.resource as HTMLImageElement)
       } catch { console.warn(`sprite sheet missing: ${n}`) }

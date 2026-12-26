@@ -8,7 +8,7 @@ export const FAR = 0x7fffffff
 export const sizeOf = (radius: number): number => Math.min(4, Math.max(1, Math.ceil((2 * radius * 0.77) / CELL)))
 const REACH = 5 // clearance is measured up to this many nodes
 
-const NEW = 8000, OLD = 3000 // nodes settled per tick for new goals, and to refresh old ones: work is spread over ticks, always in the same way
+const NEW = 8000, OLD = 2000 // nodes settled per tick for new goals, and to refresh old ones: work is spread over ticks, always in the same way
 /** Regions smaller than this many nodes count as a cage. */
 export const CAGE = 800
 interface Field { key: string; version: number; used: number; dist: Int32Array | null; queued: boolean; layer: number; size: number; nodes: () => number[] }
@@ -97,6 +97,22 @@ export class Nav {
     return { of: out, count, biggest, version: this.version }
   }
   private stack: Int32Array | null = null
+  private dry: Int32Array | null = null; private flood: { k: number; version: number; of: Int32Array; s: number; label: number; biggest: number; count: number[]; top: number; n: number } | null = null
+  private pool: Int32Array | null = null
+  /** Goes on with a flood for so many nodes; true when it is done. */
+  private pour(f: NonNullable<Nav['flood']>, budget: number): boolean {
+    const clear = this.clear[Math.floor(f.k / 5)], size = f.k % 5, out = f.of, stack = this.pool ??= new Int32Array(out.length), dirs = this.dirs; let { s, top, n, label } = f, left = budget
+    for (;;) {
+      while (top) {
+        if (left-- <= 0) { f.s = s; f.top = top; f.n = n; f.label = label; return false }
+        const q = stack[--top]; n++; for (let d = 0; d < 8; d++) { const m = q + dirs[d]; if (!out[m] && clear[m] >= size) { out[m] = label; stack[top++] = m } }
+      }
+      if (n) { f.count.push(n); if (n > f.count[f.biggest]) f.biggest = label; n = 0 }
+      while (s < out.length && (out[s] || clear[s] < size)) s++
+      if (s >= out.length) return true
+      label++; out[s] = label; stack[top++] = s
+    }
+  }
 
   /** Node nearest to a point (px) where the unit fits, in region `want` if given (0 = any, -1 = any that is not a cage). -1 if there is none. */
   snap(x: number, y: number, layer: number, size: number, want = 0): number {
@@ -134,8 +150,11 @@ export class Nav {
     this.clock = tick; this.settled = false; let old = -1, more = false
     this.regions.forEach((r, k) => { if (r && r.version !== this.version) { if (old < 0) old = k; else more = true } })
     if (old < 0) return
-    const r = this.regions[old]!; this.regions[old] = this.divide(Math.floor(old / 5), old % 5, r.of)
-    this.settled = !more
+    // One flood after the other, a slice each tick: on a large map a whole one would make the game stutter.
+    const f = this.flood ??= { k: old, version: this.version, of: this.dry ?? new Int32Array(this.nw * this.nh), s: 0, label: 0, biggest: 0, count: [0], top: 0, n: 0 }; if (!f.s && !f.top) f.of.fill(0)
+    if (!this.pour(f, 26000)) return
+    const was = this.regions[f.k]!; this.regions[f.k] = { of: f.of, count: f.count, biggest: f.biggest, version: f.version }; this.dry = was.of; this.flood = null
+    this.settled = !more && f.version === this.version
   }
 
   /** Distances to a goal, shared by all units with the same key, layer and size. Null until the first computation is done; after a change of the map the old one serves until the new one is ready. */

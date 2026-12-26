@@ -31,14 +31,14 @@ export class Chronicle {
   /** Three to six sentences, in the order of the battle. */
   tell(sim: Sim): string[] {
     const out: string[] = [], all = this.melee.dead[0] + this.melee.dead[1], nef = this.fallen.filter(f => DEFS[f.def].id === 'nef').at(-1), { hero } = this
-    if (this.first.tick >= 0) out.push(`Premier mort à ${clock(this.first.tick)}${this.first.army ? ', chez eux.' : ', chez nous.'}`)
-    if (this.lights) out.push(`${n(this.lights, 'phare rallumé', 'phares rallumés')} en chemin.`)
-    if (all >= 8) out.push(`La grande mêlée, à ${clock(this.melee.tick)} : ${all} morts en une demi-minute, dont ${this.melee.dead[1]} en face.`)
-    if (hero && hero.kills > 2) out.push(`Les meilleurs d’entre nous : ${DEFS[hero.def].name}, ${n(hero.kills, 'victime')}. ${hero.alive ? 'Toujours debout.' : 'Tombés avant la fin.'}`)
+    if (this.first.tick >= 0) out.push(`Premier mort à ${clock(this.first.tick)}${this.first.army ? ', chez eux. La mort s’est essuyé les pieds.' : ', chez nous. La mort s’est excusée.'}`)
+    if (this.lights) out.push(`${n(this.lights, 'phare rallumé', 'phares rallumés')} en chemin. Le noir a déménagé.`)
+    if (all >= 8) out.push(`La grande mêlée, à ${clock(this.melee.tick)} : ${all} morts en une demi-minute, dont ${this.melee.dead[1]} en face. L’orchestre a perdu le fil.`)
+    if (hero && hero.kills > 2) out.push(`Les meilleurs d’entre nous : ${DEFS[hero.def].name}, ${n(hero.kills, 'victime')}. ${hero.alive ? 'Toujours debout.' : 'Tombés avant le dernier morceau.'}`)
     const spoils = [this.boarded[0] ? n(this.boarded[0], 'véhicule pris à l’abordage', 'véhicules pris à l’abordage') : '', this.looted ? n(this.looted, 'épave fouillée', 'épaves fouillées') : '', sim.players[0].bounty ? `${sim.players[0].bounty.toLocaleString('fr')} de butin` : ''].filter(Boolean)
     if (spoils.length) out.push(`Rapporté : ${spoils.join(', ')}.`)
     if (this.boarded[1] > 1) out.push(`Ils nous ont pris ${this.boarded[1]} véhicules. On fera comme si on les avait prêtés.`)
-    if (nef) out.push(nef.army ? `Leur Nef est tombée à ${clock(nef.tick)}.` : `Notre Nef est tombée à ${clock(nef.tick)}.`)
+    if (nef) out.push(nef.army ? `Leur Nef est tombée à ${clock(nef.tick)}. Elle n’a pas dit pardon.` : `Notre Nef est tombée à ${clock(nef.tick)}. La tête haute.`)
     return out
   }
 }

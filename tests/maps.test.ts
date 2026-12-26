@@ -46,6 +46,13 @@ for (const id of ['estran', 'recif', 'naufrage']) test(`map ${id}`, () => {
   for (const [what, list, reach] of [['salt', m.salt, 2], ['relic', m.relics, 3], ['wreck', m.wrecks, 1.5]] as const) for (const p of list) for (const d of D)
     assert.ok(at(d, p, reach) < Infinity, `${what} ${p.x},${p.y} out of reach`)
   for (const s of m.salt) assert.ok('.,'.includes(m.terrain[s.y][s.x]), `salt ${s.x},${s.y} in ${m.terrain[s.y][s.x]}`)
+  // Wide lanes: a passage 8 cells wide, without a break, to the other base, every lighthouse and every salt field.
+  const wide = walk(m, clear(m, 3.9), m.starts[0].x, m.starts[0].y)
+  assert.ok(near(m, wide, m.starts[1].x, m.starts[1].y, 3) < Infinity, 'no wide road from base to base')
+  for (const p of [...m.relics, ...m.salt]) assert.ok(near(m, wide, p.x, p.y, 6) < Infinity, `no wide road to ${p.x},${p.y}`)
+  // The clearing: at most 6 % of blocked cells within 16 cells of a Nef, the rim of the map aside.
+  for (const s of m.starts) { let bad = 0, all = 0; for (let y = 4; y < m.h - 4; y++) for (let x = 4; x < m.w - 4; x++) if (Math.hypot(x - s.x, y - s.y) <= 16) { all++; if (!'.,'.includes(m.terrain[y][x])) bad++ }
+    assert.ok(bad / all < .06, `clearing at ${s.x},${s.y}: ${bad} of ${all} cells blocked`) }
   // Fairness: same profile of distances to salt, relics and wrecks.
   const close = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol * Math.max(a, b), `${what}: ${a.toFixed(1)} against ${b.toFixed(1)}`)
   const wealth = (d: Float64Array) => m.salt.reduce((a, p) => a + p.amount / (10 + at(d, p, 3)), 0) // the closer the better
@@ -68,18 +75,18 @@ for (const id of ['estran', 'recif', 'naufrage']) test(`map ${id}`, () => {
       if (!best) continue
       placed++; for (let v = -1; v <= h; v++) for (let u = -1; u <= w; u++) used.add(at(best[1] + u, best[2] + v))
     }
-    assert.ok(placed >= 9, `base ${i}: only ${placed} of 10 buildings fit`)
+    assert.ok(placed === 10, `base ${i}: only ${placed} of 10 buildings fit`)
   }
   const salted = new Set(m.salt.map(q => q.y * m.w + q.x))
   const salines = m.starts.map(s => { // Saline footprints, 6 x 5, clear of the Nef (8 x 5) and of the crystals
     let n = 0
     for (let y = 0; y + 5 <= m.h; y++) for (let x = 0; x + 6 <= m.w; x++) {
-      if (Math.hypot(x + 3 - s.x, y + 2.5 - s.y) > 12 || (x < s.x + 4 && x + 6 > s.x - 4 && y < s.y + 3 && y + 5 > s.y - 2)) continue
+      if (Math.hypot(x + 3 - s.x, y + 2.5 - s.y) > 16 || (x < s.x + 4 && x + 6 > s.x - 4 && y < s.y + 3 && y + 5 > s.y - 2)) continue
       let ok = true; for (let v = 0; v < 5; v++) for (let u = 0; u < 6; u++) if (m.terrain[y + v][x + u] !== '.' || salted.has((y + v) * m.w + x + u)) ok = false
       if (ok) n++
     }
     return n
   })
-  for (const n of salines) assert.ok(n >= 60, `only ${salines} places for a Saline`)
+  for (const n of salines) assert.ok(n >= 250, `only ${salines} places for a Saline`)
   console.log(`${id}: places for a Saline ${salines.join('/')}, road ${road.toFixed(0)}, home salt ${mean(D[0], m.salt, 13).toFixed(1)}/${mean(D[1], m.salt, 13).toFixed(1)}, relics ${m.relics.map(p => at(D[0], p, 3).toFixed(0) + '/' + at(D[1], p, 3).toFixed(0)).join(' ')}`)
 })

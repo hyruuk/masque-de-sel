@@ -1,28 +1,92 @@
-import { Container, Sprite, Texture } from 'pixi.js'
+import { Container, Sprite, Texture, TextureSource, type WebGLRenderer } from 'pixi.js'
 import { CELL, type MapData } from '../sim/types.ts'
 import { K } from './sheets.ts'
+import { decode, type Pixels } from './decoder.ts'
 import { canvas, fbm } from './fxart.ts'
 
-const TILE = 1024
-/** Baked ground tiles of a map, over a painted stand-in that also shows while they load. `small` is kept for the minimap. */
+const TILE = 1024, ROWS = 256, PATIENCE = 2200, // ms the loading page may wait for the rest of the map
+  TILE_MB = (TILE * TILE * 4 * 4) / 3 / 1e6
+interface Tile { q: number; r: number; x: number; y: number; w: number; h: number; state: 'far' | 'asked' | 'here' | 'on' | 'none'; bits: Pixels | null; row: number; s: Sprite | null; tries: number }
+export interface Box { l: number; r: number; t: number; b: number }
+
+/** The ground of a map: baked tiles over a small picture of the whole map, so that nothing is ever black.
+ *  Tiles are decoded off the main thread and sent to the graphics card nearest first: whole ones behind the loading page, then in thin slices,
+ *  one a frame, well before they are seen. When memory allows, the whole map ends up there and scrolling uploads nothing at all. `small` is kept for the minimap. */
 export class Ground {
-  readonly root = new Container(); readonly small: HTMLCanvasElement; baked = false; ready: Promise<void>
-  constructor(readonly map: MapData) {
-    const W = map.w * CELL, H = Math.round(map.h * CELL * K), [c, g] = canvas(map.w * 8, Math.round(map.h * 8 * K)); this.small = c
-    const n = fbm(256, 8, 5), img = g.createImageData(c.width, c.height), tone: Record<string, number[]> = { '.': [150, 116, 98], ',': [132, 100, 88], '#': [74, 54, 58], '~': [74, 18, 40] }
+  readonly root = new Container(); readonly small: HTMLCanvasElement
+  /** The ground around the camera is there. */ readonly ready: Promise<void>
+  /** Every tile the memory allows is there. For pictures. */ readonly whole: Promise<void>
+  private tiles: Tile[] = []; private free: TextureSource[] = []; private flying = 0; private live = true; private open = false; private box: Box = { l: 0, r: 0, t: 0, b: 0 }; private aimed = false; private last = 0; private since = 0;  private lead = { x: 0, y: 0 }
+  private readyNow!: () => void; private wholeNow!: () => void; private readonly cap: number; private readonly renderer: WebGLRenderer
+  /** `room` = graphics memory the ground may take, in MB. */
+  constructor(readonly map: MapData, renderer: WebGLRenderer, room = 280) {
+    this.renderer = renderer; this.ready = new Promise(r => { this.readyNow = r }); this.whole = new Promise(r => { this.wholeNow = r }); this.cap = Math.max(12, Math.floor(room / TILE_MB))
+    const W = map.w * CELL, H = Math.round(map.h * CELL * K), [c, g] = canvas(map.w * 8, Math.round(map.h * 8 * K)); this.small = c; this.paint(c, g)
+    const back = new Sprite(Texture.from(c)); back.texture.source.autoGenerateMipmaps = true; back.texture.source.autoGarbageCollect = false; back.width = W; back.height = H; this.root.addChild(back)
+    for (let r = 0; r * TILE < H; r++) for (let q = 0; q * TILE < W; q++) this.tiles.push({ q, r, x: q * TILE, y: r * TILE, w: Math.min(TILE, W - q * TILE), h: Math.min(TILE, H - r * TILE), state: 'far', bits: null, row: 0, s: null, tries: 0 })
+    void this.mini(`sprites/${map.id}/mini.webp`).then(b => { if (b && this.live) { g.imageSmoothingQuality = 'high'; g.drawImage(b, 0, 0, c.width, c.height); back.texture.source.update() } b?.close() })
+    setTimeout(() => this.check(), PATIENCE + 100) // until the first camera position is known, nothing is asked for: `aim` starts it
+  }
+  /** Painted stand-in, for a map whose small picture is missing. */
+  private paint(c: HTMLCanvasElement, g: CanvasRenderingContext2D) {
+    const { map } = this, n = fbm(256, 8, 5), img = g.createImageData(c.width, c.height), tone: Record<string, number[]> = { '.': [150, 116, 98], ',': [132, 100, 88], '#': [74, 54, 58], '~': [74, 18, 40] }
     for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
-      const v = n[(y % 256) * 256 + (x % 256)], j = (v - 0.5) * 9, cx = Math.min(map.w - 1, Math.max(0, Math.floor((x + j) / 8))), cy = Math.min(map.h - 1, Math.max(0, Math.floor((y / K + j) / 8))), t = tone[map.terrain[cy]?.[cx] ?? '.'] ?? tone['.'], l = 0.55 + v * 0.9
-      img.data.set([t[0] * l, t[1] * l, t[2] * l, 255], (y * c.width + x) * 4)
+      const v = n[(y % 256) * 256 + (x % 256)], j = (v - 0.5) * 9, cx = Math.min(map.w - 1, Math.max(0, Math.floor((x + j) / 8))), cy = Math.min(map.h - 1, Math.max(0, Math.floor((y / K + j) / 8))), t = tone[map.terrain[cy]?.[cx] ?? '.'] ?? tone['.'], l = 0.55 + v * 0.9, i = (y * c.width + x) * 4
+      img.data[i] = t[0] * l; img.data[i + 1] = t[1] * l; img.data[i + 2] = t[2] * l; img.data[i + 3] = 255
     }
     g.putImageData(img, 0, 0)
-    const back = new Sprite(Texture.from(c)); back.width = W; back.height = H; this.root.addChild(back)
-    const cols = Math.ceil(W / TILE), rows = Math.ceil(H / TILE), k = c.width / W, jobs: Promise<void>[] = []; let got = 0
-    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) jobs.push((async () => {
-      const i = new Image(); i.src = `sprites/${map.id}/${q}-${r}.webp`
-      try { await i.decode() } catch { return }
-      const s = new Sprite(Texture.from(i)); s.texture.source.autoGenerateMipmaps = true; s.position.set(q * TILE, r * TILE); this.root.addChild(s); g.imageSmoothingQuality = 'high'; g.drawImage(i, q * TILE * k, r * TILE * k, i.width * k, i.height * k); got++
-    })())
-    this.ready = Promise.all(jobs).then(() => { this.baked = got === jobs.length; back.visible = !this.baked })
   }
-  destroy() { this.root.destroy({ children: true, texture: true, textureSource: true }) }
+  private async mini(url: string): Promise<ImageBitmap | null> { try { const r = await fetch(url); if (!r.ok || !(r.headers.get('content-type') ?? 'image').startsWith('image')) return null; return await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) } catch { return null } }
+
+  /** Tells what the camera shows; called every frame. Orders tiles, and sends at most one slice to the graphics card. */
+  aim(box: Box, dt = 0) {
+    if (dt > 0 && this.aimed) { const k = Math.min(1, dt * 6), jump = Math.abs(box.l - this.box.l) > 900 || Math.abs(box.t - this.box.t) > 900; this.lead.x += ((jump ? 0 : (box.l - this.box.l) / dt) * 0.7 - this.lead.x) * k; this.lead.y += ((jump ? 0 : (box.t - this.box.t) / dt) * 0.7 - this.lead.y) * k }
+    Object.assign(this.box, box); if (!this.aimed) this.since = performance.now(); this.aimed = true; this.last = performance.now(); this.order(); if (this.open) this.pour()
+    for (const t of this.tiles) if (t.s) t.s.visible = t.state === 'on' && t.x < box.r && t.x + t.w > box.l && t.y < box.b && t.y + t.h > box.t
+  }
+  /** How far a tile is from the picture, in px; 0 = in it. `lead` looks ahead along the motion. */
+  private far(t: Tile, ahead = true) { const b = this.box, x = ahead ? this.lead.x : 0, y = ahead ? this.lead.y : 0; return Math.max(0, t.x - b.r - Math.max(0, x), b.l + Math.min(0, x) - t.x - t.w) + Math.max(0, t.y - b.b - Math.max(0, y), b.t + Math.min(0, y) - t.y - t.h) }
+  private order() {
+    while (this.flying < 3) {
+      let best: Tile | null = null, d = 1e9; for (const t of this.tiles) if (t.state === 'far') { const f = this.far(t); if (f < d) { d = f; best = t } }
+      if (!best) break
+      if (this.tiles.reduce((n, t) => n + +(t.state !== 'far' && t.state !== 'none'), 0) >= this.cap) { // full: the farthest tile leaves, if it is clearly farther
+        let out: Tile | null = null, o = d + TILE / 2; for (const t of this.tiles) if (t.state === 'on') { const f = this.far(t); if (f > o) { o = f; out = t } }
+        if (!out) break; this.drop(out)
+      }
+      const t = best; t.state = 'asked'; this.flying++
+      void decode(`sprites/${this.map.id}/${t.q}-${t.r}.webp`).then(bits => {
+        this.flying--; if (!this.live) { bits?.bits?.close(); return }
+        if (!bits || bits.width !== t.w || Math.abs(bits.height - t.h) > 1) { bits?.bits?.close(); t.state = t.tries++ < 1 ? 'far' : 'none' } else { t.bits = bits; t.row = 0; t.state = 'here' }
+        if (!this.open || performance.now() - this.last > 2500) { this.send(); this.order() } this.check() // behind the loading page, or when nobody draws, there is no frame to spare
+      })
+    }
+    this.check()
+  }
+  private check() {
+    if (!this.aimed) return; if (!this.open && this.tiles.every(t => t.state === 'on' || t.state === 'none' || (this.far(t, false) > 300 && performance.now() - this.since > PATIENCE))) { this.open = true; this.readyNow() }
+    if (this.open && !this.flying && !this.tiles.some(t => t.state === 'here')) this.wholeNow()
+  }
+  /** The nearest decoded tile, or the one already begun. */
+  private next() { let t: Tile | null = null, d = 1e9; for (const q of this.tiles) if (q.state === 'here') { const f = this.far(q) - (q.row ? 1e6 : 0); if (f < d) { d = f; t = q } } return t }
+  /** Gives a tile its texture. True when one had to be made. */
+  private house(t: Tile): boolean {
+    if (t.s) return false; const { width, height } = t.bits!, i = this.free.findIndex(s => s.pixelWidth === width && s.pixelHeight === height), source = i < 0 ? new TextureSource({ width, height, autoGenerateMipmaps: true, alphaMode: 'no-premultiply-alpha', scaleMode: 'linear', autoGarbageCollect: false }) : this.free.splice(i, 1)[0]
+    t.s = new Sprite(new Texture({ source })); t.s.position.set(t.x, t.y); t.s.visible = false; this.root.addChild(t.s); this.renderer.texture.initSource(source); return i < 0
+  }
+  /** Copies the next `rows` rows of a tile. The last ones make its smaller versions and show it. */
+  private copy(t: Tile, rows: number) {
+    const gl = this.renderer.gl, tex = this.renderer.texture as unknown as { bindSource(s: TextureSource, at: number): void; _premultiplyAlpha: boolean; _activeTextureLocation: number }, p = t.bits!, n = p.data ? Math.min(rows, p.height - t.row) : p.height; tex.bindSource(t.s!.texture.source, 0)
+    tex._premultiplyAlpha = false; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); tex._activeTextureLocation = 0; gl.activeTexture(gl.TEXTURE0)
+    if (p.data) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, t.row, p.width, n, gl.RGBA, gl.UNSIGNED_BYTE, p.data, t.row * p.width * 4); else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, p.bits!)
+    if ((t.row += n) >= p.height) { t.s!.texture.source.updateMipmaps(); p.bits?.close(); t.bits = null; t.state = 'on' }
+  }
+  /** Every decoded tile at once. */
+  private send() { for (let t = this.next(); t; t = this.next()) { this.house(t); this.copy(t, 1e6) } }
+  /** One slice of one tile, for a frame in play. */
+  private pour() { const t = this.next(); if (!t || this.house(t)) return; this.copy(t, ROWS); this.check() }
+  private drop(t: Tile) { const s = t.s!; this.free.push(s.texture.source); if (this.free.length > 2) this.free.shift()!.destroy(); s.texture.destroy(false); s.destroy(); t.s = null; t.state = 'far'; t.tries = 0 }
+  /** For measurements: tiles on the card and their size in MB. */
+  get held() { const n = this.tiles.reduce((q, t) => q + +!!t.s, 0) + this.free.length; return { tiles: n, of: this.tiles.length, MB: Math.round(n * TILE_MB) } }
+  destroy() { this.live = false; for (const t of this.tiles) t.bits?.bits?.close(); for (const s of this.free) s.destroy(); this.root.destroy({ children: true, texture: true, textureSource: true }); this.readyNow(); this.wholeNow() }
 }

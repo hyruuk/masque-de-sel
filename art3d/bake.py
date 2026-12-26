@@ -9,17 +9,19 @@ from mathutils import Vector
 from kit import *
 import kit, forms as F, models as A
 
-PPU, FINE = 62, 1.5  # pixels per world unit, shared with the map plate; models are baked finer (dense screens), their shadows at half size
-SAMPLES = int(os.environ.get('SAMPLES', 24)); ONLY = os.environ.get('HEADS'); LIMIT = int(os.environ.get('FRAMES', 99)); BUDGET = float(os.environ.get('BUDGET', 160)); START = time.time()
+PPU, FINE = 62, float(os.environ.get('FINE', 1))  # pixels per world unit, shared with the map plate; models are baked finer (dense screens), their shadows at half size
+SAMPLES = int(os.environ.get('SAMPLES', 24)); ONLY = os.environ.get('HEADS'); LIMIT = int(os.environ.get('FRAMES', 99)); BUDGET = float(os.environ.get('BUDGET', 420)); START = time.time()
 LOOKS = {m[0]: (float(m[1]), int(m[2]) if m[2] else 1) for m in re.findall(r"^  '?([\w-]+)'?: \{ mid: ([\d.]+)(?:, walk: (\d+))?", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../src/render/looks.ts')).read(), re.M)}
 UNITS = {}  # name: (maker(army, step), army, frame size in units, height of the frame centre, walk frames, headings)
 def unit(name, make, span, look=None, heads=16):
     mid, walk = LOOKS[look or name]; UNITS[name + '-red'] = (make, 'red', span, mid, walk, heads)
 O = (0, 0, 0)
-KINDS = {'pelerin': 4, 'harponneur': 3, 'mort': 4}  # different people in one set: frame number = person * walk frames + step
+STEPS = {'pelerin': 12, 'harponneur': 12, 'fossoyeuse': 8, 'veuve': 8, 'penitent': 8, 'ossuaire': 8, 'goeland': 6, 'racleuse': 4, 'skiff': 4, 'brulesel': 4, 'carene': 4, 'corne': 4, 'bombarde': 4}  # pictures in one loop of the walk
+POSES = {'tir': 3, 'repos': 2, 'chute': 3, 'racle': 4}  # sets of their own: pelerin-tir-red
+KINDS = {'pelerin': 3, 'harponneur': 3, 'mort': 4, 'fossoyeuse': 3, 'veuve': 3}  # different people in one set: frame number = person * walk frames + step
 for n, s in (('pelerin', 5.8), ('harponneur', 6.6)):
     for a in ('red', 'teal'): UNITS[f'{n}-{a}'] = ((lambda q: lambda a, t, k=0: A.soldier(O, 0, a, q, t + .001, k))(n != 'pelerin'), a, s, *LOOKS[n], 16)
-unit('fossoyeuse', lambda a, t: A.dame(O, 0, a, t + .001), 5.4); unit('veuve', lambda a, t: A.dame(O, 0, a, t + .001, True), 6.6)
+unit('fossoyeuse', lambda a, t, k=0: A.dame(O, 0, a, t + .001, False, k), 5.4); unit('veuve', lambda a, t, k=0: A.dame(O, 0, a, t + .001, True, k), 6.6)
 unit('racleuse', lambda a, t: A.racleuse(O, 0, a), 10); unit('skiff', lambda a, t: A.skiff(O, 0, a), 10.4); unit('brulesel', lambda a, t: A.brulesel(O, 0, a), 9.6); unit('carene', lambda a, t: A.carene(O, 0, a), 9.8)
 UNITS['carene-teal'] = (lambda a, t: A.carene(O, 0, a), 'teal', 9.8, LOOKS['carene'][0], 1, 16)
 unit('corne', lambda a, t: A.corne(O, 0, a), 10.6); unit('bombarde', lambda a, t: A.bombarde(O, 0, a), 10); unit('bombarde-ancre', lambda a, t: A.bombarde(O, 0, a, True), 10.6, 'bombarde')
@@ -32,9 +34,17 @@ UNITS['epave-leger'] = (lambda a, t: A.wreck('light', 4), 'red', 7.0, .6, 1, 4)
 UNITS['epave-lourd'] = (lambda a, t: A.wreck('heavy', 2), 'red', 7.4, .6, 1, 4)
 UNITS['epave-colosse'] = (lambda a, t: A.wreck('colossus', 5), 'red', 14.0, 1, 1, 2)
 UNITS['ruine-petite'] = (lambda a, t: A.ruine(O, 0, a, 4, 3, 5), 'red', 7.5, .6, 1, 0); UNITS['ruine-grande'] = (lambda a, t: A.ruine(O, 0, a, 6, 4, 3), 'red', 9.5, .6, 1, 0)
+UNITS['citerne'] = (lambda a, t: A.citerne(O, 0, a, round(t * 3)), 'red', 18.0, *LOOKS['citerne'], 0); UNITS['vanne'] = (lambda a, t: A.vanne(O, 0, a, round(t * 2)), 'red', 12.0, *LOOKS['vanne'], 0)  # frames = states, see src/story/missions.ts
 LAY = {'mort': ((0, 1.52, .3), (-.65, 0, .16))}
 
-COARSE = {'ossuaire': 1.25}  # so large that 1.5 would not fit one texture
+for n in STEPS:
+    for a in ('red', 'teal'):
+        if f'{n}-{a}' not in UNITS: continue
+        u = UNITS[f'{n}-{a}']; UNITS[f'{n}-{a}'] = (*u[:4], STEPS[n], u[5])
+        for p in ('tir', 'repos', 'chute') if n in KINDS else ('racle',) if n == 'racleuse' else (): UNITS[f'{n}-{p}-{a}'] = (*u[:4], POSES[p], u[5])
+FALL = (((0, .3, 0), (-.08, 0, 0)), ((0, .95, .08), (-.32, 0, .05)), ((.1, 1.42, .16), (-.58, 0, .13)))  # shot down, forward: whole body turned about the feet
+
+TIGHT = {'pelerin': 4.0, 'harponneur': 4.8, 'fossoyeuse': 4.2, 'veuve': 5.0, 'chute': 5.6, 'citerne': 9.6, 'vanne': 7.4}  # soldiers: the body has a smaller frame than its shadow, empty pixels cost time
 
 def stage():
     """Camera, low warm sun, violet dusk, a cool rim light for the model alone, and a sky that only polished metal sees."""
@@ -88,16 +98,16 @@ def cut(path, files, cols, P, S):
 if __name__ == '__main__':
     out, names = sys.argv[sys.argv.index('--') + 1:][:2]; WHO = os.environ.get('KIND')
     for name in filter(None, names.split(',')):
-        make, army, span, mid, frames, heads = UNITS[name]; os.makedirs(f'{out}/{name}', exist_ok=True); t0 = time.time(); done = 0; together = name.startswith(('mort', 'epave-', 'ruine')); base = name.rpartition('-')[0]; kinds = KINDS.get(base, 1); FINE = COARSE.get(base, 1.5)
-        open(f'{out}/{name}/ppu', 'w').write(str(PPU * FINE)); steps = [(k, t) for k in range(kinds) if WHO is None or str(k) in WHO.split(',') for t in range(min(frames, LIMIT))]
+        make, army, span, mid, frames, heads = UNITS[name]; os.makedirs(f'{out}/{name}', exist_ok=True); t0 = time.time(); done = 0; together = name.startswith(('mort', 'epave-', 'ruine')); base = name.split('-')[0]; mode = (name + '-').split('-')[1]; mode = mode if mode in POSES else 'walk' if heads == 16 and frames > 1 else ''; kinds = KINDS.get(base, 1); once = heads == 16 and base not in KINDS and base not in ('penitent', 'ossuaire')  # one shadow for the whole loop; walkers start on the left foot (y > 0), as src/render/motion.ts expects
+        open(f'{out}/{name}/ppu', 'w').write(str(PPU * FINE)); steps = [(k, t) for k in range(kinds) if WHO is None or str(k) in WHO.split(',') for t in range(min(frames, LIMIT))]; open(f'{out}/{name}/plan', 'w').write(str(kinds * frames * max(1, heads)))
         for who, step in steps:
             fr = who * frames + step; todo = [h for h in ([int(q) for q in ONLY.split(',')] if ONLY and heads else range(max(1, heads))) if h < max(1, heads) and not os.path.exists(f'{out}/{name}/{fr:02d}-{h:02d}.png')]
             if not todo: continue
             if time.time() - START > BUDGET: print('PAUSED', name, done, flush=True); sys.exit(3)
-            reset(); A.dress(army); sc, co = stage(); e = math.radians(50); d = Vector((0, -math.cos(e), math.sin(e))); K = math.sin(e)
-            S = 2 * int(round(span * PPU * FINE / 2)); small = 2 * int(round(span * PPU / 4)); cols = min(len(todo), 4 if len(todo) > 9 else 3); rows = -(-len(todo) // cols); air = 1.2 if len(todo) > 1 else 1
-            sc.cycles.samples = 20 if kinds > 1 else SAMPLES; args = (army, step / frames if frames > 1 else None if name.startswith(('ossuaire', 'penitent')) else 0)
-            g = make(*args, who) if kinds > 1 else make(*args); lay = next((v for k, v in LAY.items() if name.startswith(k)), None)
+            reset(); kit.POSE.clear(); kit.POSE.update(mode=mode, k=step, f=(step / frames + (0 if once else .5)) % 1 if mode in ('walk', 'racle') else 0.0); A.dress(army); sc, co = stage(); e = math.radians(50); d = Vector((0, -math.cos(e), math.sin(e))); K = math.sin(e)
+            near = TIGHT.get('chute' if mode == 'chute' else base, span); S = 2 * int(round(near * PPU * FINE / 2)); small = 2 * int(round(span * PPU / 4)); cols = min(len(todo), 4 if len(todo) > 9 else 3); rows = -(-len(todo) // cols); air = 1.2 if len(todo) > 1 else 1
+            sc.cycles.samples = 16 if kinds > 1 else SAMPLES; sc.cycles.max_bounces = 2 if kinds > 1 else 3; args = (army, kit.POSE['f'] if mode else step / frames)
+            g = make(*args, who) if kinds > 1 else make(*args); lay = FALL[step] if mode == 'chute' else next((v for k, v in LAY.items() if name.startswith(k)), None)
             if lay:
                 h0 = bpy.data.objects.new('lay', None); sc.collection.objects.link(h0); g.parent = h0; g.rotation_euler, g.location = lay; g = h0
             bpy.context.view_layer.update(); top = 0
@@ -105,13 +115,14 @@ if __name__ == '__main__':
                 if o.type in ('MESH', 'CURVE'): top = max(top, max((o.matrix_world @ Vector(c)).z for c in o.bound_box))
             F.grade(min(top, 4.5) if not heads else top); steady(); ground, model = split(sc, together); step_u = span * air
             sc.collection.children.unlink(model); stand = bpy.data.collections.new('stand'); sc.collection.children.link(stand)  # every heading stands on one sheet: same sun, same camera, one scene to load
-            for k, h in enumerate(todo):
-                i = bpy.data.objects.new('i', None); i.instance_type = 'COLLECTION'; i.instance_collection = model; stand.objects.link(i); i.rotation_euler.z = h * 2 * math.pi / heads if heads else 0; i.location = ((k % cols - (cols - 1) / 2) * step_u, ((rows - 1) / 2 - k // cols) * step_u / K, 0)
+            stands = []
+            for h in todo: i = bpy.data.objects.new('i', None); i.instance_type = 'COLLECTION'; i.instance_collection = model; stand.objects.link(i); i.rotation_euler.z = h * 2 * math.pi / heads if heads else 0; stands.append(i)
             co.location = Vector((0, 0, mid)) + d * 90; co.data.clip_end = 400; co.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler(); ground.scale = (cols * step_u / 60 * 1.1, rows * step_u / K / 60 * 1.1, 1)
             if not together:
                 sc.view_layers['shade'].layer_collection.children['stand'].indirect_only = True
                 if heads: plain = bpy.data.materials.new('plain'); plain.use_nodes = True; next(x for x in plain.node_tree.nodes if x.type == 'BSDF_PRINCIPLED').inputs['Base Color'].default_value = c4('#8d7666'); sc.view_layers['shade'].material_override = plain  # a shadow needs no wear and tear
-            for layer, tail, size in ((('body', '', S),) if together else (('shade', '-ombre', small), ('body', '', S))):
+            for layer, tail, size, step_u in ((('body', '', S, near * air),) if together or once and step else (('shade', '-ombre', small, span * air), ('body', '', S, near * air))):
+                for k, i in enumerate(stands): i.location = ((k % cols - (cols - 1) / 2) * step_u, ((rows - 1) / 2 - k // cols) * step_u / K, 0)
                 P = 2 * int(round(size * air / 2)); sc.render.resolution_x, sc.render.resolution_y = cols * P, rows * P; sc.render.resolution_percentage = 100; co.data.ortho_scale = max(cols, rows) * step_u * (P / (size * air))
                 tmp = os.path.abspath(f'{out}/.sheet-{os.getpid()}.png'); sc.render.filepath = tmp; bpy.ops.render.render(layer=layer, write_still=True); cut(tmp, [os.path.abspath(f'{out}/{name}/{fr:02d}-{h:02d}{tail}.png') for h in todo], cols, P, size); os.remove(tmp)
             done += len(todo)

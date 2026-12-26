@@ -6,6 +6,7 @@ import { World } from '../src/sim/world.ts'
 import { CELL, FP, type Line, type MapData } from '../src/sim/types.ts'
 import { CAST } from '../src/story/cast.ts'
 import { MISSIONS } from '../src/story/missions.ts'
+import { epilogue } from '../src/story/epilogue.ts'
 import { BARKS, NOTICES } from '../src/story/barks.ts'
 import { BANTER, HINTS, INTRO, SKIRMISH, TIPS } from '../src/story/intro.ts'
 import { MissionRun, deadSoFar, forget, heard, keep, missionSetup, recall, remembers } from '../src/story/run.ts'
@@ -24,9 +25,9 @@ const speech = (where: string, lines: Line[]) => {
 for (const m of MISSIONS) test(`mission ${m.id}`, () => {
   const map = MAPS[m.map]
   assert.ok(map, `no map ${m.map}`)
-  for (const marks of [[], ['lettre-signee', 'cadeaux-gardes', 'corps-garde', 'hermance-partie', 'vanne-ouverte', 'verite-dite'], ['corps-rendu', 'hermance-morte', 'verite-tue'], ['masque-ote']]) {
+  for (const marks of [[], ['contrat-signe', 'cadeaux-gardes', 'bonde-a-la-nef', 'mariee-partie', 'vanne-ouverte', 'verite-dite'], ['bonde-au-lac', 'mariee-arretee', 'secret-garde', 'alerte'], ['masque-ote', 'hermance-sauvee']]) {
     keep('test', marks, marks.length * 100); speech('briefing', m.briefing); speech('victory', m.victory); speech('defeat', m.defeat)
-    assert.ok(m.briefing.length >= 8 && m.briefing.length <= 14, `briefing: ${m.briefing.length} lines`)
+    assert.ok(m.briefing.length >= 4 && m.briefing.length <= 6, `briefing: ${m.briefing.length} lines`); assert.ok(m.victory.length <= 6, `victory: ${m.victory.length} lines`)
   }
   forget()
   for (const id of m.allow ?? []) assert.ok(id in D, `allow: ${id}`)
@@ -40,8 +41,8 @@ for (const m of MISSIONS) test(`mission ${m.id}`, () => {
     if (g.kind === 'reach') assert.ok(open(map, g.x, g.y), `reach ${g.x},${g.y}`)
   }
   for (const [i, t] of m.triggers.entries()) {
-    assert.ok(t.say || t.spawn || t.mark || t.fate, `trigger ${i} does nothing`)
-    assert.ok(t.at !== undefined || t.goal !== undefined || t.event || t.seen, `trigger ${i} never fires`)
+    assert.ok(t.say || t.spawn || t.mark || t.fate || t.defect, `trigger ${i} does nothing`)
+    assert.ok(t.at !== undefined || t.goal !== undefined || t.event || t.seen || t.stalled, `trigger ${i} never fires`)
     if (t.goal !== undefined) assert.ok(m.goals[t.goal], `trigger ${i}: goal ${t.goal}`)
     if (t.say) speech(`trigger ${i}`, t.say)
   }
@@ -87,28 +88,37 @@ test('no line is said twice in the campaign', () => {
   assert.equal(new Set(all).size, all.length)
 })
 
-// A player who only sends everyone at the next goal (but does not storm a tower with the unarmed cart to protect), and trains Pèlerins and Harponneurs in turn when allowed, must win the missions without an AI.
+/** Orders the building asked for, and puts it on the first free place round the Nef. */
+const build = (sim: World, def: number) => {
+  const q = sim.players[0].queues['Bâtiments'][0]
+  if (!q) return sim.order({ kind: 'train', player: 0, army: 0, def })
+  const nef = [...sim.entities.values()].find(e => e.army === 0 && DEFS[e.def].id === 'nef')!, x = Math.floor(nef.x / FP / CELL), y = Math.floor(nef.y / FP / CELL)
+  if (q.ready) for (let r = 5; r < 14; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (Math.max(Math.abs(i), Math.abs(j)) === r && sim.canPlace(0, q.def, x + i, y + j)) return sim.order({ kind: 'place', player: 0, army: 0, def: q.def, cx: x + i, cy: y + j })
+}
+// A player who only builds what the next goal asks for and sends everyone at it (but does not storm a tower with the unarmed cart to protect), and trains Pèlerins and Harponneurs in turn when allowed, must win the missions without an AI.
 for (const m of MISSIONS.filter(m => !m.ai && !m.loop)) for (const past of m.start.some(g => g.if) ? [[], m.start.flatMap(g => g.if ?? [])] : [[]]) test(`mission ${m.id} can be won by a blunt player${past.length ? `, after ${past}` : ''}`, () => {
   forget(); if (past.length) keep('test', past, 0)
   const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, m), said: Line[] = []
-  while (run.status === 'playing' && sim.tick < 600 * 20) {
+  while (run.status === 'playing' && sim.tick < 900 * 20) {
     if (sim.tick % 60 === 0) {
       const next = m.goals.findIndex((g, i) => !g.optional && !run.progress[i].done && !run.progress[i].closed), g = m.goals[next]?.goal
       const foe = g?.kind === 'destroy' ? [...sim.entities.values()].find(e => e.army === 1 && DEFS[e.def].id === g.def) : undefined
       const to = g?.kind === 'reach' ? g : g?.kind === 'relics' ? { x: sim.map.relics[0].x, y: sim.map.relics[0].y + 1 } : foe && { x: foe.x / FP / CELL, y: foe.y / FP / CELL }
       const units = [...sim.entities.values()].filter(e => e.army === 0 && DEFS[e.def].kind === 'unit' && e.order === 'idle' && !(foe && DEFS[e.def].id === m.bearer)).map(e => e.id)
+      if (g?.kind === 'build') { if (DEFS[D[g.def]].kind === 'building') build(sim, D[g.def]); else sim.order({ kind: 'train', player: 0, army: 0, def: D[g.def] }) }
       if (to && units.length) sim.order({ kind: 'amove', player: 0, army: 0, units, x: Math.round((to.x + 0.5) * CELL), y: Math.round((to.y + 0.5) * CELL) })
-      if (!m.allow || m.allow.includes('pelerin')) sim.order({ kind: 'train', player: 0, army: 0, def: sim.tick % 120 ? D.harponneur : D.pelerin })
+      if (g?.kind !== 'build' && (!m.allow || m.allow.includes('pelerin'))) sim.order({ kind: 'train', player: 0, army: 0, def: sim.tick % 120 ? D.harponneur : D.pelerin })
     }
     sim.step(); said.push(...run.update().say)
   }
   assert.equal(run.status, 'won', JSON.stringify(run.progress))
   assert.ok(said.length >= 8, `only ${said.length} lines heard`)
+  if (process.env.VERBOSE) console.log(m.id, Math.round(sim.tick / 20), 's, lost', sim.players[0].losses, 'killed', sim.players[0].kills)
 })
 
 test('opening, hints, opponents and loading screens', () => {
   const say = (max: number, ...texts: string[]) => { for (const x of texts) assert.ok(x.length > 1 && x.length <= max && !/['"]|\.\.\./.test(x), `${x.length}: ${x}`) }
-  assert.ok(INTRO.length >= 6 && INTRO.length <= 8)
+  assert.ok(INTRO.length >= 3 && INTRO.length <= 6); assert.ok(INTRO.reduce((n, c) => n + c.seconds, 0) <= 40, 'forty seconds')
   for (const c of INTRO) { say(MAX, c.text); assert.ok(['titre', 'fond-nef', 'fond-pont', 'passeuse-echo'].includes(c.image) || c.image in CAST, c.image); assert.ok(c.seconds >= c.text.length / 16 && c.seconds <= 10, `${c.seconds} s: ${c.text}`) }
   const when = ['debut', 'selection', 'premierOrdre', 'selEnAttente', 'batimentPret', 'energieBasse', 'premierPhare', 'armeePrete', 'attaque', 'inactif', 'racleusePerdue', 'peuDeSel']
   assert.deepEqual(HINTS.map(h => h.when).sort(), when.sort())
@@ -119,10 +129,13 @@ test('opening, hints, opponents and loading screens', () => {
   assert.equal(TIPS.length, 12); say(MAX, ...TIPS); assert.equal(new Set(TIPS).size, 12)
 })
 
-test('lettre-de-course is lost by a player who does nothing', () => {
+test('lettre-de-course: the troops already bar the road and stop a first cart by themselves; one cart that gets through loses the mission', () => {
   const m = MISSIONS.find(m => m.id === 'lettre-de-course')!, sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, m)
-  while (run.status === 'playing' && sim.tick < 300 * 20) { sim.step(); run.update() }
-  assert.equal(run.status, 'lost'); assert.equal(run.progress[0].value, 0)
+  while (run.status === 'playing' && !run.progress[0].value && sim.tick < 200 * 20) { sim.step(); run.update() }
+  assert.equal(run.status, 'playing'); assert.ok(run.progress[0].value > 0)
+  const far = new World(MAPS[m.map], 7, missionSetup(m)), none = new MissionRun(far, { ...m, start: [{ def: 'pelerin', army: 0, x: 72, y: 88, n: 1 }] })
+  while (none.status === 'playing' && far.tick < 420 * 20) { far.step(); none.update() }
+  assert.equal(none.status, 'lost'); assert.equal(none.progress[0].value, 0)
 })
 
 test('a road not taken is closed, not done, and the mission is still won', () => {
@@ -142,8 +155,8 @@ const walk = (sim: World, units: number[], to: { x: number; y: number }) => sim.
 test('pluie: nobody fires unasked before the alarm, and the Harponneurs give us away', () => {
   forget(); const m = MISSIONS.find(m => m.id === 'pluie')!, sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, m)
   let alarm = -1, shots = 0
-  while (sim.tick < 60 * 20 && alarm < 0) {
-    if (sim.tick === 20) walk(sim, all(sim, 0).map(e => e.id), { x: 34, y: 11 })
+  while (sim.tick < 90 * 20 && alarm < 0) {
+    if (sim.tick === 20) walk(sim, all(sim, 0).map(e => e.id), { x: 51, y: 17 })
     sim.step(); shots += sim.events.filter(e => e.kind === 'shot' && e.army === 0).length
     if (run.update().say.some(l => l.who === 'foule')) alarm = sim.tick
   }
@@ -153,7 +166,7 @@ test('pluie: nobody fires unasked before the alarm, and the Harponneurs give us 
 test('diner: one Pénitent, three lighthouses, two shadows', () => {
   for (const choice of [3, 4, 5]) {
     forget(); const m = MISSIONS.find(m => m.id === 'diner')!, sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, m), long = m.loop!.seconds * 20, way = m.goals[choice].goal
-    while (run.status === 'playing' && sim.tick < 400 * 20) {
+    while (run.status === 'playing' && sim.tick < 700 * 20) {
       const me = all(sim, 0).filter(e => !e.revenant).map(e => e.id), told = run.progress[2].done, lap = Math.floor(sim.tick / long)
       if (me.length && (told ? sim.tick % 40 === 0 : sim.tick % long === 20)) walk(sim, me, told && way.kind === 'reach' ? way : { x: sim.map.relics[lap % 3].x, y: sim.map.relics[lap % 3].y + 1 })
       sim.step(); run.update()
@@ -162,23 +175,38 @@ test('diner: one Pénitent, three lighthouses, two shadows', () => {
     assert.equal(run.progress.filter(p => p.closed).length, 2); assert.equal([...run.marks].length, 1)
   }
   forget(); const m = MISSIONS.find(m => m.id === 'diner')!, sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, m)
-  while (run.status === 'playing' && sim.tick < 500 * 20) { sim.step(); run.update() }
+  while (run.status === 'playing' && sim.tick < 660 * 20) { sim.step(); run.update() }
   assert.equal(run.status, 'lost')
 })
 
 test('noces: a held lighthouse sends guests, nobody shoots the bride unasked, and her fate is remembered', () => {
   const m = MISSIONS.find(m => m.id === 'noces')!
   for (const shoot of [false, true]) {
-    forget(); const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, start: [{ def: 'nef', army: 0, x: 14, y: 50, n: 1 }, { def: 'harponneur', army: 0, x: 80, y: 24, n: 12 }, { def: 'pelerin', army: 0, x: 36, y: 11, n: 1 }, { def: 'condenseur', army: 1, x: 44, y: 14, n: 1 }] })
+    forget(); const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, start: [{ def: 'nef', army: 0, x: 21, y: 75, n: 1 }, { def: 'harponneur', army: 0, x: 120, y: 36, n: 12 }, { def: 'pelerin', army: 0, x: MAPS.estran.relics[0].x, y: MAPS.estran.relics[0].y + 3, n: 1 }, { def: 'condenseur', army: 1, x: 66, y: 21, n: 1 }] })
     let bride = -1
     while (run.status === 'playing' && sim.tick < 120 * 20) {
       sim.step(); run.update()
       const c = all(sim, 1, 'carene')[0]; if (c && bride < 0) bride = c.id
       if (shoot && c && sim.tick % 20 === 0) sim.order({ kind: 'attack', player: 0, army: 0, units: all(sim, 0, 'harponneur').map(e => e.id), target: c.id })
     }
-    assert.equal(run.status, 'won'); assert.ok(bride > 0); assert.ok(run.marks.has(shoot ? 'hermance-morte' : 'hermance-partie'), [...run.marks].join())
+    assert.equal(run.status, 'won'); assert.ok(bride > 0); assert.ok(run.marks.has(shoot ? 'mariee-arretee' : 'mariee-partie'), [...run.marks].join())
   }
-  forget(); const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, triggers: [], start: [{ def: 'nef', army: 0, x: 14, y: 50, n: 1 }, { def: 'pelerin', army: 0, x: 36, y: 11, n: 1 }, { def: 'nef', army: 1, x: 81, y: 13, n: 1 }] })
+  forget(); const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, triggers: [], start: [{ def: 'nef', army: 0, x: 21, y: 75, n: 1 }, { def: 'pelerin', army: 0, x: MAPS.estran.relics[0].x, y: MAPS.estran.relics[0].y + 3, n: 1 }, { def: 'nef', army: 1, x: 122, y: 20, n: 1 }] })
   while (sim.tick < 61 * 20) { sim.step(); run.update() }
   assert.equal(all(sim, 0, 'harponneur').length, 3)
+})
+
+test('personne-a-la-mer: the plug counts only after the Nef has fallen, the sea comes back, and Hermance can be fetched or left', () => {
+  const m = MISSIONS.find(m => m.id === 'personne-a-la-mer')!, hole = m.goals[1].goal as { x: number; y: number }
+  for (const fetch of [false, true]) {
+    forget(); const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, start: [{ def: 'nef', army: 0, x: 21, y: 75, n: 1 }, { def: 'pelerin', army: 0, ...hole, n: 4 }, { def: 'nef', army: 1, x: 122, y: 20, n: 1 }] })
+    while (run.status === 'playing' && sim.tick < 200 * 20) {
+      if (sim.tick === 100) { assert.ok(!run.progress[1].done, 'too early'); [...sim.entities.values()].find(e => e.army === 1)!.hp = 1; sim.order({ kind: 'attack', player: 0, army: 0, units: [sim.spawn(D.harponneur, 0, 115 * CELL, 25 * CELL)], target: [...sim.entities.values()].find(e => e.army === 1)!.id }) }
+      const her = all(sim, 1)[0]; if (fetch && her && sim.tick % 20 === 0) walk(sim, all(sim, 0, 'pelerin').map(e => e.id), { x: her.x / FP / CELL, y: her.y / FP / CELL })
+      sim.step(); run.update()
+    }
+    assert.equal(run.status, 'won', JSON.stringify(run.progress)); assert.ok(run.marks.has('bonde-remise')); assert.equal(run.marks.has('hermance-sauvee'), fetch)
+    const cards = epilogue(); assert.ok(cards.length <= 12); for (const c of cards) { assert.ok(c.text.length <= MAX && !/['"]|\.\.\./.test(c.text), c.text); assert.ok(c.seconds >= c.text.length / 16, c.text) }
+    assert.equal(cards.some(c => c.text.includes('dit bonjour')), fetch)
+  }
 })

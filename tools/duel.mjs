@@ -1,9 +1,10 @@
 // Headless matches between two AIs, in parallel processes. Balance tool.
-// node tools/duel.mjs [--n 12] [--a corsaire] [--b corsaire] [--map estran] [--minutes 25] [--jobs 8] [--seed 1] [--v]
+// node tools/duel.mjs [--n 12] [--a corsaire] [--b corsaire] [--map estran] [--minutes 25] [--jobs 8] [--seed 1] [--swap] [--v]
+// --swap: the armies exchange their corners. An advantage that follows the army is a fault of the rules, one that stays in the corner a fault of the map.
 // Each pairing is played from both sides, so --n 12 with a != b gives a 6 games as army 0 and 6 as army 1.
 import { fork } from 'node:child_process'
+import { setPriority } from 'node:os'
 import { readFileSync } from 'node:fs'
-import { cpus } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf('--' + k); return i < 0 ? d : args[i + 1] }
@@ -12,6 +13,7 @@ if (process.send) {
   const { World } = await import('../src/sim/world.ts'), { createAI } = await import('../src/sim/ai.ts'), { DEFS } = await import('../src/sim/defs.ts')
   process.on('message', job => {
     const map = JSON.parse(readFileSync(job.map.includes('/') ? job.map : new URL(`../maps/${job.map}.json`, import.meta.url)))
+    if (job.swap) map.starts.reverse()
     const w = new World(map, job.sa), ais = [createAI(0, job.a, job.sa), createAI(1, job.b, job.sb)]
     const made = [{}, {}], stuck = [{}, {}], at = new Map(), trace = [], aiMs = [0, 0]
     const most = [0, 0], reach = [{}, {}], steps = []
@@ -27,8 +29,8 @@ if (process.send) {
       }
       if (t % 400 === 0) for (const [id, e] of w.entities) { // stuck: ordered to move, same place for 20 s
         const p = at.get(id)
-        if (p && DEFS[e.def].kind === 'unit' && (e.order === 'move' || e.order === 'harvest') && Math.abs(p.x - e.x) + Math.abs(p.y - e.y) < 256 * 20 && p.order === e.order) stuck[e.army][DEFS[e.def].id] = (stuck[e.army][DEFS[e.def].id] ?? 0) + 1
-        at.set(id, { x: e.x, y: e.y, order: e.order })
+        if (p && DEFS[e.def].kind === 'unit' && (e.order === 'move' || e.order === 'harvest') && Math.abs(p.x - e.x) + Math.abs(p.y - e.y) < 256 * 20 && p.order === e.order && p.cargo === e.cargo) stuck[e.army][DEFS[e.def].id] = (stuck[e.army][DEFS[e.def].id] ?? 0) + 1
+        at.set(id, { x: e.x, y: e.y, order: e.order, cargo: e.cargo })
       }
       if (t % 200 === 0) for (const k of [0, 1]) { let n = 0; for (const e of w.entities.values()) if (e.army === k && DEFS[e.def].kind === 'unit') n++; most[k] = Math.max(most[k], n) }
       if (t % 1200 === 1199) trace.push(w.players.map((p, k) => { const n = {}; for (const e of w.entities.values()) if (e.army === k) n[DEFS[e.def].id] = (n[DEFS[e.def].id] ?? 0) + 1; return { salt: p.salt, mined: p.mined, power: p.made + '/' + p.used, n } }))
@@ -38,8 +40,9 @@ if (process.send) {
   })
 } else {
   const n = +opt('n', 12), a = opt('a', 'corsaire'), b = opt('b', a), map = opt('map', 'estran'), minutes = +opt('minutes', 25), seed = +opt('seed', 1)
-  const jobs = Array.from({ length: n }, (_, i) => { const flip = a !== b && i % 2 === 1; return { i, map, minutes, a: flip ? b : a, b: flip ? a : b, sa: seed + i * 7, sb: seed + 50 + i * 11 + Math.floor(i / 3) } })
-  const results = [], size = Math.min(n, +opt('jobs', Math.min(12, Math.floor(cpus().length / 2))))
+  setPriority(19) // the machine is shared: a batch takes what nobody else wants
+  const jobs = Array.from({ length: n }, (_, i) => { const flip = a !== b && i % 2 === 1; return { i, map, minutes, swap: args.includes('--swap'), a: flip ? b : a, b: flip ? a : b, sa: seed + i * 7, sb: seed + 50 + i * 11 + Math.floor(i / 3) } })
+  const results = [], size = Math.min(n, +opt('jobs', 6))
   await Promise.all(Array.from({ length: size }, () => new Promise(done => {
     const child = fork(fileURLToPath(import.meta.url), [], { execArgv: ['--no-warnings'] })
     const next = () => { const j = jobs.shift(); if (j) child.send(j); else { child.kill(); done() } }

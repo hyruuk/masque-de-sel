@@ -51,7 +51,7 @@ def roads(m, blocked):
 def channels(m, blocked, brine, seed):
     """Beds left by the sea: winding trunks from lake to lake and to the edge, and thinner arms that join them."""
     h, w = blocked.shape; rng = np.random.default_rng(seed); free = nd.distance_transform_edt(~(blocked & ~brine)); cost = np.exp(1.1 * nd.zoom(rng.normal(size=(h // 4 + 2, w // 4 + 2)), 4, order=3)[:h, :w]) + 6 / np.maximum(free, .5) ** 1.5
-    for s in m['starts']: yy, xx = np.mgrid[0:h, 0:w]; cost += 9 * np.exp(-((xx - s['x']) ** 2 + (yy - s['y']) ** 2) / 60)
+    for s in m['starts']: yy, xx = np.mgrid[0:h, 0:w]; cost += 9 * np.exp(-((xx - s['x']) ** 2 + (yy - s['y']) ** 2) / 260)
     stone = blocked & ~brine
     def path(a, goal):
         D = np.full((h, w), np.inf); prev = {}; D[a[1], a[0]] = 0; q = [(0, a)]
@@ -69,7 +69,7 @@ def channels(m, blocked, brine, seed):
         while p[-1] in prev: p.append(prev[p[-1]])
         p = np.array(p[::-1], float) + .5
         if len(p) < 6: return None
-        p = np.stack([nd.gaussian_filter1d(p[:, k], 1.6, mode='nearest') for k in (0, 1)], 1); return p
+        p = np.stack([nd.gaussian_filter1d(p[:, k], 1.6, mode='nearest') for k in (0, 1)], 1); g = np.random.default_rng(len(p) * 97 + int(p[0, 0] * 7)).normal(size=(len(p), 2)); return p + 2.6 * nd.gaussian_filter1d(g, 2.4, axis=0) * np.minimum(1, np.minimum(np.arange(len(p)), np.arange(len(p))[::-1]) / 4)[:, None]
     lab, n = nd.label(brine); out = []; bed = np.zeros((h, w), bool)
     if not n: return out
     size = nd.sum(brine, lab, range(1, n + 1)); order = np.argsort(-size); inner = [i + 1 for i in order if size[i] > 12]
@@ -94,7 +94,7 @@ def scars(m, rd, blocked, seed):
         if len(out) >= int(46 * w * h / 6144): break
         f = foci[rng.integers(len(foci))]; x, y = f + rng.normal(size=2) * (4.6, 4.0); r = .42 + .85 * rng.random() ** 2.4
         if not (3 < x < w - 3 and 3 < y < h - 3) or free[int(y), int(x)] < r + 1.2: continue
-        if any(math.hypot(x - s['x'] - .5, y - s['y'] - .5) < r + 1.1 for s in m['salt'] + m['relics']) or any(math.hypot(x - s['x'], y - s['y']) < 9 for s in m['starts']) or any(math.hypot(x - a, y - b) < (r + c) * 1.05 for a, b, c in out): continue
+        if any(math.hypot(x - s['x'] - .5, y - s['y'] - .5) < r + 1.1 for s in m['salt'] + m['relics']) or any(math.hypot(x - s['x'], y - s['y']) < 17 for s in m['starts']) or any(math.hypot(x - a, y - b) < (r + c) * 1.05 for a, b, c in out): continue
         out.append((x, y, r))
     return out
 
@@ -142,8 +142,9 @@ def build(id):
     height = np.minimum(tall * np.clip(prof, 0, 1), SEE * .92 * north + .12) * (r_in > 0) + rock * (.14 * mid + .12 * flute + .05 * grit) * step(r_in, .15, .8)
     height += .22 * step(r_out, .9, 0) * (.6 + .5 * mid) * (r_out > 0)  # scree at the foot
     height += .28 * step(l_out, 1.0, 0)
-    rd = roads(m, blocked); C2 = channels(m, blocked, g == '~', seed + 3); cut = carve(sh, C, C2) + .30 * mid; holes = scars(m, rd, blocked, seed)
-    ground = .10 * fbm(sh, C * 6, seed + 40, 3) + .035 * fbm(sh, C * 1.6, seed + 50, 3); calm = step(r_out, 0, 1.5)
+    YY, XX = np.mgrid[0:H, 0:W].astype(np.float32) / C - PAD; yard = np.clip(np.max([1.55 - np.hypot(XX - s['x'], (YY - s['y']) * 1.08) / 14.5 for s in m['starts']], 0), 0, 1)  # calm ground to build on
+    rd = roads(m, blocked); C2 = channels(m, blocked, g == '~', seed + 3); cut = carve(sh, C, C2) + .42 * mid; holes = scars(m, rd, blocked, seed)
+    ground = .10 * fbm(sh, C * 6, seed + 40, 3) + .035 * fbm(sh, C * 1.6, seed + 50, 3); calm = step(r_out, 0, 1.5) * (1 - .6 * yard)
     height += ground * calm - .17 * step(cut, .55, -.75) * calm * step(b_out, 0, .4) + .035 * np.exp(-((cut - .75) / .35) ** 2) * calm
     # The lake went down by stages: a flight of shallow steps, broken here and there.
     bw = b_out + .30 * mid + .12 * wob; t = np.clip(bw / 2.7, 0, 1) * 4; stair = (np.floor(t) + step(t % 1, .0, .28)) / 4
@@ -152,7 +153,7 @@ def build(id):
 
     # Masks, all 0 to 1.
     Y, X = np.mgrid[0:H, 0:W].astype(np.float32); X, Y = X / C - PAD, Y / C - PAD
-    base = np.max([1.25 - np.hypot(X - s['x'], (Y - s['y']) * 1.15) / 12 for s in m['starts']], 0); earth = np.clip(base, 0, 1)
+    base = np.max([1.55 - np.hypot(X - s['x'], (Y - s['y']) * 1.08) / 14.5 for s in m['starts']], 0); earth = np.clip(base, 0, 1)
     sal = np.zeros(sh, np.float32)
     for s in m['salt']: sal = np.maximum(sal, np.exp(-((X - s['x'] - .5) ** 2 + (Y - s['y'] - .5) ** 2) / 9) * (1.0 if s['amount'] > 1000 else .62))
     line = np.zeros(sh, bool)
@@ -168,15 +169,15 @@ def build(id):
     away = 1 - np.clip(base * 1.1, 0, 1)
     pan = 1.35 * sal + .30 * big3 + mo['pan'] * .5 - .1
     dune = .75 * lee + .62 * big2 - .06 + .35 * step(edge, 9, 3) + mo['dune'] - .5 * earth - .55 * road
-    clay = .6 * big + .2 * big3 + mo['clay'] - .1
+    clay = .6 * big + .2 * big3 + mo['clay'] - .1 - .7 * earth
     beach = step(b_out, 5.0, 3.6) * step(b_out, 2.0, 3.0) * (.55 + .55 * mid + .35 * big3) + .55 * step(abs(cut - .7), .55, .1) * step(mid, -.2, .8) + .45 * step(r_out, 1.3, .1) * step(mid, .1, 1.)
     kelp = (np.exp(-((cut - .55) / .55) ** 2) * step(big2, -.7, .3) + .95 * np.exp(-((b_out - 2.9) / .5) ** 2) * step(big, -.6, .3) + .6 * step(r_out, 1.1, .1) * step(big3, 0, .8)) * (r_out > 0) * (b_out > .8) * (1 - road) * (1 - earth * .8)
     f32 = lambda *a: np.stack(a, -1).astype(np.float32); one = lambda a: np.asarray(a, np.float32)
     height = nd.gaussian_filter(height, .6)
-    np.savez(f'{ROOT}/captures/sol/{id}.npz', height=one(height), rockm=one(nd.gaussian_filter(one(rock), 1.2)), earth=one(earth), sal=one(sal), road=one(road), wet=one(wet), lee=one(lee), cut=one(cut), pan=one(pan), dune=one(dune), clay=one(clay), beach=one(beach), kelp=one(kelp), stair=one(np.where(brine, 0, stair)), macro=one(big), macro2=one(big2),
+    np.savez(f'{ROOT}/captures/sol/{id}-new.npz', height=one(height), rockm=one(nd.gaussian_filter(one(rock), 1.2)), earth=one(earth), sal=one(sal), road=one(road), wet=one(wet), lee=one(lee), cut=one(cut), pan=one(pan), dune=one(dune), clay=one(clay), beach=one(beach), kelp=one(kelp), stair=one(np.where(brine, 0, stair)), macro=one(big), macro2=one(big2),
              r_in=one(r_in), r_out=one(np.minimum(r_out, l_out)), b_in=one(b_in), b_out=one(b_out), north=one(north), holes=np.array(holes, np.float32).reshape(-1, 3),
              roads=np.array([np.pad(p, ((0, 400 - len(p)), (0, 0)), constant_values=np.nan) for p in rd]), beds=np.array([np.pad(p, ((0, 400 - len(p)), (0, 0)), constant_values=np.nan) for p, _, _ in C2]).reshape(-1, 400, 2))
-    print('fields', id, sh, 'height', height.min().round(2), height.max().round(2), 'roads', len(rd), 'beds', len(C2), 'holes', len(holes))
+    os.replace(f'{ROOT}/captures/sol/{id}-new.npz', f'{ROOT}/captures/sol/{id}.npz'); print('fields', id, sh, 'height', height.min().round(2), height.max().round(2), 'roads', len(rd), 'beds', len(C2), 'holes', len(holes))
 
 
 if __name__ == '__main__':

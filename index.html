@@ -23,7 +23,7 @@
 </div>
 <aside aria-label="Commandement">
   <div id="mapbox" class="iron"><canvas id="map" aria-label="Minicarte"></canvas></div>
-  <div id="stock"><div id="salt" title="Sel vif"><i></i><b>0</b></div><div id="power" title="Énergie produite et consommée"><span></span><em><u></u></em></div></div>
+  <div id="stock"><div id="salt" title="Le sel, c’est ton argent"><i></i><b>0</b><small>de sel</small></div><div id="power" title="Énergie produite et consommée"><span></span><em><u></u></em></div></div>
   <div class="tabs" role="tablist"></div>
   <div id="grid"></div>
   <div id="tools">
@@ -34,6 +34,7 @@
     <button id="pause" class="btn" title="Menu (Échap)"><svg viewBox="0 0 24 24"><path d="M3 5h18v3H3zM3 11h18v3H3zM3 17h18v3H3z"/></svg><span>Menu</span></button>
   </div>
 </aside>
+<div id="tuto" aria-live="polite" hidden></div>
 <div id="tip" role="tooltip" hidden></div>
 <main id="screen"><div id="load"><div class="emblem"></div><p>La mer se retire…</p><div id="bar"><i></i></div></div></main>
 <script type="module" src="/src/main.ts"></script>

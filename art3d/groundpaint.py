@@ -18,8 +18,8 @@ def bell(x, c, s): return np.exp(-((x - c) / s) ** 2)
 HUES = {
     'estran': dict(clay=('#77594a', '#9c7c66', '#b39579'), dark=('#473633', '#665048'), crack='#2f1e1d', rim='#c9ab90', pan=('#c0b0a4', '#dacdbe', '#bfa9a6'), sand=('#b8946f', '#d8b993', '#8f6a50'), silt=('#574a43', '#7d6e5e', '#6a6a58'), earth=('#6e5040', '#8f6c54', '#a8876a'), stone=('#8f8078', '#b7a592', '#6b5a5a', '#d5c5b2', '#8a6456', '#6f7270'),
                    paving=('#83766d', '#a39382', '#6d6264'), damp='#4a2c26', crust='#efe2d2', scorch='#1d1517', ochre='#a5703c', cool='#75707e', brine=('#14060c', '#451321', '#84503f'), foam='#f3dfd2', glow=None),
-    'naufrage': dict(clay=('#5a5070', '#786c90', '#9084ac'), dark=('#3d344e', '#544867'), crack='#1a1526', rim='#9a8fb8', pan=('#a8a4c0', '#cfcce2', '#9fa8c6'), sand=('#7e7596', '#a79fbd', '#574c70'), silt=('#302c42', '#4a4860', '#34505c'), earth=('#453b4e', '#5f5264', '#766a7c'), stone=('#6a6480', '#9189a6', '#474058', '#b9b4cc', '#5a4e70', '#4c6470'),
-                     paving=('#5c566c', '#7b748c', '#464058'), damp='#1f1a30', crust='#d6d6ea', scorch='#0d0b14', ochre='#665a80', cool='#3f5a72', brine=('#020b16', '#063247', '#1f7f86'), foam='#d4e6ee', glow='#3df0d8'),
+    'naufrage': dict(clay=('#5b5360', '#7c717d', '#998d95'), dark=('#3e3742', '#574d56'), crack='#1c1721', rim='#a99da6', pan=('#aaa6b6', '#d2cfda', '#a0a9bd'), sand=('#857a7e', '#b3a7a2', '#5b5058'), silt=('#302c42', '#4a4860', '#34505c'), earth=('#51474c', '#706363', '#8f8078'), stone=('#6c6674', '#948c9a', '#4a434f', '#bbb5c0', '#6b5850', '#4e6270'),
+                     paving=('#605a66', '#7f7883', '#4a4450'), damp='#1f1a30', crust='#d6d6ea', scorch='#0d0b14', ochre='#8a6548', cool='#44607c', brine=('#020b16', '#063247', '#1f7f86'), foam='#d4e6ee', glow='#3df0d8'),
     'recif': dict(clay=('#8b8672', '#ada68e', '#c0b89c'), dark=('#59605c', '#737a70'), crack='#343a38', rim='#d8d2b8', pan=('#cfcdbd', '#ebe7d6', '#bccac2'), sand=('#c4b590', '#e2d6b2', '#968a6a'), silt=('#55625c', '#7a8474', '#5c7a70'), earth=('#7a7058', '#988c70', '#b0a486'), stone=('#8f948c', '#b8b8a8', '#66706e', '#dcd8c6', '#a0887a', '#6c8482'),
                   paving=('#808680', '#a2a698', '#666e6c'), damp='#3a4c46', crust='#f2f0e2', scorch='#1c2020', ochre='#a88a5a', cool='#7aa09a', brine=('#02181c', '#0b5558', '#5aa892'), foam='#f0f6ea', glow=None),
 }
@@ -112,8 +112,8 @@ def paint(id, x0, y0, x1, y1):
     U, V, _ = w.along(lines(w.f['beds']), 3.2); comb = np.sin(V * 7.5 + 2.2 * n2 + 5 * np.abs(U)); streak = nd.gaussian_filter(r(41).normal(size=(512, 512)).astype(F), 1., mode='wrap') * 3.4
     q = nd.map_coordinates(streak, [((U + .12 * n1) * 11 + 200) % 512, (V * 1.6) % 512], order=1, mode='grid-wrap')
     sc = mix(mix(C['silt'][0], C['silt'][1], step(q + .6 * n1, -1.3, 1.6)), C['silt'][2], .6 * step(n2, -.2, 1.4))
-    e3, a3, _, _, _, _ = w.cells(.27, 13, X + wx * .6, Y + wy * .6, cut < 1.); mud = step(-cut - .25 + .25 * n2, 0, .35); k3 = step(e3, .022, 0) * mud; sc = mix(sc, C['crack'], .5 * k3) * (1 + .12 * mud * (a3 - .5))[..., None]
-    t_silt = lay(.55 - cut + .16 * n1, -.015 + .012 * comb * (1 - mud) + .014 * q - .02 * k3 + .012 * mud * bell(e3, .05, .03), sc, .74 - .22 * step(-cut, .1, .7))
+    e3, a3, _, _, _, _ = w.cells(.36, 13, X + wx * 1.7, Y + wy * 1.7, cut < 1.); mud = step(-cut - .25 + .25 * n2, 0, .35); k3 = step(e3, .018 + .010 * n1.clip(-1, 2), 0) * mud * step(n1 + .8 * n2, -.2, 1.1); sc = mix(sc, C['crack'], .5 * k3) * (1 + .12 * mud * (a3 - .5))[..., None]
+    t_silt = lay(.52 - .8 * cut + .30 * n1 + .16 * n2, -.015 + .004 * comb * (1 - mud) + .014 * q - .02 * k3 + .012 * mud * bell(e3, .05, .03), sc, .74 - .22 * step(-cut, .1, .7), .13, .66 + .2 * step(-cut, 0, .8))
 
     # -- sand: low dunes, crest lines and wind ripples --
     ph = X + .20 * Y + .55 * w.fbm(2.6, 21, 3) + .10 * n1; du = ph / 4.4 + .4 * n6; saw = du - np.floor(du); ridge = np.where(saw < .72, step(saw, 0, .72), 1 - step(saw, .72, 1.)); amp = step(dune + .15 * n6, .45, 1.1)
@@ -140,14 +140,27 @@ def paint(id, x0, y0, x1, y1):
     gt = grit * step(earth + way, .1, .6); H += gt * .03; col = mix(col, mix(C['stone'][0], C['stone'][1], peb[2]), .8 * gt)
 
     # -- paving: the causeway surfaces along the roads, a yard lies under each base --
-    pav = np.full(w.sh, -1, F); E = [np.zeros(w.sh, F) for _ in range(6)]; src = [(step(np.sin(V * .13 + 2.1 * N + .6), .25, .9) * step(np.abs(U), 1.02 + .10 * n1, .84) * ((N == 0) | (N == 3)), V, U + 40)]
-    for k, s in enumerate(w.m['starts']): a = .38 - .72 * k; u, v = (X - s['x']) * math.cos(a) + (Y - s['y']) * math.sin(a), -(X - s['x']) * math.sin(a) + (Y - s['y']) * math.cos(a); src.append((step(np.maximum(np.abs(u) / 6.4, np.abs(v) / 5.4) + .16 * n2, 1.02, .62), u + 60, v + 60))
-    for k, (a, u, v) in enumerate(src):
-        g = a > pav; pav[g] = a[g]
-        for o, q in zip(E, slabs(u, v, 70 + k)): o[g] = q[g]
-    e, a, b, c, fu, fv = E; silted = w.fbm(2.4, 28, 3); there = step(a, .20, .24) * step(pav * 1.1 - .42 * silted + .10 * n1 - .7 * (b - .5), .42, .62); top = step(e + .010 * nf, .012, .06); wear = step(n1 + nf * .5, -.6, 1.4); chip = step(w.fbm(.09, 23, 2) + 6 * (.05 - e), .9, 1.5)
+    pav = np.full(w.sh, -1, F); E = [np.zeros(w.sh, F) for _ in range(6)]; src = [(step(np.sin(V * .13 + 2.1 * N + .6), .3, .95) * step(np.abs(U), 1.02 + .16 * n1, .80) * ((N == 0) | (N == 3)) * step(earth, .75, .45), V, U + 40, .60)]
+    for k, s in enumerate(w.m['starts']): a = .38 - .72 * k; u, v = (X - s['x']) * math.cos(a) + (Y - s['y']) * math.sin(a), -(X - s['x']) * math.sin(a) + (Y - s['y']) * math.cos(a); src.append((step(np.maximum(np.abs(u) / 5.8, np.abs(v) / 4.4) + .22 * n2, 1.02, .5), u + 60, v + 60, .78))
+    for k, (a, u, v, size) in enumerate(src):  # no two stones alike, no straight course
+        g = a > pav; pav[g] = a[g]; on = g & (a > .03)
+        if on.any():
+            for o, q in zip(E, w.cells(size, 70 + k, u / 1.22 + .10 * wx, v + .10 * wy, on, .92)): o[on] = q[on]
+    e, a, b, c, fu, fv = E; silted = w.fbm(2.0, 28, 3); there = step(a, .20, .24) * step(pav * 1.05 - .50 * silted + .10 * n1 - .7 * (b - .5), .42, .62); top = step(e + .010 * nf, .012, .06); wear = step(n1 + nf * .5, -.6, 1.4); chip = step(w.fbm(.09, 23, 2) + 6 * (.05 - e), .9, 1.5)
     sc = mix(mix(C['paving'][0], C['paving'][1], step(b + .15 * n1, .15, .85)), C['paving'][2], .7 * step(c, .7, .8)) * (1 + .10 * nf + .10 * n1.clip(-2, 2))[..., None]; sc = mix(mix(sc, C['earth'][1], .30 + .45 * wear), C['earth'][0], .5 * chip); lean = fu * (a - .6) + fv * (b - .5)
     hs = .055 * top + .045 * (c - .5) + .16 * lean - .02 * chip; t = there * step(hs + .06 * there - .022 * n2 - H, -.01, .03); H = H + (np.maximum(hs, H - .02) - H) * t; col = mix(col, sc, t * (.25 + .75 * top)); col = mix(col, C['crack'], .5 * t * (1 - top)); rough = rough + (.78 - rough) * t
+
+    # -- the yard of each base: pale, swept, nothing to read there --
+    col = mix(col, mix(C['earth'][2], C['clay'][2], .5) * (1 + .05 * n1.clip(-2, 2) + .03 * nf)[..., None], .42 * step(earth, .25, .9) * (1 - .8 * there) * (1 - .4 * ruts))
+
+    # -- coral terraces: a flight of rimmed basins, the lowest still full (the reef only) --
+    if id == 'recif':
+        q = w.fbm(4.6, 51, 3) + .22 * n1 * .5 + .5 * step(r_out, 3.5, .8) - 3 * earth - 2.2 * way - 1.6 * pan.clip(0, 1) - 2 * step(b_out, 3.6, 2.6) - 3 * step(r_out, .7, .2); q = step(q, .55, 1.75) ** .8 * 4 * land
+        k = np.floor(q); f = q - k; lip = (bell(f, .10, .07) + .35 * bell(f, .24, .05)) * (k > 0) + .8 * bell(f, .98, .04) * (q > .5); drop = k + step(f, 0, .10) - 1; on = step(q, .15, .9)
+        flat = nd.gaussian_filter(z0, 40) - z0; H = H + ((flat - .075 * drop.clip(0, 3) + .010 * n1) - H) * on * .85 + .055 * lip.clip(0, 1) * (1 + .4 * nf)
+        tier = mix(mix(C['pan'][1], C['sand'][0], step(drop + .5 * n1, 0, 1.4)), lin('#b98d78'), .55 * step(drop + .4 * n2, .8, 2.)); col = mix(col, tier * (1 + .06 * nf)[..., None], .72 * on); col = mix(col, C['crust'], .85 * lip.clip(0, 1) * step(n1 + nf, -1.6, .3))
+        full = step(q, 2.5, 2.66) * step(n6 + 1.3, 0, .4); deepness = step(q + .15 * n1, 2.5, 4.2); w2 = mix(lin('#b5cdb8'), lin('#5fa9a0'), deepness); knob = step(w.fbm(.45, 52, 2), .9, 1.5) * (1 - deepness * .5); w2 = mix(w2, lin('#b4705f'), .55 * knob)
+        col = mix(col, w2 * (1 + .05 * nf)[..., None], .88 * full); H = H + (nd.gaussian_filter(H, 6) + .004 * nf + .03 * knob - H) * full; rough = rough + (.10 + .3 * knob - rough) * full
 
     # -- pebbles and shells thrown up by the last tides --
     bz = beach * (1 - .85 * way) * (1 - step(earth, .3, .7)); bs = w.cells(.23, 17, X + wx * .5, Y + wy * .5, beach > .1, .95)
@@ -180,7 +193,7 @@ def paint(id, x0, y0, x1, y1):
     # -- one light over it all: hollows gather dirt, crests are rubbed clean, broad drifts of tone --
     for s, k in ((2.5, 7.7), (9, 3.4)): col = col * np.clip(1 + k * (H - nd.gaussian_filter(H, s)), .62, 1.28)[..., None]
     rel = z0 - nd.gaussian_filter(z0, T * .8); col = col * np.clip(1 + .8 * rel * (rockm < .1), .8, 1.12)[..., None]
-    for n, amt, seed in (('ochre', .26, 24), ('cool', .30, 25)): col = mix(col, C[n] * (col.mean(-1, keepdims=True) / C[n].mean()), amt * step(w.fbm(7.5, seed, 3), .2, 1.5))
+    for n, amt, seed in (('ochre', .26 + .26 * (id == 'naufrage'), 24), ('cool', .30 + .10 * (id == 'naufrage'), 25)): col = mix(col, C[n] * (col.mean(-1, keepdims=True) / C[n].mean()), amt * step(w.fbm(7.5, seed, 3), .2, 1.5))
     col = col * (1 + .10 * w.fbm(9, 26, 3))[..., None] * (1 - .34 * step(r_out + .12 * n1, 1.0, 0) * land)[..., None]; glow = np.zeros(w.sh, F)
     if C['glow'] is not None: glow = (np.maximum(k2 * deep, k3 * t_silt) * step(w.fbm(1.7, 27, 3) + .8 * step(b_out, 4, .5) + .5 * step(cut, .8, -.4), 1.15, 2.2) * (1 - t_sand) * (1 - earth)).clip(0, 1)
     return dict(w=w, z0=z0, H=H * step(rockm, .8, .2) * (1 - .8 * step(b_in, .2, .9)), col=np.clip(col, .004, .95).astype(F), rough=np.clip(rough, .3, 1).astype(F), glow=glow.astype(F), rockm=rockm, C=C, b_in=b_in)
@@ -202,8 +215,14 @@ def sheet(id, box, out):
     p = paint(id, *box); q = water(p); z = p['z0'] + p['H']; z = np.maximum(z, SEA + .05 - .9 * step(p['b_in'], -.04, .30)).astype(F); np.savez(out, box=np.array(box), z=z, low=nd.gaussian_filter(z, 1.5), col=p['col'], rough=p['rough'], glow=p['glow'], rockm=p['rockm'].astype(F), sea=nd.maximum_filter(p['b_in'], T // 3) > .02, wcol=q['col'], wrough=q['rough'], wH=q['H'], wglow=q['glow']); return p, q, z
 
 
-if __name__ == '__main__':
-    import time; from PIL import Image
-    id, a, out = sys.argv[1], [float(v) for v in sys.argv[2:6]], sys.argv[6]; t = time.time(); p = paint(id, *a); q = water(p); z = p['z0'] + p['H']; sea = (z < SEA) & (p['b_in'] > .02); z = np.where(sea, SEA + q['H'], z); c = np.where(sea[..., None], q['col'], p['col']); gy, gx = np.gradient(z * T)
+def daylight(id, x0, y0, x1, y1):
+    """The painted ground under a plain sun, without Blender, at the size and slant of the game."""
+    from PIL import Image
+    p = paint(id, x0, y0, x1, y1); q = water(p); z = p['z0'] + p['H']; sea = (z < SEA) & (p['b_in'] > .02); z = np.where(sea, SEA + q['H'], z); c = np.where(sea[..., None], q['col'], p['col']); gy, gx = np.gradient(z * T)
     n = np.stack([-gx, gy, np.ones_like(gx)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True); L = np.array([-.78, -.36, .72]); L /= np.linalg.norm(L); lit = np.clip(n @ L, 0, 1)[..., None]
-    c = c * (lit * np.array([1, .74, .5]) * 1.9 + np.array([.34, .33, .58]) * 1.1); c = np.where(c < .0031, 12.92 * c, 1.055 * np.clip(c, 0, 9) ** (1 / 2.4) - .055); im = Image.fromarray((np.clip(c, 0, 1) * 255).astype(np.uint8)); im.resize((round((a[2] - a[0]) * 62), round((a[3] - a[1]) * 47.5)), Image.LANCZOS).save(out); print(out, im.size, round(time.time() - t, 1), 's')
+    rock = p['rockm'][..., None]; c = c * (1 - .45 * rock); c = c * (lit * np.array([1, .74, .5]) * 1.9 + np.array([.34, .33, .58]) * 1.1); c = np.where(c < .0031, 12.92 * c, 1.055 * np.clip(c, 0, 9) ** (1 / 2.4) - .055); im = Image.fromarray((np.clip(c, 0, 1) * 255).astype(np.uint8))
+    return im.resize((round((x1 - x0) * 62), round((y1 - y0) * 62 * math.sin(math.radians(50)))), Image.LANCZOS)
+
+
+if __name__ == '__main__':
+    id, a, out = sys.argv[1], [float(v) for v in sys.argv[2:6]], sys.argv[6]; daylight(id, *a).save(out)

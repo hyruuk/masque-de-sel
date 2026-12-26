@@ -165,6 +165,28 @@ def M(key, army='red'):
     }[key]()
 
 
+# ---- motion ----------------------------------------------------------------
+
+POSE = {'mode': '', 'k': 0, 'f': 0.0}  # what the model is doing: walk, tir, repos, chute, racle, life; k = picture, f = part of the loop
+
+
+def wave(turn=0.0, times=1):
+    """Sine of the loop for whatever hangs or shakes; still when nothing moves."""
+    return math.sin(2 * math.pi * (POSE['f'] * times + turn)) if POSE['mode'] in ('walk', 'racle', 'life') else 0.0
+
+
+def roll():
+    """How far tracks and wheels have turned, in cleats and spokes."""
+    return POSE['f'] if POSE['mode'] == 'walk' else 0.0
+
+
+def gait(t):
+    """Foot along the ground (-1..1) and lift (0..1). On the ground half the cycle, going back at constant speed, so it never slides."""
+    t %= 1
+    if t < .5: return 1 - 4 * t, 0.0
+    s = (t - .5) * 2; return -1 + 2 * s * s * (3 - 2 * s), math.sin(math.pi * s) ** .85
+
+
 # ---- parts -----------------------------------------------------------------
 
 def group(name, loc=(0, 0, 0), rot=0.0, scale=1.0):

@@ -2,11 +2,12 @@
 Usage: python3 seabed.py MAP, then python3 terrain.py sheets MAP [STRIPS | x0 y0 x1 y1]   (paints the ground, no Blender: see groundpaint.py), then
   blender -b --factory-startup -P terrain.py -- ground MAP OUTDIR SAMPLES [x0 y0 x1 y1 [SCALE]]   crop in cells, SCALE in percent
   blender -b --factory-startup -P terrain.py -- props OUTDIR SAMPLES [NAME...]
+A stand-in without Blender, for a layout that has just changed: python3 terrain.py quick MAP
 Then: python3 terrain.py tiles MAP   checks that every strip is there, then cuts OUTDIR/<map>-strip-*.png into public/sprites/<map>/<column>-<row>.webp
 Same camera and sun as bake.py: 62 px per unit, 50 degrees."""
 import sys, os, math, random, json, glob
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); sys.path.insert(0, HERE)
-K = math.sin(math.radians(50)); PPU = 62; MARGIN = 32; SEA = -.32; QUALITY = 93; CALM = {'naufrage': (.74, .93)}  # saturation and value of the final tiles: the client warms and lifts them
+K = math.sin(math.radians(50)); PPU = 62; MARGIN = 32; SEA = -.32; WEIGHT = 8.4e6  # bytes for the tiles of one map
 
 def box_of(w, h, *crop):
     """Cells to paint for a picture: the frame, what leans into it from the south, what throws its shadow from the west."""
@@ -21,21 +22,34 @@ if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'sheets':
         b = box_of(m['w'], m['h'], *c); groundpaint.sheet(id, b, f"{ROOT}/captures/sol/{id}-sheet-{c[0] if len(c) == 1 else 'essai'}.npz"); print('painted', id, *c, 'cells', b, flush=True)
     sys.exit()
 
-if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'tiles':
-    import shutil; from PIL import Image, ImageEnhance
-    Image.MAX_IMAGE_PIXELS = None
+def swap(id, full):
+    """Cuts the picture of a map into tiles, as good as the weight allows, and puts the new set in place of the old one in one move."""
+    import shutil, io; from PIL import Image; from concurrent.futures import ThreadPoolExecutor
+    W, H = full.size; spots = [(x, y) for y in range(0, H, 1024) for x in range(0, W, 1024)]; cut = lambda p: full.crop((*p, min(W, p[0] + 1024), min(H, p[1] + 1024)))
+    def press(p, q, m=4): b = io.BytesIO(); cut(p).save(b, 'webp', quality=q, method=m); return b.getvalue()
+    for q in (93, 90, 87, 84, 81, 78, 75, 72, 68):
+        with ThreadPoolExecutor(8) as ex: size = sum(map(len, ex.map(lambda p: press(p, q), spots[::3]))) * len(spots) / len(spots[::3])
+        if size < WEIGHT: break
+    out = f'{ROOT}/public/sprites/{id}'; new = f'{ROOT}/captures/sol/{id}-tiles'; shutil.rmtree(new, True); os.makedirs(new)
+    with ThreadPoolExecutor(8) as ex:
+        for (x, y), b in zip(spots, ex.map(lambda p: press(p, q, 6), spots)): open(f'{new}/{x // 1024}-{y // 1024}.webp', 'wb').write(b)
+    full.resize((W // 8, H // 8), Image.LANCZOS).save(f'{new}/mini.webp', quality=86); full.resize((W // 3, H // 3), Image.LANCZOS).save(f'{ROOT}/captures/sol-{id}.png')
+    old = f'{ROOT}/captures/sol/{id}-tiles-old'; shutil.rmtree(old, True)
+    if os.path.exists(out): os.rename(out, old)
+    os.rename(new, out); print(id, full.size, 'quality', q, sum(os.path.getsize(f) for f in glob.glob(out + '/*')) // 1024, 'KB', flush=True)
+
+if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] in ('tiles', 'quick'):
+    from PIL import Image; Image.MAX_IMAGE_PIXELS = None
     for id in sys.argv[2:]:
-        m = json.load(open(f'{ROOT}/maps/{id}.json')); W, H = m['w'] * PPU, round(m['h'] * PPU * K); full = Image.new('RGB', (W, H)); strips = [f'{ROOT}/captures/sol/{id}-strip-{k}.png' for k in range(math.ceil(H / 1024))]
-        if not all(map(os.path.exists, strips)): sys.exit(f'{id}: strips missing')
-        for k, f in enumerate(strips): full.paste(Image.open(f).convert('RGB').crop((0, MARGIN, W, 1024 + MARGIN)), (0, 1024 * k))
-        if id in CALM: sat, val = CALM[id]; full = ImageEnhance.Brightness(ImageEnhance.Color(full).enhance(sat)).enhance(val)
-        out = f'{ROOT}/public/sprites/{id}'; new = f'{ROOT}/captures/sol/{id}-tiles'; shutil.rmtree(new, True); os.makedirs(new)
-        for y in range(0, H, 1024):
-            for x in range(0, W, 1024): full.crop((x, y, min(W, x + 1024), min(H, y + 1024))).save(f'{new}/{x // 1024}-{y // 1024}.webp', quality=QUALITY, method=6)
-        full.resize((W // 8, H // 8), Image.LANCZOS).save(f'{new}/mini.webp', quality=86); full.resize((W // 3, H // 3), Image.LANCZOS).save(f'{ROOT}/captures/sol-{id}.png')
-        old = f'{ROOT}/captures/sol/{id}-tiles-old'; shutil.rmtree(old, True)  # the new set takes the place of the old one in one move
-        if os.path.exists(out): os.rename(out, old)
-        os.rename(new, out); print(id, full.size, sum(os.path.getsize(f) for f in glob.glob(out + '/*')) // 1024, 'KB')
+        m = json.load(open(f'{ROOT}/maps/{id}.json')); W, H = m['w'] * PPU, round(m['h'] * PPU * K); full = Image.new('RGB', (W, H))
+        if sys.argv[1] == 'quick':
+            import groundpaint; groundpaint.T = 26  # samples per cell: seven times faster than the real sheets
+            for y in range(0, m['h'], 12): full.paste(groundpaint.daylight(id, 0, y, m['w'], min(m['h'], y + 12)), (0, round(y * PPU * K)))
+        else:
+            strips = [f'{ROOT}/captures/sol/{id}-strip-{k}.png' for k in range(math.ceil(H / 1024))]
+            if not all(map(os.path.exists, strips)): sys.exit(f'{id}: strips missing')
+            for k, f in enumerate(strips): full.paste(Image.open(f).convert('RGB').crop((0, MARGIN, W, 1024 + MARGIN)), (0, 1024 * k))
+        swap(id, full)
     sys.exit()
 
 import bpy, bmesh

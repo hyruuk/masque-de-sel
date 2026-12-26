@@ -332,7 +332,7 @@ def cloth(w, h, loc, mat, yaw=0.0, belly=.2, torn=.2, seed=1, folds=5, sway=0.0,
     for i in range(A + 1):
         x = i / A; cut = torn * (.5 + .5 * nz(x * 5, 3) + .35 * abs(nz(x * 17, 9))) + tail * (1 - abs(2 * x - 1))
         for j in range(B + 1):
-            y = j / B; f = math.sin(x * folds * 2 * math.pi + 1.4 * nz(x * 2, y * 2) + o) * (.25 + .75 * y) + .5 * math.sin(x * folds * 4.6 * math.pi + o * 2 + y * 2) * (1 - y * .5); d = -belly * math.sin(math.pi * min(1, y * .92)) * math.sin(math.pi * x) ** .7 + .035 * f * min(1, w) + .06 * nz(x * 3, y * 3, 5) + sway * y * y
+            y = j / B; f = math.sin(x * folds * 2 * math.pi + 1.4 * nz(x * 2, y * 2) + o) * (.25 + .75 * y) + .5 * math.sin(x * folds * 4.6 * math.pi + o * 2 + y * 2) * (1 - y * .5); d = -belly * math.sin(math.pi * min(1, y * .92)) * math.sin(math.pi * x) ** .7 + .035 * f * min(1, w) + .06 * nz(x * 3, y * 3, 5) + sway * y * y + .09 * min(1.4, h) * y * y * kit.wave(x * .5 + o)
             v[i, j] = bm.verts.new((w * ((x - .5) * (1 - .1 * y * (1 + .4 * math.sin(y * 8 + o)))), d, -h * y * (1 - cut * y ** 1.5) - .05 * w * math.sin(math.pi * x) * (1 - y)))
     for i in range(A):
         for j in range(B):
@@ -348,7 +348,7 @@ def greatcoat(z1, z0, r1, r0, mat, sway=0.0, split=.5, seed=0, folds=9, ragged=.
         th = split + (2 * math.pi - 2 * split) * i / A; tear = ragged * (1.2 * nz(i * .9, 0) + .9 * nz(i * .31, 4)); row = []
         for j in range(B + 1):
             f = j / B; fold = math.sin(th * folds + 1.8 * nz(th * 1.5, f * 1.5)) + .45 * math.sin(th * folds * 2.3 + 3 * nz(th, 8)); rad = (r1 + (r0 - r1) * f ** 1.25) * (1 + deep * (.15 + .85 * f) * fold * .7) + .012 * nz(th * 5, f * 7)
-            row.append(bm.verts.new((rad * math.cos(th) * squash - sway * f * f, rad * math.sin(th), z1 + (z0 - z1) * f + tear * f ** 3)))
+            long = min(1, (z1 - z0) * 2.2); rad *= 1 + .1 * long * f * f * kit.wave(th / 6.283 + .1, 2); row.append(bm.verts.new((rad * math.cos(th) * squash - (sway + .04 * long * kit.wave(.15, 2)) * f * f, rad * math.sin(th) + .055 * long * f * f * kit.wave(.68), z1 + (z0 - z1) * f + tear * f ** 3 + .02 * long * f * kit.wave(th / 6.283, 2))))
         g.append(row)
     for p, q in zip(g, g[1:]): [bm.faces.new((p[j], q[j], q[j + 1], p[j + 1])) for j in range(B)]
     return finish(bm, mat, smooth=True, solid=.016)
@@ -356,7 +356,7 @@ def greatcoat(z1, z0, r1, r0, mat, sway=0.0, split=.5, seed=0, folds=9, ragged=.
 
 def flag(w, h, loc, mat, seed=1, tail=.35, ang=math.pi):
     """Flag streaming from its pole towards `ang`, rippling, lit and shaded across its waves."""
-    bm = bmesh.new(); A, B = 22, 9; o = seed * 1.7; G = []; c, s = math.cos(ang), math.sin(ang)
+    bm = bmesh.new(); A, B = 22, 9; o = seed * 1.7 - 2 * math.pi * kit.POSE['f']; G = []; c, s = math.cos(ang), math.sin(ang)
     for i in range(A + 1):
         u = i / A; G.append([])
         for j in range(B + 1): v = j / B - .5; x = u * w * (1 - tail * u * (1 - abs(v) * 2)); y = .13 * w * u ** .7 * math.sin(u * 8.5 + v * 1.5 + o); G[i].append(bm.verts.new((x * c - y * s, x * s + y * c, v * h * (1 - .12 * u) - .16 * w * u * u + .03 * math.sin(u * 7 + o))))
@@ -376,7 +376,7 @@ def crawler(L, y, w, rad, mats, z0=.04, teeth=True, wheels=4, up=.0, front=1.12)
     path += [(xb - .28, z0 - .0), (xa + .28, z0 - .0)]
     for k in range(n + 1): a = math.pi + math.pi * k / n; path.append((xa + r2 * math.sin(a), za + r2 * math.cos(a)))
     for f in (.2, .4, .6, .8): path.append((xa + (xb - xa) * f, za + r2 + (zb + r1 - za - r2) * f - .035 * math.sin(math.pi * f) - .02 * math.sin(math.pi * f * 5) ** 2))
-    path.append(path[0]); P = [Vector((x, 0, z)) for x, z in path]; T = sum((b - a).length for a, b in zip(P, P[1:])); m = int(T / .155); bm = bmesh.new()
+    path.append(path[0]); P = [Vector((x, 0, z)) for x, z in path]; T = sum((b - a).length for a, b in zip(P, P[1:])); m = int(T / .3); bm = bmesh.new()
     def at(d):
         for a, b in zip(P, P[1:]):
             q = (b - a).length
@@ -384,11 +384,11 @@ def crawler(L, y, w, rad, mats, z0=.04, teeth=True, wheels=4, up=.0, front=1.12)
             d -= q
         return P[-1], (P[1] - P[0]).normalized()
     for k in range(m):
-        p, t = at(T * k / m); nr = Vector((t.z, 0, -t.x)) * -1; nr = nr if nr.dot(p - Vector(((xa + xb) / 2, 0, (za + zb) / 2))) > 0 else -nr
-        for (lx, wy, d0, d1) in ((.066, w / 2, -.03, .022), (.022, w / 2 * .94, .02, .062)):
+        p, t = at(T * ((k + kit.roll()) % m) / m); nr = Vector((t.z, 0, -t.x)) * -1; nr = nr if nr.dot(p - Vector(((xa + xb) / 2, 0, (za + zb) / 2))) > 0 else -nr
+        for (lx, wy, d0, d1) in ((.128, w / 2, -.03, .02), (.05, w / 2 * .94, .02, .075)):
             q = [bm.verts.new(p + t * (a * lx) + Vector((0, y + c * wy, 0)) + nr * d) for d in (d0, d1) for a, c in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; [bm.faces.new([q[i] for i in f]) for f in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))]
     finish(bm, shoe); box((L - rad * 1.4, w * .5, rad * 1.15), ((xa + xb) / 2, y - s * w * .1, z0 + .1), kit.M('dark'), bevel=.05); q = (-s * math.pi / 2, 0, 0)
-    def disc(x, z, r, spokes): lathe_(((r, 0), (r, .09), (r * .8, .1), (r * .7, .045), (r * .34, .05), (r * .3, .13), (0, .14)), (x, y + s * (w * .5 - .1), z), wh, (-s * math.pi / 2, 0, 0)); [ball(.024, (x + r * .52 * math.cos(a), y + s * (w * .5 - .03), z + r * .52 * math.sin(a)), hub, sub=1) for a in [2 * math.pi * k / spokes for k in range(spokes)]]
+    def disc(x, z, r, spokes): lathe_(((r, 0), (r, .09), (r * .8, .1), (r * .7, .045), (r * .34, .05), (r * .3, .13), (0, .14)), (x, y + s * (w * .5 - .1), z), wh, (-s * math.pi / 2, 0, 0)); [ball(.024, (x + r * .52 * math.cos(a), y + s * (w * .5 - .03), z + r * .52 * math.sin(a)), hub, sub=1) for a in [2 * math.pi * (k - kit.roll()) / spokes for k in range(spokes)]]
     for k in range(wheels): x = xa + .1 + (xb - xa - .2) * k / (wheels - 1); disc(x, z0 + .2, .19, 5)
     disc(xb, zb, r1 * .82, 6); disc(xa, za, r2 * .82, 6)
 
