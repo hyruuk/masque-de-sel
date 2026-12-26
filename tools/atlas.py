@@ -78,7 +78,7 @@ for d in sorted(glob.glob(SRC + '/*/')):
         if base == 'mort': n = f'00-{len(body):02d}'  # the fallen: any image will do
         im, at = trim(im); body.append((n, *shrink(weather(im, len(body)) if root in FLESH else im, at, f_)))
     size, fine = size * f_, fine / f_; g_ = 2 / SHADE; shade = [(n, *shrink(i, o, g_)) for n, i, o in shade]; small *= g_
-    twin = base + '-teal' if army == 'red' and os.path.exists(d + '00-15.png') and not os.path.isdir(f'{SRC}/{base}-teal') and root not in OWN else None  # no twin where Varangue has a model of its own
+    twin = base + '-teal' if army == 'red' and (os.path.exists(d + '00-15.png') or os.path.exists(d + '00-07.png') and base.split('-')[-1] in ('repos', 'chute')) and not os.path.isdir(f'{SRC}/{base}-teal') and root not in OWN else None  # no twin where Varangue has a model of its own
     pack(name, body, size, round(fine, 4))
     if twin: pack(twin, [(n, teal(i), o) for n, i, o in body], size, round(fine, 4))
     if split:

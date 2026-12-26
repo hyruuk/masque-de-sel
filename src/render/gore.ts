@@ -4,6 +4,7 @@ import { type Container, Rectangle, Sprite, Texture } from 'pixi.js'
 import type { Effects } from './effects.ts'
 import { canvas, type FxArt } from './fxart.ts'
 import type { Mover } from './motion.ts'
+import type { Death, Film } from './looks.ts'
 import { K, LIFT, PPU, type Frame, type Sheets } from './sheets.ts'
 import { Swarm } from './swarm.ts'
 
@@ -20,13 +21,16 @@ const HALVED = /^(pelerin|harponneur)-/
 const ENDS: Record<string, End> = { veuve: 'head', penitent: 'blade', harponneur: 'pierce', brulesel: 'burn' }
 export const ending = (id: string, splash: number): End => ENDS[id] ?? (splash >= 40 ? 'blast' : 'shot')
 
+/** Sets of the deaths keyed for a unit. */
+export const deaths = (id: string, army: number, film?: Film) => Object.keys(film?.deaths ?? {}).map(d => `${id}-${d}-${army === 1 ? 'teal' : 'red'}`)
+
 /** The soldier who dies: its picture, where it stands, where it looks. */
-export interface Victim { set: string; chute: string; falls: number; person: number; walk: number; head: number; f: Frame; mid: number; x: number; y: number }
+export interface Victim { set: string; chute: string; falls: number; person: number; walk: number; head: number; f: Frame; mid: number; x: number; y: number; id: string; army: number; film?: Film }
 
 /** Something that was a soldier, or a part of one. `h` = height above the ground, `len` = px from the pivot up to the open wound. */
 interface Piece {
   s: Sprite; cap: Sprite | null; mode: 'stand' | 'fly' | 'film' | 'run'; x: number; y: number; h: number; vx: number; vy: number; vh: number; rot: number; spin: number; age: number
-  hold: number; time: number; way: number; len: number; spurt: number; next: number; scale: number; bled: number; v: Victim | null; key: string; dir: number; bounced: boolean
+  hold: number; time: number; way: number; len: number; spurt: number; next: number; scale: number; bled: number; v: Victim | null; film: Death | null; name: string; /** What to do when a big one is down: its picture then goes. */ done: ((stays: Sprite | null) => void) | null; key: string; dir: number; bounced: boolean
   /** Baked pieces: the set, the picture, the view and how fast it turns; `half` = lies down at the end; `up` = height of its centre while it stands. */
   set: string; pic: number; view: number; roll: number; half: number; up: number; small: number
 }
@@ -60,7 +64,7 @@ export class Gore {
   private piece(t: Texture, scale: number, mode: Piece['mode'], x: number, y: number): Piece {
     if (this.pieces.length > MAX) this.lay(this.pieces.shift()!)
     const s = new Sprite(t); s.scale.set(scale); this.actors.addChild(s)
-    const p: Piece = { s, cap: null, mode, x, y, h: 0, vx: 0, vy: 0, vh: 0, rot: 0, spin: 0, age: 0, hold: 0, time: 0.4, way: 1, len: 0, spurt: 0, next: 0, scale, bled: 0, v: null, key: '', dir: 0, bounced: false, set: '', pic: 0, view: 0, roll: 0, half: -1, up: 0, small: 1 }
+    const p: Piece = { s, cap: null, mode, x, y, h: 0, vx: 0, vy: 0, vh: 0, rot: 0, spin: 0, age: 0, hold: 0, time: 0.4, way: 1, len: 0, spurt: 0, next: 0, scale, bled: 0, v: null, film: null, name: '', done: null, key: '', dir: 0, bounced: false, set: '', pic: 0, view: 0, roll: 0, half: -1, up: 0, small: 1 }
     this.pieces.push(p); return p
   }
   /** Raw flesh over a cut. */
@@ -78,7 +82,7 @@ export class Gore {
 
   /** One soldier dies. (dx, dy) = the way the blow goes, `near` 0..1 = how close the blast was. */
   die(v: Victim, end: End, dx: number, dy: number, near: number) {
-    const { x, y, f, set, person, walk, head } = v, key = `${set}/${person * walk}-${head}`, foot = f.ay + (v.mid * LIFT) / f.scale / f.texture.frame.height, bits = set.endsWith('-teal') ? 'morceaux-teal' : 'morceaux-red', baked = this.sheets.has(bits) ? bits : '', whole = baked && HALVED.test(set)
+    const { x, y, f, set, person, walk, head } = v, key = `${set}/${person * walk}-${head}`, foot = f.ay + (v.mid * LIFT) / f.scale / f.texture.frame.height, bits = set.endsWith('-teal') ? 'morceaux-teal' : 'morceaux-red', baked = this.sheets.has(bits) ? bits : '', mine = `${v.id}-morceaux-${v.army === 1 ? 'teal' : 'red'}`, whole = this.sheets.has(mine) ? mine : HALVED.test(set) ? baked : ''
     if (end === 'blast') {
       const force = 120 + 190 * near; this.mist(x, y, 34, 70); this.mist(x, y, 20, 90); this.spray(x, y, 36, dx, dy, 18, force); this.stain(x, y, rnd(34, 24), rnd(TAU), 1)
       if (whole && near > 0.62) { // nothing left in one piece
@@ -86,7 +90,7 @@ export class Gore {
         for (let i = 0; i < 6; i++) this.bit('meat', x, y, rnd(46, 12), rnd(20, 11), dx, dy, force * 1.2, baked)
         this.pool(x, y, 40); return
       }
-      if (whole) for (const [k, up] of [['legs', 0.6], ['top', 1.1]] as const) { const p = this.half(baked, v, k, true), a = Math.atan2(dy, dx) + rnd(0.7, -0.7), q = force * rnd(1.1, 0.5); p.vx = Math.cos(a) * q; p.vy = Math.sin(a) * q; p.vh = (170 + 210 * near) * up * rnd(1.15, 0.8); p.roll = rnd(15, 9) * (dx < 0 ? -1 : 1); p.bled = 2 }
+      if (whole) for (const [k, up] of [['legs', 0.6], ['top', 1.1]] as const) { const p = this.half(whole, v, k, true), a = Math.atan2(dy, dx) + rnd(0.7, -0.7), q = force * rnd(1.1, 0.5); p.vx = Math.cos(a) * q; p.vy = Math.sin(a) * q; p.vh = (170 + 210 * near) * up * rnd(1.15, 0.8); p.roll = rnd(15, 9) * (dx < 0 ? -1 : 1); p.bled = 2 }
       else for (const [lo, hi, up] of [[-30, HIP, 0.5], [HIP, NECK, 1], [NECK, 90, 1.25]] as const) {
         const t = this.slice(v, key, f, lo, hi); if (!t) continue; const p = this.piece(t, f.scale, 'fly', x, y), a = Math.atan2(dy, dx) + rnd(0.7, -0.7), q = force * rnd(1.1, 0.5)
         p.s.anchor.set(f.ax, 0.5); p.h = (Math.max(0, lo) + Math.min(hi, 68)) / 2; p.vx = Math.cos(a) * q; p.vy = Math.sin(a) * q; p.vh = (170 + 210 * near) * up * rnd(1.15, 0.8); p.spin = rnd(13, 5) * (dx < 0 ? -1 : 1); p.bled = 2; this.wound(p, lo > 0 ? -10 : 12, lo === NECK ? 18 : 34)
@@ -98,7 +102,7 @@ export class Gore {
     if (end === 'blade') {
       const legs = whole ? null : this.slice(v, key, f, -30, HIP), top = whole ? null : this.slice(v, key, f, HIP, 90), way = dx < 0 ? -1 : 1; this.spray(x, y, HIP, dx, dy, 20, 190); this.mist(x, y, HIP, 60)
       if (whole) {
-        const p = this.half(baked, v, 'legs', false), q = this.half(baked, v, 'top', true); p.hold = rnd(0.95, 0.6); p.time = 0.34; p.way = -way; p.dir = Math.atan2(dy * 0.5, -way); p.spurt = 1.3; p.vx = dx * 10; p.vy = dy * 10; p.len = HIP - 2
+        const p = this.half(whole, v, 'legs', false), q = this.half(whole, v, 'top', true); p.hold = rnd(0.95, 0.6); p.time = 0.34; p.way = -way; p.dir = Math.atan2(dy * 0.5, -way); p.spurt = 1.3; p.vx = dx * 10; p.vy = dy * 10; p.len = HIP - 2
         q.pic += 3; q.view = Math.round(v.head / 2) % 8; q.vx = dx * rnd(105, 75); q.vy = dy * rnd(105, 75); q.vh = rnd(140, 80); q.spin = way * rnd(4.2, 3); q.dir = Math.atan2(dy, dx); q.bled = 3; this.bit('gun', x, y, 40, 30, dx, dy, 90, baked)
       }
       if (legs) { const p = this.piece(legs, f.scale, 'stand', x, y); p.s.anchor.set(f.ax, HIP / f.scale / legs.frame.height) /* the boots reach below the point where it stands */; p.hold = rnd(0.9, 0.55); p.time = 0.38; p.way = -way; p.spurt = 1; p.vx = dx * 10; p.vy = dy * 10; this.wound(p, HIP - 2, 38) }
@@ -107,13 +111,13 @@ export class Gore {
     }
     if (end === 'head') {
       const t = whole ? null : this.slice(v, key, f, -30, NECK), off = !!baked && Math.random() < 0.5; this.mist(x, y, NECK + 8, 62); this.spray(x, y, NECK + 8, dx, dy, 22, 250)
-      if (whole) { const p = this.half(baked, v, 'headless', false); p.hold = rnd(0.85, 0.45); p.time = 0.42; p.way = dx < 0 ? -1 : 1; p.dir = Math.atan2(dy, dx); p.spurt = 1.8; p.vx = dx * 22; p.vy = dy * 22; p.len = NECK - 2 }
+      if (whole) { const p = this.half(whole, v, 'headless', false); p.hold = rnd(0.85, 0.45); p.time = 0.42; p.way = dx < 0 ? -1 : 1; p.dir = Math.atan2(dy, dx); p.spurt = 1.8; p.vx = dx * 22; p.vy = dy * 22; p.len = NECK - 2 }
       if (off) this.bit('hatted', x, y, NECK + 8, 26, dx, dy, 190, baked); else this.bit('hat', x, y, NECK + 16, 34, dx * 0.4, dy * 0.4, 110, baked); for (let i = 0; i < 3; i++) this.bit('meat', x, y, NECK + 6, rnd(13, 8), dx, dy, 220, baked)
       if (t) { const p = this.piece(t, f.scale, 'stand', x, y); p.s.anchor.set(f.ax, NECK / f.scale / t.frame.height); p.hold = rnd(0.75, 0.4); p.time = 0.45; p.way = dx < 0 ? -1 : 1; p.spurt = 1.6; p.vx = dx * 22; p.vy = dy * 22; this.wound(p, NECK - 2, 20) } return
     }
     if (end === 'burn') { const p = this.piece(f.texture, f.scale, 'run', x, y); p.s.anchor.set(f.ax, foot); p.v = v; p.time = rnd(1.9, 1.1); p.key = `mort${this.n++}`; p.dir = Math.atan2(dy, dx) + rnd(0.9, -0.9); return }
     // A ball in the body, or a harpoon through it
-    const nailed = end === 'pierce', p = this.piece(f.texture, f.scale, 'film', x, y), push = nailed ? rnd(290, 220) : rnd(95, 60); p.s.anchor.set(f.ax, foot); p.v = v; p.hold = nailed ? 0.05 : rnd(0.3, 0.14); p.time = nailed ? 0.32 : 0.46; p.way = dx < 0 ? -1 : 1; p.vx = dx * push; p.vy = dy * push; p.spurt = 0.7; p.len = 36;
+    const nailed = end === 'pierce', p = this.piece(f.texture, f.scale, 'film', x, y), push = nailed ? rnd(290, 220) : rnd(95, 60); p.s.anchor.set(f.ax, foot); p.v = v; p.hold = nailed ? 0.05 : rnd(0.3, 0.14); p.time = nailed ? 0.32 : 0.46; p.way = dx < 0 ? -1 : 1; p.vx = dx * push; p.vy = dy * push; p.spurt = 0.7; p.len = 36; this.cast(p, v, nailed)
     this.spray(x, y, 38, dx, dy, nailed ? 16 : 13, nailed ? 210 : 170); this.mist(x, y, 38, nailed ? 46 : 38); this.bit('meat', x, y, 38, rnd(11, 7), dx, dy, 170, baked)
     if (nailed) { const q = new Sprite(this.bits[BITS.harpoon[0]]); q.anchor.set(0.62, 0.5); q.scale.set(1); q.rotation = Math.atan2(dy * K, dx); this.actors.addChild(q); p.cap = q; p.key = 'harpoon' }
   }
@@ -122,6 +126,28 @@ export class Gore {
     this.stains.step(dt); if (dt <= 0) return
     for (let i = this.pieces.length - 1; i >= 0; i--) if (this.move(this.pieces[i], dt)) { const p = this.pieces[i]; this.pieces.splice(i, 1); this.lay(p) }
   }
+  /** Chooses a keyed death among those of this person, if its pictures are loaded: a harpoon throws him on his back whenever he can. */
+  private cast(p: Piece, v: Victim, back: boolean) {
+    const all = v.film?.deaths; if (!all) return; const c = v.army === 1 ? 'teal' : 'red', own = (v.film!.who?.[v.person] ?? Object.keys(all)).filter(d => all[d] && this.sheets.has(`${v.id}-${d}-${c}`)); if (!own.length) return
+    const d = back ? own.reduce((a, b) => (all[b].push > all[a].push ? b : a)) : any(own), f = all[d]; p.film = f; p.name = `${v.id}-${d}-${c}`; p.hold = 0; p.time = f.t.reduce((a, b) => a + b, 0); p.vx *= f.push; p.vy *= f.push; this.play(p)
+  }
+  /** A big one goes down, picture by picture; `boom` when it bursts, `done` when it lies there. Returns false if its fall is not baked or not loaded. */
+  topple(v: Victim, boom: () => void, done: (stays: Sprite | null) => void): boolean {
+    const f = v.film?.chute, set = `${v.id}-chute-${v.army === 1 ? 'teal' : 'red'}`; if (!f || !this.sheets.has(set)) return false
+    const p = this.piece(v.f.texture, v.f.scale, 'film', v.x, v.y); p.v = v; p.name = set; p.film = { t: f.t, at: [0, 0], push: 0, down: 99 }; p.done = done
+    let u = 0; for (let k = 0; k < (f.boom ?? f.t.length); k++) u += f.t[k] ?? 0; this.fx.later(u, boom); this.play(p); return true
+  }
+  /** Shows the picture of the moment; true when only the last is left. */
+  private play(p: Piece): boolean {
+    const v = p.v!, { t, down } = p.film!, eight = this.sheets.eight(p.name); let k = 0, u = p.age; while (k < t.length && u >= t[k]) u -= t[k++]
+    const f = this.sheets.frame(`${p.name}/${String(v.person * (t.length + 1) + k).padStart(2, '0')}-${String(eight ? Math.round(v.head / 2) % 8 : v.head).padStart(2, '0')}`), s = p.s
+    if (f && (s.texture !== f.texture || !p.age)) { s.texture = f.texture; s.anchor.set(f.ax, f.ay + (v.mid * LIFT) / f.scale / f.texture.frame.height); p.scale = f.scale }
+    if (k >= down && p.spurt) { p.spurt = 0; const [x, y] = this.where(p); this.mover.puff(x, y + 3, 2, 40, 0.8, 0.5, 0, -8); this.stain(x, y, rnd(16, 10), rnd(TAU), rnd(1.8, 1)) }
+    return k >= t.length
+  }
+  /** Where the wound of a body on the ground is. */
+  private where(p: Piece): [number, number] { const [f, l] = p.film!.at, a = ((Math.round(p.v!.head / 2) % 8) / 8) * TAU, c = Math.cos(a), s = -Math.sin(a); return [p.x + c * f + s * l, p.y + s * f - c * l] }
+  private bleed(p: Piece) { const [x, y] = this.where(p); this.pool(x, y, 48) }
   /** Moves a piece; true when it has come to rest. */
   private move(p: Piece, dt: number): boolean {
     p.age += dt; const { s } = p; let done = false, squash = 1, sway = 0
@@ -138,11 +164,12 @@ export class Gore {
         p.next = 0.05; const beat = Math.max(0, Math.sin(p.age * 17)) * Math.exp(-p.age * 1.1); if (beat > 0.25) { const L = p.len * Math.cos(p.rot), X = p.x + Math.sin(p.rot) * p.len; this.mover.drops(X, p.y, L, Math.ceil(3 * p.spurt), rnd(0.35, -0.35), 0, 70 + 130 * beat * p.spurt); if (Math.random() < 0.5) this.fx.later(0.35, () => this.stain(X + rnd(26, -26), p.y + rnd(18, -18), rnd(6, 2.5))) }
       }
       if (p.mode === 'stand') { sway = k > 0 ? 0 : 0.07 * Math.sin(p.age * 21) * Math.min(1, p.age * 6); p.rot = p.way * 1.5 * k * k * k; squash = 1 - 0.18 * k; done = k >= 1; if (done && p.half >= 0) { const X = p.x + p.way * p.up * 0.8; this.down(p, p.dir); p.x = X; squash = 1 } }
+      else if (p.film) done = this.play(p)
       else if (p.mode === 'film') {
         const v = p.v!; { const f = !v.falls ? null : this.sheets.frame(`${v.chute}/${String(v.person * v.falls + Math.min(v.falls - 1, Math.floor(k * v.falls))).padStart(2, '0')}-${String(v.head).padStart(2, '0')}`); if (f && s.texture !== f.texture) { s.texture = f.texture; s.anchor.set(f.ax, f.ay + (v.mid * LIFT) / f.scale / f.texture.frame.height); p.scale = f.scale } if (!f) { p.rot = p.way * 1.45 * k * k; squash = 1 - 0.2 * k } } // its falling pictures may not be loaded yet
         sway = p.way * 0.3 * Math.exp(-p.age * 9) * Math.min(1, p.age * 40); done = k >= 1
       } else done = this.blaze(p, dt)
-      if (done) { for (let i = 0; i < 3; i++) this.mover.puff(p.x + p.way * i * 16, p.y + 3, 2, 36, 0.8, 0.45, p.way * 16, -8); if (p.mode !== 'run') this.pool(p.x + Math.sin(p.rot) * p.len * 0.8, p.y, p.mode === 'stand' ? 44 : 48) }
+      if (done) { for (let i = 0; i < 3; i++) this.mover.puff(p.x + p.way * i * 16, p.y + 3, 2, 36, 0.8, 0.45, p.way * 16, -8); if (p.done) return true; if (p.film) this.bleed(p); else if (p.mode !== 'run') this.pool(p.x + Math.sin(p.rot) * p.len * 0.8, p.y, p.mode === 'stand' ? 44 : 48) }
     }
     s.position.set(p.x, p.y * K - p.h); s.rotation = p.rot + sway; s.scale.set(p.scale, p.scale * squash); s.zIndex = p.y
     const c = p.cap; if (c) { const a = p.rot + sway; c.zIndex = p.y + 0.02; if (p.key === 'harpoon') { c.position.set(p.x, p.y * K - 34 * (1 - Math.min(1, p.age / 0.4) * 0.8)); if (p.age > 0.1) c.rotation += (0.9 * p.way + (p.way < 0 ? Math.PI : 0) - c.rotation) * Math.min(1, dt * 3) } else { c.position.set(p.x + Math.sin(a) * p.len, p.y * K - p.h - Math.cos(a) * p.len * squash); c.rotation = a } }
@@ -162,7 +189,7 @@ export class Gore {
   }
   /** What has come to rest joins the ground. */
   private lay(p: Piece) {
-    const s = p.s; if (s.destroyed) return; s.removeFromParent(); s.tint = p.mode === 'run' ? 0x2a201e : 0xc8b4ac; s.zIndex = 0; this.fx.keep(s)
+    const s = p.s; if (s.destroyed) return; if (p.done && !p.v?.film?.chute?.stays) { p.done(null); s.destroy(); return } s.removeFromParent(); s.tint = p.mode === 'run' ? 0x2a201e : 0xc8b4ac; s.zIndex = 0; this.fx.keep(s); p.done?.(s)
     if (p.cap && !p.cap.destroyed) { p.cap.removeFromParent(); this.fx.keep(p.cap) }
   }
 }

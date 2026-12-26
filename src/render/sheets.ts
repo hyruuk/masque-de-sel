@@ -19,7 +19,7 @@ interface Job { url: string; sets: string[]; old: boolean; crop?: number[]; want
 /** Until a model exists, or while it is on its way, its closest kin stands in. */
 const KIN: Record<string, string> = { fossoyeuse: 'pelerin', veuve: 'harponneur', harponneur: 'pelerin', brulesel: 'carene', corne: 'carene', bombarde: 'carene', penitent: 'carene', ossuaire: 'carene', carene: 'skiff', racleuse: 'skiff', goeland: 'skiff', chantier: 'saline', forge: 'dortoir', reliquaire: 'condenseur' }
 /** Needed by the first minutes of any game, with the buildings and the ground's furniture. The rest comes behind, in this order. */
-const FIRST = ['pelerin-red', 'harponneur-red', 'skiff-red', 'racleuse-red'], THEN = [/^(pelerin|harponneur)-teal/, /^(skiff|racleuse)-teal/, /-(tir|repos|racle)-/, /-chute-/, /^carene/]
+const FIRST = ['pelerin-red', 'harponneur-red', 'skiff-red', 'racleuse-red'], THEN = [/^(pelerin|harponneur)-teal/, /^(skiff|racleuse)-teal/, /-(tir|repos|racle)-/, /-(chute|ventre|poitrine|gorge|mort[a-z]*)-/, /^carene/]
 const PLAIN: Look = { mid: 0.6, walk: 1, pace: 9, heads: 16, scale: 1, top: 2.4, guns: [[0.8, 0, 1]], remains: 'epave-leger' }
 
 /** Lets the page answer the mouse between two sheets: the menus are in use meanwhile. One at a time. */
@@ -99,6 +99,9 @@ const far = this.jobs.filter(q => q.state === 'far'), j = far.find(q => q.wanted
   /** Name of a random frame of a set: the dead never lie twice the same way. */
   any(set: string) { let l = this.names.get(set); if (!l) { l = [...this.frames.keys()].filter(k => k.startsWith(`${set}/`)).map(k => k.slice(set.length + 1)); this.names.set(set, l) } return l[Math.floor(Math.random() * l.length)] ?? '00-00' }
   has(set: string) { if (this.sets.has(set)) return true; const j = this.of.get(set); if (j && !j.wanted) { j.wanted = true; this.next() } return false }
+  /** True for a set in 8 headings instead of 16. */
+  eight(set: string): boolean { let r = this.eights.get(set); if (r === undefined) { if (!this.sets.has(set)) return false; r = true; for (const k of this.frames.keys()) if (k.endsWith('-15') && k.startsWith(`${set}/`)) { r = false; break } this.eights.set(set, r) } return r }
+  private readonly eights = new Map<string, boolean>()
   frame(key: string): Frame | undefined { return this.frames.get(key) }
   /** Sheet name for a definition in an army's colours, or of its closest kin, or ''. */
   sheet(id: string, army: number): string {

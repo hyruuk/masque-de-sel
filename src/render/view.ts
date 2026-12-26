@@ -9,9 +9,9 @@ import { canvas, makeFx, type FxArt } from './fxart.ts'
 import { Ground, mini } from './ground.ts'
 import { MAPS } from '../sim/maps.ts'
 import { REMAINS, type Look } from './looks.ts'
-import { Motion, Mover, pose } from './motion.ts'
+import { Motion, Mover, person, pose } from './motion.ts'
 import { Crowd, Crowds } from './crowd.ts'
-import { type End, ending, Gore } from './gore.ts'
+import { deaths, type End, ending, Gore } from './gore.ts'
 import { MOODS, Post } from './post.ts'
 import { K, LIFT, PPU, type Frame, type Sheets } from './sheets.ts'
 
@@ -86,7 +86,7 @@ export class WorldView {
 
   // Effects
   private shot(f: SimEvent) {
-    const d = DEFS[f.def], id = d.id, v = this.units.get(f.id), look = this.sheets.look(id), guns = (v && this.sim!.entities.get(f.id)?.deployed && look.deployedGuns) || look.guns, [gr, gl, gz0] = guns[(v ? v.shots++ : 0) % (guns.length || 1)] ?? [0.8, 0, 1], gz = gz0 + (d.air && this.sheets.borrowed(id) ? 3 : 0), a = Math.atan2(f.ty - f.y, f.tx - f.x), m = v?.m && v.body.visible && !v.m.fresh ? v.m : null, x = (m ? m.x : f.x) + (Math.cos(a) * gr + Math.sin(a) * gl) * PPU, y = (m ? m.y : f.y) + (Math.sin(a) * gr - Math.cos(a) * gl) * PPU, heavy = (d.weapon?.splash ?? 0) > 0, sa = Math.atan2((f.ty - y) * K + gz * LIFT, f.tx - x)
+    const d = DEFS[f.def], id = d.id, v = this.units.get(f.id), look = this.sheets.look(id), guns = (v && this.sim!.entities.get(f.id)?.deployed && look.deployedGuns) || (look.muzzle && [look.muzzle[f.army === 1 ? 1 : 0]]) || look.guns, [gr, gl, gz0] = guns[(v ? v.shots++ : 0) % (guns.length || 1)] ?? [0.8, 0, 1], gz = gz0 + (d.air && this.sheets.borrowed(id) ? 3 : 0), a = Math.atan2(f.ty - f.y, f.tx - f.x), m = v?.m && v.body.visible && !v.m.fresh ? v.m : null, x = (m ? m.x : f.x) + (Math.cos(a) * gr + Math.sin(a) * gl) * PPU, y = (m ? m.y : f.y) + (Math.sin(a) * gr - Math.cos(a) * gl) * PPU, heavy = (d.weapon?.splash ?? 0) > 0, sa = Math.atan2((f.ty - y) * K + gz * LIFT, f.tx - x)
     if (m) this.mover.recoil(m, Math.cos(a), Math.sin(a), id === 'penitent' ? -1.6 : id === 'brulesel' ? 0.12 : Math.min(1.5, 0.25 + (d.weapon?.damage ?? 0) / 62))
     if (id === 'brulesel') { this.fx.jet(x, y, gz, f.tx, f.ty * K - 0.3 * LIFT); return }
     this.fx.muzzle(x, y, gz, sa, heavy, id === 'corne' ? 0x9fe8ff : undefined)
@@ -136,16 +136,21 @@ export class WorldView {
       best = worth; end = e; const far = e === 'blast' && r > 6; dx = m.x - (far ? q.x : q.tx); dy = m.y - (far ? q.y : q.ty); near = Math.max(0.3, 1 - r / (w.splash + 60))
     }
     const l = Math.hypot(dx, dy) || 1, chute = `${id}-chute-${f.army === 1 ? 'teal' : 'red'}`
-    this.gore.die({ set, chute, falls: this.sheets.has(chute) ? v.look.poses?.chute ?? 0 : 0, person, walk, head: m.head, f: g, mid: v.look.mid, x: m.x, y: m.y }, end, dx / l, dy / l, near)
+    this.gore.die({ set, chute, falls: this.sheets.has(chute) ? v.look.poses?.chute ?? 0 : 0, person, walk, head: m.head, f: g, mid: v.look.mid, x: m.x, y: m.y, id, army: f.army, film: v.look.film }, end, dx / l, dy / l, near)
   }
-  private person(id: number, kinds: number) { return (Math.imul(id, 0x9e3779b1) >>> 20) % kinds }
+  private person(id: number, kinds: number) { return person(id, kinds) }
   private death(f: SimEvent) {
     const d = DEFS[f.def], v = this.units.get(f.id)
     if (!(v ? v.seen : true) || !this.lit(f.x, f.y)) return
     if (d.kind === 'building') { this.collapse(f, v); return }
     if (d.radius < 30 && v?.m && v.body.visible) { this.fell(f, v); return }
     if (d.radius < 30) { this.fx.decal(this.art.bloods[Math.floor(Math.random() * 2)], f.x, f.y, 34 + Math.random() * 16, 0.9); this.remains('mort', f, 0xe0d2c8); return }
-    this.fx.burst(f.x, f.y, d.id === 'ossuaire' ? 2 : 1.25); this.fx.shake = Math.max(this.fx.shake, 9); this.remains(this.sheets.look(d.id).remains, f, 0xc0b0a8)
+    const g = v?.f, look = v?.look, m = v?.m; if (g && m && look?.film?.chute && v.body.visible && this.gore.topple({ set: '', chute: '', falls: 0, person: this.person(f.id, look.kinds ?? 1), walk: look.walk, head: m.head, f: g, mid: look.mid, x: m.x, y: m.y, id: d.id, army: f.army, film: look.film }, () => this.burst(f), s => { if (s) this.wreckage.push({ s, x: f.x, y: f.y, t: this.time }); else this.remains(look.remains, f, 0xc0b0a8) })) return
+    this.burst(f); this.remains(this.sheets.look(d.id).remains, f, 0xc0b0a8)
+  }
+  /** A machine blows up. */
+  private burst(f: SimEvent) {
+    const d = DEFS[f.def]; this.fx.burst(f.x, f.y, d.id === 'ossuaire' ? 2 : 1.25); this.fx.shake = Math.max(this.fx.shake, 9)
     const big = d.id === 'ossuaire' ? 1.7 : 1; this.fx.leave(f.x - 10, f.y - 20, (54 + Math.random() * 26) * big, 11 + Math.random() * 7); this.fx.leave(f.x + (Math.random() * 90 - 45) * big, f.y + (8 + Math.random() * 18) * big, 24 + Math.random() * 14, 6 + Math.random() * 6)
   }
   private remains(kind: string, f: SimEvent, tint: number) {
@@ -211,7 +216,7 @@ export class WorldView {
   }
 
   private make(e: Entity): Actor {
-    { const id = DEFS[e.def].id; if (this.sheets.look(id).poses?.chute) this.sheets.has(`${id}-chute-${e.army === 1 ? 'teal' : 'red'}`) ; if (DEFS[e.def].armor === 'chair') this.sheets.has(`morceaux-${e.army === 1 ? 'teal' : 'red'}`) } // asked for now, so that the first to die does not wait for its pictures
+    { const id = DEFS[e.def].id; const l = this.sheets.look(id), c = e.army === 1 ? 'teal' : 'red'; if (l.poses?.chute || l.film?.chute || l.film?.deaths) this.sheets.has(`${id}-chute-${c}`); for (const s of deaths(id, e.army, l.film)) this.sheets.has(s); if (l.film?.deaths) this.sheets.has(`${id}-morceaux-${c}`); if (DEFS[e.def].armor === 'chair') this.sheets.has(`morceaux-${e.army === 1 ? 'teal' : 'red'}`) } // asked for now, so that the first to die does not wait for its pictures
     const d = DEFS[e.def], body = new Sprite(), shade = new Sprite(); this.actors.addChild(body); this.shades.addChild(shade);
     const unit = d.kind === 'unit', wide = d.radius < 30 ? 2.9 : 3.1, foot = unit && !d.air ? new Sprite(this.art.contact) : null; if (foot) { foot.anchor.set(0.5); foot.scale.set((d.radius * wide) / 64, (d.radius * wide * K) / 64); this.shades.addChild(foot) }
     const m = unit ? new Motion(e.id, e.def) : null, legs = m && ['pelerin', 'harponneur', 'fossoyeuse', 'veuve', 'penitent', 'ossuaire'].includes(d.id) ? new Sprite() : null; if (legs) this.actors.addChild(legs)
@@ -250,7 +255,7 @@ export class WorldView {
     const up = m ? 1 : e.built / 1000, f1 = Math.max(0, e.hp / d.hp); let x = gx, y = gy
     if (m) {
       m.dig = e.order === 'harvest' && !m.walking && d.traits.includes('harvest') && Math.hypot(e.x - e.px, e.y - e.py) < 60 ? 1 : 0
-      const aiming = e.target >= 0 && !m.walking; this.mover.advance(m, v.look, gx + v.ox, gy + v.oy, (e.facing / 65536) * TAU, dt, aiming, seen); x = m.x; y = m.y; this.wear(e, v, m, aiming, z)
+      const aiming = e.target >= 0 && !m.walking; this.mover.advance(m, v.look, gx + v.ox, gy + v.oy, (e.facing / 65536) * TAU, dt, aiming, seen, e.army); x = m.x; y = m.y; this.wear(e, v, m, aiming, z)
     } else this.raise(e, v, x, y, up)
     v.body.zIndex = d.air ? y + 20000 : y; v.body.alpha = v.alpha * (e.hidden ? 0.45 : 1); v.shade.alpha = v.alpha * up * (d.air ? 0.6 : 1); v.body.tint = e.revenant ? 0x86a4ff : !foot && f1 < 0.5 ? (f1 < 0.25 ? 0xa8948c : 0xc8b6ae) : 0xffffff; if (e.revenant) { v.body.alpha *= 0.62; v.shade.alpha *= 0.3; if (Math.random() < dt * 5) this.fx.puff(x, y, 0.7, 44, 1.4, 0xcfe0ff, 0.55, Math.random() * 30 - 15, 34) }
     if (!m && v.look.parts && up >= 1) this.turn(v, e.army, y)
@@ -277,13 +282,13 @@ export class WorldView {
   }
   /** Picks and places the picture of a unit. Names are made only when the picture changes. */
   private wear(e: Entity, v: Actor, m: Motion, aiming: boolean, z: number) {
-    const { look } = v, deep = e.deployed && !!look.deployed && this.sheets.has(`${look.deployed}-red`), p = deep ? null : pose(this.sheets, m, look, e.army, aiming, this.time), walk = look.walk || 1
-    const k = p ? p.k : m.gait ? (m.step >= 0 ? m.step : look.stride ? Math.round(walk / 4) : 0) : walk > 1 ? Math.floor(m.phase) % walk : 0, code = ((p ? p.set.length * 8 + p.n : 0) * 2 + +deep) * 4096 + k * 32 + m.head + (e.army === 1 ? 0.5 : 0)
+    const { look } = v, deep = e.deployed && !!look.deployed && this.sheets.has(`${look.deployed}-red`), p = pose(this.sheets, m, look, e.army, aiming, this.time, deep ? look.deployed! : m.def.id), walk = look.walk || 1
+    const k = p ? p.k : m.gait ? (m.step >= 0 ? m.step : look.stride ? Math.round(walk / 4) : 0) : walk > 1 ? Math.floor(m.phase) % walk : 0, code = ((p ? p.set.length * 64 + p.n : 0) * 2 + +deep) * 4096 + k * 32 + m.head + (e.army === 1 ? 0.5 : 0)
     if (code !== v.code) {
-      const set = p ? p.set : this.sheets.sheet(deep ? look.deployed! : m.def.id, e.army), hd = String(m.head).padStart(2, '0'), at = (n: number) => `${String(n).padStart(2, '0')}-${hd}`, who = this.person(e.id, look.kinds ?? 1), own = at(who * (p ? p.n : walk) + k), base = this.sheets.sheet(m.def.id, e.army)
-      v.code = code; v.key = `${set}/${own}`; let f = this.sheets.frame(v.key); if (!f) { v.key = `${set}/${at(k)}`; f = this.sheets.frame(v.key) } if (!f) { v.key = `${set}/${at(0)}`; f = this.sheets.frame(v.key) } if (!f) { v.key = `${base}/${at(0)}`; f = this.sheets.frame(v.key) ?? this.sheets.frame(`${base}/00-00`) }
+      const set = p ? p.set : this.sheets.sheet(deep ? look.deployed! : m.def.id, e.army), hd = String(m.head).padStart(2, '0'), h2 = String(Math.round(m.head / 2) % 8).padStart(2, '0'), at = (n: number, half = false) => `${String(n).padStart(2, '0')}-${half ? h2 : hd}`, who = this.person(e.id, look.kinds ?? 1), half = !!p && this.sheets.eight(set), own = at(who * (p ? p.n : walk) + k, half), base = this.sheets.sheet(m.def.id, e.army)
+      v.code = code; v.key = `${set}/${own}`; let f = this.sheets.frame(v.key); if (!f) { v.key = `${set}/${at(k, half)}`; f = this.sheets.frame(v.key) } if (!f) { v.key = `${set}/${at(0, half)}`; f = this.sheets.frame(v.key) } if (!f) { v.key = `${base}/${at(0)}`; f = this.sheets.frame(v.key) ?? this.sheets.frame(`${base}/00-00`) }
       if (!f) { v.body.texture = Texture.WHITE; v.body.anchor.set(0.5, 0.8); v.body.width = v.body.height = m.def.radius * 1.6; v.f = null; v.body.position.set(m.x, m.y * K); return }
-      v.f = f; this.dress(v.body, f); const s = this.sheets.frame(`${set}-ombre/${own}`) ?? this.sheets.frame(`${set}-ombre/${at(k)}`) ?? this.sheets.frame(`${set}-ombre/${at(0)}`) ?? this.sheets.frame(`${base}-ombre/${at(0)}`); if (s) this.dress(v.shade, s); else v.shade.texture = Texture.EMPTY
+      v.f = f; this.dress(v.body, f); const s = this.sheets.frame(`${set}-ombre/${own}`) ?? this.sheets.frame(`${set}-ombre/${at(k, half)}`) ?? this.sheets.frame(`${set}-ombre/${at(0, half)}`) ?? this.sheets.frame(`${base}-ombre/${at(0)}`); if (s) this.dress(v.shade, s); else v.shade.texture = Texture.EMPTY
     }
     const f = v.f; if (!f) { v.body.position.set(m.x, m.y * K); return }
     if (v.legs) { const on = this.mover.figure(m, v.key, f, look.mid, v.body, v.legs, v.shade, m.def.radius < 30 ? 0.95 + ((e.id * 41) % 13) / 100 : 1); v.legs.visible = on; if (on) return; v.body.anchor.set(f.ax, f.ay); v.body.texture = f.texture }
