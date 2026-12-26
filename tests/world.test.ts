@@ -314,6 +314,12 @@ test('settle: the Arche drives there, unfolds in five seconds, and a whole Compt
   assert.ok(!w.entities.has(a)); assert.equal(b.built, 1000); assert.equal(b.hp, DEFS[D.comptoir].hp); assert.ok(seen.some(e => e.kind === 'built' && e.id === b.id)); assert.ok(!seen.some(e => e.kind === 'death')); assert.equal(w.players[0].losses, 0)
   w.step(); assert.equal(w.players[0].made, DEFS[D.comptoir].power); run(w, 60); sound(w); assert.equal(w.winner, -1)
 })
+test('settle: the Arche turns east on the spot before it unfolds, and can still be called away while it turns', () => {
+  const w = field(), a = w.spawn(D.arche, 0, c(18), c(30)); w.spawn(D.skiff, 0, c(8), c(24)); w.step(); w.step(); say(w, 0, { kind: 'settle', units: [a], x: c(9.5), y: c(30) }); const e = w.entities.get(a)!; let turned = 0, last = -1
+  for (let n = 0; n < 900 && !e.unfold; n++) { w.step(); if (far(w, a, 9.5, 30) < 1) { if (last >= 0 && e.facing !== last) turned++; last = e.facing } }
+  assert.ok(e.unfold! > 0 && turned > 15, `turned for ${turned} ticks`); assert.equal(e.facing, 0); run(w, 50, () => assert.equal(e.facing, 0)); run(w, 60); assert.equal(mine(w, D.comptoir).length, 1)
+  const v = field(), b = v.spawn(D.arche, 0, c(18), c(30)); v.spawn(D.skiff, 0, c(8), c(24)); v.step(); v.step(); say(v, 0, { kind: 'settle', units: [b], x: c(9.5), y: c(30) }); const u = v.entities.get(b)! as unknown as { halt: number; unfold: number }; for (let n = 0; n < 900 && !u.halt; n++) v.step(); assert.equal(u.unfold, 0); say(v, 0, { kind: 'move', units: [b], x: c(18), y: c(24) }); run(v, 400); assert.ok(far(v, b, 18, 24) < 0.5); assert.equal(mine(v, D.comptoir).length, 0)
+})
 test('settle: another order stops it on the way, none once it unfolds; a wounded Arche makes a wounded Comptoir; destroyed, it makes none', () => {
   const go = () => { const w = field(), a = w.spawn(D.arche, 0, c(10), c(30)); w.step(); w.step(); say(w, 0, { kind: 'settle', units: [a], x: c(13), y: c(30) }); return { w, a } }
   const x = go(); run(x.w, 20); assert.ok(x.w.entities.get(x.a)!.site); say(x.w, 0, { kind: 'move', units: [x.a], x: c(8), y: c(24) }); run(x.w, 500); assert.ok(far(x.w, x.a, 8, 24) < 0.5); assert.equal(mine(x.w, D.comptoir).length, 0)

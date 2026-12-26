@@ -32,7 +32,7 @@ export class Body implements Entity {
   foe: Body | null = null; chase: Body | null = null; repath = 0; ban = -1; banUntil = 0; lx = 0; ly = 0
   postX = 0; postY = 0; returns = 0; campX = 0; campY = 0 /* where it was told to stand; post: where it stands now, a little aside */; away = false; home = false
   ready = 0; loud = 0; stun = 0; rest = 0; setting = 0; want = false; alarm = 0
-  unfold = 0; site: { cx: number; cy: number } | null = null // an Arche on its way to become a Comptoir, or busy at it
+  unfold = 0; halt = 0 /* last tick it stood on its site, turning */; site: { cx: number; cy: number } | null = null // an Arche on its way to become a Comptoir, or busy at it
   phase = 0; dock = -1; vein = -1; told = false; hintX = -1; hintY = -1; timer = 0
 
   constructor(id: number, def: number, d: Def, army: Army, x: number, y: number) {

@@ -435,15 +435,18 @@ export class World implements Sim {
       if (!this.canPlace(u.army as Side, D.comptoir, s.cx, s.cy)) { const o = this.berthOf(u.army as Side, u, X, Y); if (o) this.sail(u, o); else this.clear(u); return true } // somebody built there meanwhile
       u.dead = true; const b = this.raise(D.comptoir, u.army, s.cx, s.cy, 1000); b.hp = Math.max(1, Math.round(b.d.hp * u.hp / u.d.hp)); this.emit('built', b); return true
     }
-    if (dx * dx + dy * dy > close * close) return false
+    if (!u.moving && u.halt) close = u.d.radius * 2 // it has stopped to turn: friends may jostle it a little
+    if (dx * dx + dy * dy > close * close) { if (!u.moving && u.halt) this.sail(u, s); return false }
     if (!this.canPlace(u.army as Side, D.comptoir, s.cx, s.cy, u)) { const o = this.berthOf(u.army as Side, u, X, Y); if (o) this.sail(u, o); else this.clear(u); return true }
-    u.unfold = R.unfold; u.moving = u.pend = false; u.list = []; this.emit('unfold', u, 0, X, Y, R.unfold); return true
+    // It turns east on the spot first: the pictures of the unfolding end on the Comptoir seen that way.
+    u.moving = u.pend = false; u.vx = u.vy = 0; u.halt = this.tick; if (this.turn(u, 0) > 0) return true
+    u.halt = 0; u.facing = 0; u.unfold = R.unfold; u.list = []; this.emit('unfold', u, 0, X, Y, R.unfold); return true
   }
   private clear(u: Body): void {
-    u.site = null; u.order = 'idle'; u.foe = u.chase = null; u.list = []; u.pend = u.moving = u.away = u.home = false; u.stall = u.atEnd = 0; u.campX = u.postX = u.x / FP; u.campY = u.postY = u.y / FP
+    u.site = null; u.halt = 0; u.order = 'idle'; u.foe = u.chase = null; u.list = []; u.pend = u.moving = u.away = u.home = false; u.stall = u.atEnd = 0; u.campX = u.postX = u.x / FP; u.campY = u.postY = u.y / FP
   }
   private begin(u: Body, t: Task): void {
-    u.site = null; u.order = t.kind === 'amove' && has(u.d, 'harvest') ? 'move' : t.kind; u.tx = t.x; u.ty = t.y; u.tway = t.way; u.pack = t.pack ?? null; u.crew = -1
+    u.site = null; u.halt = 0; u.order = t.kind === 'amove' && has(u.d, 'harvest') ? 'move' : t.kind; u.tx = t.x; u.ty = t.y; u.tway = t.way; u.pack = t.pack ?? null; u.crew = -1
     u.foe = u.chase = null; u.pend = true; u.away = u.home = false; u.stall = u.atEnd = u.slip = u.flank = 0; u.berth = null; u.think = 0; u.hasW = false; u.moving = false; u.returns = 0
     if (t.way && !this.nav.line(u.x / FP, u.y / FP, t.x, t.y, u.layer, u.size)) this.nav.field(t.way.key, u.layer, u.size, t.way.nodes) // asked for at once, so that it is ready when the unit starts
   }
