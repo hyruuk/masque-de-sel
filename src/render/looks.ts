@@ -92,7 +92,7 @@ export const LOOKS: Record<string, Look> = {
   harponneur: { mid: 0.5, walk: 12, pace: 9, heads: 16, poses: { tir: 3, repos: 2, chute: 3 }, stride: 90, kinds: 3, scale: 1, top: 1.7, guns: [[1.3, -0.25, 1.2]], remains: 'mort' },
   fossoyeuse: { mid: 0.5, walk: 4, pace: 6, heads: 16, scale: 1, top: 1.8, guns: [[0.6, 0.3, 0.9]], remains: 'mort' },
   veuve: { mid: 0.5, walk: 4, pace: 6, heads: 16, scale: 1, top: 2.1, guns: [[1.6, 0, 1.25]], remains: 'mort' },
-  arche: { mid: 1.5, walk: 8, pace: 0, heads: 16, stride: 57, film: { repos: { n: 6, still: [0, 0.5, 1, 0.5, 2, 0.7, 3, 0.9, 4, 0.5, 5, 0.5], every: 60, scenes: [] } }, scale: 1, top: 3.9, guns: [], remains: 'epave-lourd' },
+  arche: { mid: 1.5, walk: 1 /* 8 once its walk is baked */, pace: 0, heads: 16, stride: 57, film: { repos: { n: 6, still: [0, 0.5, 1, 0.5, 2, 0.7, 3, 0.9, 4, 0.5, 5, 0.5], every: 60, scenes: [] } }, scale: 1, top: 3.9, guns: [], remains: 'epave-lourd' },
   racleuse: { mid: 0.8, walk: 4, pace: 0, heads: 16, poses: { racle: 4 }, stride: 19, scale: 1, top: 2.2, guns: [], remains: 'epave-lourd' },
   skiff: { mid: 1, walk: 4, pace: 0, heads: 16, stride: 18, scale: 1, top: 3, guns: [[1.2, 0, 0.95]], remains: 'epave-leger' },
   brulesel: { mid: 0.8, walk: 4, pace: 0, heads: 16, stride: 18, scale: 1, top: 2, guns: [[1.7, 0, 0.75]], remains: 'epave-leger' },
