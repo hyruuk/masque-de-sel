@@ -1,11 +1,11 @@
-import { Container, Sprite, Texture, TextureSource, type WebGLRenderer } from 'pixi.js'
+import { CompressedSource, Container, Rectangle, Sprite, Texture, TextureSource, type WebGLRenderer } from 'pixi.js'
 import { CELL, type MapData } from '../sim/types.ts'
 import { K } from './sheets.ts'
-import { decode, type Pixels } from './decoder.ts'
+import { decode, PACKERS, type Pixels } from './decoder.ts'
 import { canvas, fbm } from './fxart.ts'
 
 const TILE = 1024, ROWS = 256, PATIENCE = 0, // ms the loading page may wait for the part of the map nobody sees yet: a late tile is only blurred
-  TILE_MB = (TILE * TILE * 4 * 4) / 3 / 1e6
+  TILE_MB = (TILE * TILE * 4 * 4) / 3 / 1e6 // plain; an eighth of that when packed
 interface Tile { q: number; r: number; x: number; y: number; w: number; h: number; state: 'far' | 'asked' | 'here' | 'on' | 'none'; bits: Pixels | null; row: number; s: Sprite | null; tries: number }
 const minis = new Map<string, Promise<HTMLImageElement | null>>()
 /** The whole ground of a map in one small picture, made by art3d/terrain.py with the tiles. Asked for at the start of the page, kept for good. */
@@ -27,10 +27,10 @@ export class Ground {
   /** The ground around the camera is there. */ readonly ready: Promise<void>
   /** Every tile the memory allows is there. For pictures. */ readonly whole: Promise<void>
   private tiles: Tile[] = []; private free: TextureSource[] = []; private flying = 0; private live = true; private open = false; private box: Box = { l: 0, r: 0, t: 0, b: 0 }; private aimed = false; private based = false; private last = 0; private since = 0;  private lead = { x: 0, y: 0 }
-  private readyNow!: () => void; private wholeNow!: () => void; private readonly cap: number; private readonly renderer: WebGLRenderer
+  private readyNow!: () => void; private wholeNow!: () => void; private cap = 0; private readonly renderer: WebGLRenderer; private packed = false; private mb = 0
   /** `room` = graphics memory the ground may take, in MB. */
-  constructor(readonly map: MapData, renderer: WebGLRenderer, room = 280) {
-    this.renderer = renderer; this.ready = new Promise(r => { this.readyNow = r }); this.whole = new Promise(r => { this.wholeNow = r }); this.cap = Math.max(12, Math.floor(room / TILE_MB))
+  constructor(readonly map: MapData, renderer: WebGLRenderer, private readonly room = 280) {
+    this.renderer = renderer; this.ready = new Promise(r => { this.readyNow = r }); this.whole = new Promise(r => { this.wholeNow = r }); this.budget(room, !!renderer.context.extensions.s3tc) // packed, the largest map (112 tiles) fits whole, and a scroll sends nothing
     const W = map.w * CELL, H = Math.round(map.h * CELL * K), [c, g] = canvas(map.w * 8, Math.round(map.h * 8 * K)); this.small = c; g.fillStyle = '#7d6154'; g.fillRect(0, 0, c.width, c.height)
     const back = new Sprite(Texture.from(c)); back.texture.source.autoGenerateMipmaps = true; back.texture.source.autoGarbageCollect = false; back.width = W; back.height = H; this.root.addChild(back)
     for (let r = 0; r * TILE < H; r++) for (let q = 0; q * TILE < W; q++) this.tiles.push({ q, r, x: q * TILE, y: r * TILE, w: Math.min(TILE, W - q * TILE), h: Math.min(TILE, H - r * TILE), state: 'far', bits: null, row: 0, s: null, tries: 0 })
@@ -38,6 +38,7 @@ export class Ground {
     void mini(map.id).then(i => { if (!this.live) return; if (i) { g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, c.width, c.height) } else this.paint(c, g); back.texture.source.update(); this.based = true; this.check() })
     setTimeout(() => this.check(), PATIENCE + 100) // until the first camera position is known, nothing is asked for: `aim` starts it
   }
+  private budget(room: number, packed: boolean) { this.packed = packed; this.mb = TILE_MB / (packed ? 8 : 1); this.cap = Math.max(12, Math.floor(room / this.mb)) }
   /** Painted stand-in, for a map whose small picture is missing. */
   private paint(c: HTMLCanvasElement, g: CanvasRenderingContext2D) {
     const { map } = this, n = fbm(256, 8, 5), img = g.createImageData(c.width, c.height), tone: Record<string, number[]> = { '.': [150, 116, 98], ',': [132, 100, 88], '#': [74, 54, 58], '~': [74, 18, 40] }
@@ -58,7 +59,7 @@ export class Ground {
   /** How far a tile is from the picture, in px; 0 = in it. `lead` looks ahead along the motion. */
   private far(t: Tile, ahead = true) { const b = this.box, x = ahead ? this.lead.x : 0, y = ahead ? this.lead.y : 0; return Math.max(0, t.x - b.r - Math.max(0, x), b.l + Math.min(0, x) - t.x - t.w) + Math.max(0, t.y - b.b - Math.max(0, y), b.t + Math.min(0, y) - t.y - t.h) }
   private order() {
-    while (this.flying < 3) {
+    while (this.flying < (this.packed ? PACKERS * 2 : 3)) { // packed: one in hand and one waiting for each worker
       let best: Tile | null = null, d = 1e9; for (const t of this.tiles) if (t.state === 'far') { const f = this.far(t); if (f < d) { d = f; best = t } }
       if (!best) break
       if (this.tiles.reduce((n, t) => n + +(t.state !== 'far' && t.state !== 'none'), 0) >= this.cap) { // full: the farthest tile leaves, if it is clearly farther
@@ -66,8 +67,9 @@ export class Ground {
         if (!out) break; this.drop(out)
       }
       const t = best; t.state = 'asked'; this.flying++
-      void decode(`sprites/${this.map.id}/${t.q}-${t.r}.webp`).then(bits => {
-        this.flying--; if (!this.live) { bits?.bits?.close(); return }
+      void decode(`sprites/${this.map.id}/${t.q}-${t.r}.webp`, this.packed ? { pack: TILE } : {}).then(bits => {
+        this.flying--; if (this.packed && bits && !bits.levels) this.budget(this.room, false) // no worker here: plain tiles, eight times the size
+        if (!this.live) { bits?.bits?.close(); return }
         if (!bits || bits.width !== t.w || Math.abs(bits.height - t.h) > 1) { bits?.bits?.close(); t.state = t.tries++ < 1 ? 'far' : 'none' } else { t.bits = bits; t.row = 0; t.state = 'here' }
         if (!this.open || performance.now() - this.last > 2500) { this.send(); this.order() } this.check() // behind the loading page, or when nobody draws, there is no frame to spare
       })
@@ -82,8 +84,13 @@ export class Ground {
   private next() { let t: Tile | null = null, d = 1e9; for (const q of this.tiles) if (q.state === 'here') { const f = this.far(q) - (q.row ? 1e6 : 0); if (f < d) { d = f; t = q } } return t }
   /** Gives a tile its texture. True when one had to be made. */
   private house(t: Tile): boolean {
-    if (t.s) return false; const { width, height } = t.bits!, i = this.free.findIndex(s => s.pixelWidth === width && s.pixelHeight === height), source = i < 0 ? new TextureSource({ width, height, autoGenerateMipmaps: true, alphaMode: 'no-premultiply-alpha', scaleMode: 'linear', autoGarbageCollect: false }) : this.free.splice(i, 1)[0]
+    if (t.s) return false; if (t.bits!.levels) return this.lay(t); const { width, height } = t.bits!, i = this.free.findIndex(s => s.pixelWidth === width && s.pixelHeight === height), source = i < 0 ? new TextureSource({ width, height, autoGenerateMipmaps: true, alphaMode: 'no-premultiply-alpha', scaleMode: 'linear', autoGarbageCollect: false }) : this.free.splice(i, 1)[0]
     t.s = new Sprite(new Texture({ source })); t.s.position.set(t.x, t.y); t.s.visible = false; this.root.addChild(t.s); this.renderer.texture.initSource(source); return i < 0
+  }
+  /** A packed tile goes to the card in one piece, smaller versions included: 0.7 MB, less than a slice of a plain one. */
+  private lay(t: Tile): boolean {
+    const p = t.bits!, source = new CompressedSource({ format: 'bc1-rgba-unorm', resource: p.levels!, width: TILE, height: TILE, alphaMode: 'no-premultiply-alpha', scaleMode: 'linear', autoGarbageCollect: false } as ConstructorParameters<typeof CompressedSource>[0])
+    t.s = new Sprite(new Texture({ source, frame: new Rectangle(0, 0, p.width, p.height) })); t.s.position.set(t.x, t.y); t.s.visible = false; this.root.addChild(t.s); this.renderer.texture.initSource(source); t.bits = null; t.state = 'on'; return true
   }
   /** Copies the next `rows` rows of a tile. The last ones make its smaller versions and show it. */
   private copy(t: Tile, rows: number) {
@@ -93,11 +100,11 @@ export class Ground {
     if ((t.row += n) >= p.height) { t.s!.texture.source.updateMipmaps(); p.bits?.close(); t.bits = null; t.state = 'on' }
   }
   /** Every decoded tile at once. */
-  private send() { for (let t = this.next(); t; t = this.next()) { this.house(t); this.copy(t, 1e6) } }
+  private send() { for (let t = this.next(); t; t = this.next()) { this.house(t); if (t.bits) this.copy(t, 1e6) } }
   /** One slice of one tile, for a frame in play. */
-  private pour() { const t = this.next(); if (!t || this.house(t)) return; this.copy(t, ROWS); this.check() }
-  private drop(t: Tile) { const s = t.s!; this.free.push(s.texture.source); if (this.free.length > 2) this.free.shift()!.destroy(); s.texture.destroy(false); s.destroy(); t.s = null; t.state = 'far'; t.tries = 0 }
+  private pour() { const t = this.next(); if (!t) return; if (!this.house(t)) this.copy(t, ROWS); this.check() }
+  private drop(t: Tile) { const s = t.s!; if (s.texture.source instanceof CompressedSource) s.texture.source.destroy(); else { this.free.push(s.texture.source); if (this.free.length > 2) this.free.shift()!.destroy() } s.texture.destroy(false); s.destroy(); t.s = null; t.state = 'far'; t.tries = 0 }
   /** For measurements: tiles on the card and their size in MB. */
-  get held() { const n = this.tiles.reduce((q, t) => q + +!!t.s, 0) + this.free.length; return { tiles: n, of: this.tiles.length, MB: Math.round(n * TILE_MB) } }
+  get held() { const n = this.tiles.reduce((q, t) => q + +!!t.s, 0) + this.free.length; return { tiles: n, of: this.tiles.length, MB: Math.round(n * this.mb) } }
   destroy() { this.live = false; for (const t of this.tiles) t.bits?.bits?.close(); for (const s of this.free) s.destroy(); this.root.destroy({ children: true, texture: true, textureSource: true }); this.readyNow(); this.wholeNow() }
 }
