@@ -47,7 +47,7 @@ function bake(name: string, s: Spec, hiss: AudioBuffer): Promise<AudioBuffer[]> 
 /** Replaces the quick recipes by the layered effects of tools/bruits.py once they are here; without them the recipes simply stay. */
 async function taped(bank: Map<string, AudioBuffer[]>) {
   try {
-    const f = await fetch('audio/bruits.m4a'); if (!f.ok) return
+    const f = await fetch(`audio/bruits.m4a?v=${Object.values(TAPES as unknown as Record<string, [number, number][]>).flat().reduce((h, t) => (h * 31 + Math.round(t[0] * 1e5)) % 1e9, 7)}`) /* the table and the file must be of the same day */; if (!f.ok) return
     const all = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await f.arrayBuffer()), d = all.getChannelData(0); let k = 0; for (let i = 1; i < RATE * 0.35; i++) if (Math.abs(d[i]) > Math.abs(d[k])) k = i // the lone click before the first sound
     for (const [name, takes] of Object.entries(TAPES as unknown as Record<string, [number, number][]>)) {
       const s = SOUNDS[name]; if (!s) continue

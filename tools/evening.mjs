@@ -6,7 +6,7 @@ import { mkdirSync } from 'node:fs'
 const { OUT = 'dist', SHOTS = 'captures/soiree' } = process.env, RUSH = +(process.env.RUSH ?? 5), MAX = +(process.env.MAX ?? 25), SEED = +(process.env.SEED ?? 7), nap = ms => new Promise(r => setTimeout(r, ms))
 mkdirSync(SHOTS, { recursive: true })
 const server = await preview({ preview: { port: 0 }, build: { outDir: OUT } }), url = server.resolvedUrls.local[0]
-const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', protocolTimeout: 60000, args: ['--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=gl-egl', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] })
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', protocolTimeout: 60000, args: ['--disable-audio-output', '--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=gl-egl', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] })
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 /** What a person sees: own things, enemies in sight, the bar and the words. */

@@ -5,7 +5,7 @@
 // a foot that does not slide and a body that does not jump.
 // Hulls. One picture, bent a little each frame: nose up when it starts, down when it brakes, over the dunes, back when it fires, and turned by what is
 // missing between two of the sixteen headings.
-import { Container, Rectangle, Sprite, Texture } from 'pixi.js'
+import { Rectangle, Sprite, Texture } from 'pixi.js'
 import { DEFS } from '../sim/defs.ts'
 import type { Def } from '../sim/types.ts'
 import type { FxArt } from './fxart.ts'
@@ -13,7 +13,7 @@ import type { Look } from './looks.ts'
 import { K, LIFT, PPU, type Frame, type Sheets } from './sheets.ts'
 import { flecks, Mark, prints, Swarm } from './swarm.ts'
 
-const TAU = Math.PI * 2, HEADS = 16, SLOPE = LIFT / PPU, DUST = 0xf2dcc6, SALT = 0xe6fff9, BLOOD = 0x7a0c12
+const TAU = Math.PI * 2, HEADS = 16, SLOPE = LIFT / PPU, DUST = 0xf2dcc6, SALT = 0xe6fff9, BLOOD = 0x5e080d
 const clamp = (v: number, m: number) => Math.max(-m, Math.min(m, v))
 /** A repeatable number 0..1 for a unit: k tells which of its habits. */
 const habit = (id: number, k: number) => ((Math.imul(id * 31 + k * 17 + 7, 0x9e3779b1) >>> 8) & 0xffff) / 65536
@@ -71,18 +71,16 @@ export class Motion {
 
 /** Half pictures of a figure, cut at the hip. */
 interface Halves { top: Texture; legs: Texture; topY: number; hip: number; f: Frame }
-interface Fallen { s: Sprite; blob: Sprite; on: boolean; x: number; y: number; h: number; vx: number; vy: number; vh: number; spin: number; age: number; thrown: boolean; way: number; set: string; person: number; hd: string; n: number; scale: number; mid: number; land: (x: number, y: number) => void }
 
 export class Mover {
   readonly tracks: Swarm; /** Under the units. */ readonly low: Swarm; /** Over them. */ readonly high: Swarm
-  time = 0; private halves = new Map<string, Halves | null>(); private fallen: Fallen[] = []
-  private readonly art: FxArt; private readonly sheets: Sheets
-  constructor(art: FxArt, sheets: Sheets) { this.art = art; this.sheets = sheets; const f = flecks(art); this.tracks = new Swarm(prints(), 5, 6000, true); this.low = new Swarm(f, 5, 1600, false); this.high = new Swarm(f, 5, 1200, false) }
-  clear() { this.tracks.clear(); this.low.clear(); this.high.clear(); this.fallen = [] }
+  time = 0; private halves = new Map<string, Halves | null>();
+  constructor(art: FxArt) { const f = flecks(art); this.tracks = new Swarm(prints(), 5, 6000, true); this.low = new Swarm(f, 5, 1600, false); this.high = new Swarm(f, 5, 4000, false) }
+  clear() { this.tracks.clear(); this.low.clear(); this.high.clear() }
 
   // Small things on the ground and in the air. x, y = ground px, z = px above it
   puff(x: number, y: number, z: number, size: number, life: number, alpha: number, vx: number, vy: number, tint = DUST, over = false) { const a = Math.random() * TAU, s = size / 2; (over ? this.high : this.low).add(x, y * K - z, Math.cos(a) * s, Math.sin(a) * s, vx, vy, 1.25, life, alpha, Math.floor(Math.random() * 4), tint) }
-  drops(x: number, y: number, z: number, n: number, dx: number, dy: number, force: number, tint = BLOOD) { for (let i = 0; i < n; i++) { const s = 1.4 + Math.random() * 2.6, a = Math.random() * TAU, q = Math.random() * force; this.high.add(x, y * K - z, s, 0, dx * force * 0.7 + Math.cos(a) * q * 0.6, dy * force * 0.5 * K + Math.sin(a) * q * 0.4 - force * (0.3 + Math.random() * 0.5), 0, 0.35 + Math.random() * 0.3, 0.95, 4, tint) } }
+  drops(x: number, y: number, z: number, n: number, dx: number, dy: number, force: number, tint = BLOOD) { for (let i = 0; i < n; i++) { const s = 0.9 + Math.random() ** 2 * 2.3, a = Math.random() * TAU, q = Math.random() * force; this.high.add(x, y * K - z, s, 0, dx * force * 0.7 + Math.cos(a) * q * 0.6, dy * force * 0.5 * K + Math.sin(a) * q * 0.4 - force * (0.3 + Math.random() * 0.5), 0, 0.35 + Math.random() * 0.3, 0.95, 4, tint) } }
 
   // What happens to a unit
   /** It fires towards `a`. power 1 = a tank gun. */
@@ -184,34 +182,7 @@ export class Mover {
     shade.rotation = 0; shade.position.set(m.x + z * 0.85, m.y * K - y0 + z * 0.65)
   }
 
-  // The dead
-  /** A soldier goes down: thrown by a blast at (bx, by), or felled by a shot from there. `land` is called where the body comes to rest. */
-  fell(m: Motion, layer: Container, shades: Container, set: string, person: number, hd: string, f: Frame, mid: number, bx: number, by: number, thrown: boolean, land: Fallen['land']) {
-    let v = this.fallen.find(q => !q.on); if (!v) { if (this.fallen.length > 80) { land(m.x, m.y); return } v = { s: new Sprite(), blob: new Sprite(this.art.contact), on: false } as Fallen; v.blob.anchor.set(0.5); layer.addChild(v.s); shades.addChild(v.blob); this.fallen.push(v) }
-    let dx = m.x - bx, dy = m.y - by; const l = Math.hypot(dx, dy) || 1, near = Math.max(0.35, 1 - l / 190); dx /= l; dy /= l; const n = this.sheets.has(set) ? 3 : 0
-    v.on = true; v.age = thrown ? 0 : -Math.random() * 0.14; v.thrown = thrown; v.x = m.x; v.y = m.y; v.h = thrown ? 6 : 0; const push = thrown ? 90 + 170 * near + Math.random() * 60 : 26 + Math.random() * 20; v.vx = dx * push; v.vy = dy * push; v.vh = thrown ? 190 + 230 * near + Math.random() * 70 : 0
-    v.way = dx < 0 ? -1 : 1; v.spin = thrown ? v.way * (5 + Math.random() * 7) : 0; v.set = set; v.person = person; v.hd = hd; v.n = n; v.scale = f.scale; v.mid = mid; v.land = land
-    v.s.visible = v.blob.visible = true; v.s.texture = f.texture; v.s.alpha = 1; v.s.skew.set(0); v.s.rotation = 0; v.s.scale.set(f.scale); const foot = f.ay + (mid * LIFT) / f.scale / f.texture.frame.height; v.s.anchor.set(f.ax, thrown ? foot - (0.75 * LIFT) / f.scale / f.texture.frame.height : foot); v.s.position.set(v.x, v.y * K)
-    this.drops(m.x, m.y, 36, thrown ? 12 : 7, dx, dy, thrown ? 190 : 120)
-  }
-  private fall(dt: number) {
-    for (const v of this.fallen) {
-      if (!v.on) continue; v.age += dt; const s = v.s
-      if (v.thrown) {
-        v.vh -= 980 * dt; v.h += v.vh * dt; v.x += v.vx * dt; v.y += v.vy * dt; s.rotation += v.spin * dt
-        if (v.h <= 0 && v.vh < 0) { v.h = 0; for (let i = 0; i < 4; i++) this.puff(v.x + Math.random() * 30 - 15, v.y + 4, 2, 40, 0.9, 0.45, Math.random() * 60 - 30, -12); if (v.vh < -210) { v.vh *= -0.26; v.vx *= 0.45; v.vy *= 0.45; v.spin *= 0.4; this.drops(v.x, v.y, 4, 4, 0, 0, 80) } else { this.rest(v); continue } }
-      } else {
-        const T = v.n ? 0.48 : 0.42, k = Math.max(0, Math.min(1, v.age / T)); v.vx *= Math.exp(-dt * 4); v.vy *= Math.exp(-dt * 4); v.x += v.vx * dt; v.y += v.vy * dt
-        if (v.n) { const f = this.sheets.frame(`${v.set}/${String(v.person * v.n + Math.min(v.n - 1, Math.floor(k * v.n))).padStart(2, '0')}-${v.hd}`); if (f && s.texture !== f.texture) { s.texture = f.texture; s.anchor.set(f.ax, f.ay + (v.mid * LIFT) / f.scale / f.texture.frame.height); s.scale.set(f.scale) } }
-        else { s.rotation = v.way * 1.45 * k * k; s.scale.y = v.scale * (1 - 0.25 * k * k) }
-        if (k >= 1) { for (let i = 0; i < 2; i++) this.puff(v.x + v.way * (10 + i * 22), v.y + 3, 2, 34, 0.8, 0.4, v.way * 14, -8); this.rest(v); continue }
-      }
-      s.position.set(v.x, v.y * K - v.h - (v.thrown ? 0.75 * LIFT * 0.4 : 0)); s.zIndex = v.y; const q = Math.max(0.3, 1 - v.h / 160); v.blob.position.set(v.x, v.y * K); v.blob.scale.set(0.9 * q, 0.55 * q); v.blob.alpha = 0.8 * q
-    }
-  }
-  private rest(v: Fallen) { v.on = false; v.s.visible = v.blob.visible = false; v.land(v.x, v.y) }
-
-  step(dt: number) { this.time += dt; this.fall(dt); this.tracks.step(dt); this.low.step(dt); this.high.step(dt) }
+  step(dt: number) { this.time += dt; this.tracks.step(dt); this.low.step(dt); this.high.step(dt) }
 }
 /** Sets of poses that may or may not be baked yet. */
 export function pose(sheets: Sheets, m: Motion, look: Look, army: number, aiming: boolean, time: number): { set: string; k: number; n: number } | null {

@@ -11,6 +11,7 @@ import { MAPS } from '../sim/maps.ts'
 import { REMAINS, type Look } from './looks.ts'
 import { Motion, Mover, pose } from './motion.ts'
 import { Crowd, Crowds } from './crowd.ts'
+import { type End, ending, Gore } from './gore.ts'
 import { MOODS, Post } from './post.ts'
 import { K, LIFT, PPU, type Frame, type Sheets } from './sheets.ts'
 
@@ -25,7 +26,7 @@ export interface Camera { x: number; y: number; zoom: number }
 export class WorldView {
   readonly scene = new Container(); readonly root = new Container(); readonly overlay = new Container(); readonly selected = new Set<number>()
   ground: Ground | null = null; fog: FogView | null = null; time = 0; me: 0 | 1 = 0; hover = -1
-  private sim: Sim | null = null; private art: FxArt; readonly fx: Effects; readonly post: Post; private readonly life: Ambience; readonly mover: Mover
+  private sim: Sim | null = null; private art: FxArt; readonly fx: Effects; readonly post: Post; private readonly life: Ambience; readonly mover: Mover; readonly gore: Gore
   private decals = new Container(); private shades = new Container(); private marks = new Container(); private actors = new Container(); private air = new Container(); private glows = new Container(); bars = new Container()
   /** These five layers are never on the stage: their sprites are plain data, and `crowds` draws them. See crowd.ts. */
   private readonly crowds = new Crowds([new Crowd(this.shades), new Crowd(this.marks), new Crowd(this.actors, true), new Crowd(this.air), new Crowd(this.glows, false, true)])
@@ -37,7 +38,7 @@ export class WorldView {
   constructor(readonly app: Application, readonly sheets: Sheets) {
     this.art = makeFx(); this.decals.isRenderGroup = true; this.post = new Post(app, this.art, Texture.WHITE.source)
     this.fx = new Effects(this.art, sheets, this.post, { decals: this.decals, actors: this.actors, air: this.air, glow: this.glows }, (x, y, pad) => this.shows(x, y, pad))
-    this.mover = new Mover(this.art, sheets)
+    this.mover = new Mover(this.art); this.gore = new Gore(this.art, sheets, this.fx, this.mover, this.actors)
     for (const id of new Set(Object.values(MAPS).map(m => m.id))) void mini(id) // the lesson borrows the ground of a real map
     sheets.changed = () => { for (const [id, v] of this.units) { const e = this.sim?.entities.get(id); v.code = -1; v.key = ''; if (e) v.look = this.sheets.look(DEFS[e.def].id) } }
     this.life = new Ambience(this.art, { shades: this.shades, actors: this.actors, air: this.air, glow: this.glows, low: this.marks })
@@ -54,7 +55,7 @@ export class WorldView {
     this.close(); this.sim = sim; this.me = me; const m = sim.map
     const g = this.ground; if (!g || g.map.id !== m.id || g.map.w !== m.w || g.map.h !== m.h) { g?.destroy(); this.ground = new Ground(m, this.app.renderer as WebGLRenderer, room) } // the next game on the same map starts at once
     this.fog = new FogView(m.w, m.h); this.fog.reveal = reveal; this.post.mood(m.id); this.post.open(this.fog.source, [m.w, m.h, CELL, CELL * K])
-    const [shades, marks, actors, air, glows] = this.crowds.layers.map(c => c.view); this.root.addChild(this.ground!.root, this.mover.tracks.mesh, this.decals, shades, marks, this.mover.low.mesh, actors, air, this.mover.high.mesh, glows); this.ground!.root.tint = (MOODS[m.id] ?? MOODS.estran).ground
+    const [shades, marks, actors, air, glows] = this.crowds.layers.map(c => c.view); this.root.addChild(this.ground!.root, this.mover.tracks.mesh, this.gore.stains.mesh, this.decals, shades, marks, this.mover.low.mesh, actors, air, this.mover.high.mesh, glows); this.ground!.root.tint = (MOODS[m.id] ?? MOODS.estran).ground
     m.salt.forEach((q, i) => { const j = (q.x * 31 + q.y * 17) % 11, x = (q.x + 0.5) * CELL + j * 2 - 10, y = (q.y + 0.62) * CELL + ((j % 5) * 3 - 6) / K, shade = this.stand('sel-ombre', x, y, 0.4, this.shades, '02-00'), s = this.stand('sel', x, y, 0.4, this.actors, '02-00'); this.salt.push({ s, shade, i, v: (q.x * 7 + q.y * 13) % 6, size: 2, full: q.amount || 1 }) })
     m.relics.forEach(q => { const x = (q.x + 0.5) * CELL, y = (q.y + 0.5) * CELL, own = ['relique', 'phare-ancien', 'relic'].find(n => this.sheets.has(n)), set = own ?? this.sheets.sheet('phare', 0), l = this.sheets.look(own ?? 'phare'), s = this.stand(set, x, y, l.mid, this.actors); this.stand(set + '-ombre', x, y, l.mid, this.shades); if (!own) s.tint = 0xb9b2c4; this.relics.push({ s, x, y }) })
     m.wrecks.forEach((q, k) => { const x = (q.x + 0.5) * CELL, y = (q.y + 0.5) * CELL, set = ['epave-lourd', 'epave-teal'].find(n => this.sheets.has(n)); if (!set) return; const s = this.stand(set, x, y, 0.6, this.actors, `00-0${k % 4}`); this.wrecks.push({ s, x, y }) })
@@ -69,7 +70,7 @@ export class WorldView {
     if (!this.sim) return
     for (const c of [this.decals, this.shades, this.marks, this.actors, this.air, this.glows, this.bars]) for (const q of c.removeChildren()) q.destroy()
     for (const a of this.units.values()) a.crop?.destroy(); for (const f of this.falls) f.tex.destroy()
-    this.post.close(Texture.WHITE); this.fx.clear(); this.life.clear(); this.mover.clear(); this.ground?.root.removeFromParent(); this.fog?.source.destroy()
+    this.post.close(Texture.WHITE); this.fx.clear(); this.life.clear(); this.mover.clear(); this.gore.clear(); this.ground?.root.removeFromParent(); this.fog?.source.destroy()
     this.units.clear(); this.ghosts.clear(); this.selected.clear(); this.falls = []; this.salt = []; this.relics = []; this.wrecks = []; this.props = []; this.rects = []; this.rings = []; this.tools = []; this.words = []; this.wreckage = []; this.arcs = new Graphics(); this.rectN = this.ringN = 0; this.sim = null; this.hover = -1
   }
 
@@ -128,11 +129,14 @@ export class WorldView {
   }
   /** A soldier dies: thrown by the shell that killed him, or felled by the shot. */
   private fell(f: SimEvent, v: Actor) {
-    const m = v.m!, id = m.def.id, land = (x: number, y: number) => { if (!this.sim) return; this.fx.decal(this.art.bloods[Math.floor(Math.random() * 2)], x, y, 30 + Math.random() * 20, 0.9); this.remains('mort', { ...f, x, y }, 0xe0d2c8) }
-    let bx = m.x + (Math.random() - 0.5) * 20, by = m.y - 10, thrown = false
-    for (const q of this.sim!.events) if (q.kind === 'hit') { const w = DEFS[q.def]?.weapon, r = Math.hypot(q.x - f.x, q.y - f.y); if (w && w.splash >= 40 && r < w.splash + 40 && !DEFS[q.def].traits.includes('burn')) { bx = q.x; by = q.y; thrown = true; break } if (r < 60) { bx = q.tx; by = q.ty } }
-    const kinds = v.look.kinds ?? 1, who = this.person(f.id, kinds), hd = String(m.head).padStart(2, '0'), g = this.sheets.frame(`${this.sheets.sheet(id, f.army)}/${String(who * v.look.walk).padStart(2, '0')}-${hd}`) ?? v.f; if (!g) { land(f.x, f.y); return }
-    this.mover.fell(m, this.actors, this.shades, `${id}-chute-${f.army === 1 ? 'teal' : 'red'}`, who, hd, g, v.look.mid, bx, by, thrown, land)
+    const m = v.m!, id = m.def.id, kinds = v.look.kinds ?? 1, person = this.person(f.id, kinds), walk = v.look.walk || 1, set = this.sheets.sheet(id, f.army), g = this.sheets.frame(`${set}/${String(person * walk).padStart(2, '0')}-${String(m.head).padStart(2, '0')}`) ?? v.f; if (!g) { this.remains('mort', f, 0xe0d2c8); return }
+    let end: End = 'shot', dx = Math.random() - 0.5, dy = Math.random() - 0.5, near = 0.5, best = 0
+    for (const q of this.sim!.events) if (q.kind === 'hit') { // the worst thing that has just come down here
+      const d = DEFS[q.def], w = d?.weapon, r = Math.hypot(q.x - m.x, q.y - m.y); if (!w || r > Math.max(60, w.splash + 40)) continue; const e = ending(d.id, w.splash), worth = w.damage * (1.2 - r / 260); if (worth <= best) continue
+      best = worth; end = e; const far = e === 'blast' && r > 6; dx = m.x - (far ? q.x : q.tx); dy = m.y - (far ? q.y : q.ty); near = Math.max(0.3, 1 - r / (w.splash + 60))
+    }
+    const l = Math.hypot(dx, dy) || 1, chute = `${id}-chute-${f.army === 1 ? 'teal' : 'red'}`
+    this.gore.die({ set, chute, falls: this.sheets.has(chute) ? v.look.poses?.chute ?? 0 : 0, person, walk, head: m.head, f: g, mid: v.look.mid, x: m.x, y: m.y }, end, dx / l, dy / l, near)
   }
   private person(id: number, kinds: number) { return (Math.imul(id, 0x9e3779b1) >>> 20) % kinds }
   private death(f: SimEvent) {
@@ -207,6 +211,7 @@ export class WorldView {
   }
 
   private make(e: Entity): Actor {
+    { const id = DEFS[e.def].id; if (this.sheets.look(id).poses?.chute) this.sheets.has(`${id}-chute-${e.army === 1 ? 'teal' : 'red'}`) } // asked for now, so that the first to die does not wait for its pictures
     const d = DEFS[e.def], body = new Sprite(), shade = new Sprite(); this.actors.addChild(body); this.shades.addChild(shade);
     const unit = d.kind === 'unit', wide = d.radius < 30 ? 2.9 : 3.1, foot = unit && !d.air ? new Sprite(this.art.contact) : null; if (foot) { foot.anchor.set(0.5); foot.scale.set((d.radius * wide) / 64, (d.radius * wide * K) / 64); this.shades.addChild(foot) }
     const m = unit ? new Motion(e.id, e.def) : null, legs = m && ['pelerin', 'harponneur', 'fossoyeuse', 'veuve', 'penitent', 'ossuaire'].includes(d.id) ? new Sprite() : null; if (legs) this.actors.addChild(legs)
@@ -227,7 +232,7 @@ export class WorldView {
     for (const [id, v] of this.units) if (!sim.entities.has(id)) this.free(id, v)
     for (const e of sim.entities.values()) this.actor(sim, e, a, dt, cam.zoom)
     for (const q of this.wreckage) { const k = (this.time - q.t - 25) / 60; if (k > 0 && k < 1.1 && !q.s.destroyed) q.s.alpha = 1 - 0.42 * Math.min(1, k) } // the salt slowly takes the old wrecks
-    this.spread(dt); this.scenery(sim, dt); this.hulls(sim, cam.zoom); this.speak(dt, cam.zoom); this.mover.step(dt); this.fx.step(dt); this.life.step(dt, box, this.width, this.height); this.tumble(dt)
+    this.spread(dt); this.scenery(sim, dt); this.hulls(sim, cam.zoom); this.speak(dt, cam.zoom); this.mover.step(dt); this.gore.step(dt); this.fx.step(dt); this.life.step(dt, box, this.width, this.height); this.tumble(dt)
     for (let i = this.rectN; i < this.rects.length; i++) this.rects[i].visible = false
     for (let i = this.ringN; i < this.rings.length; i++) this.rings[i].visible = false
     for (let i = this.toolN; i < this.tools.length; i++) this.tools[i].visible = false

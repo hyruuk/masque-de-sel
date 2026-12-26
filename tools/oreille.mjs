@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 import { writeFileSync } from 'node:fs'
 const [out, root = process.cwd()] = process.argv.slice(2), sec = 24
 const server = await createServer({ root, server: { port: 0 }, logLevel: 'error', optimizeDeps: { noDiscovery: true } }); await server.listen()
-const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome' }), p = await b.newPage(); p.on('pageerror', e => console.log('ERROR', e.message)); p.setDefaultTimeout(120000)
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--disable-audio-output'] }), p = await b.newPage(); p.on('pageerror', e => console.log('ERROR', e.message)); p.setDefaultTimeout(120000)
 await p.goto(server.resolvedUrls.local[0] + 'ecoute.html')
 const render = (kind, sec) => p.evaluate(async (kind, sec) => {
   const { createAudio } = await import('/src/audio/audio.ts'), c = new OfflineAudioContext(2, 44100 * sec, 44100), a = createAudio({ context: c, seed: 5, tapes: true }); await a.ready; a.unlock()
