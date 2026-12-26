@@ -92,12 +92,12 @@ try {
     })
   }
   if (run('camera')) {
-    console.log('camera'); const p = await open(1600, 1000, 1, '?partie=mousse&carte=estran'), field = await (await p.$('#field canvas')).boundingBox(), cam = () => p.evaluate(() => ({ ...window.game.cam })), middle = async () => { await p.mouse.move(field.x + 620, field.y + 500); await center(p, 4400, 3000); await wait(150) }
+    console.log('camera'); const p = await open(1600, 1000, 1, '?partie=mousse&carte=estran'), field = await (await p.$('#field canvas')).boundingBox(), cam = () => p.evaluate(() => ({ ...window.game.cam })), middle = async () => { await p.mouse.move(field.x + 620, field.y + 500); const m = await p.evaluate(() => [window.game.sim.map.w, window.game.sim.map.h]); await center(p, m[0] * 31, m[1] * 40); await wait(150) }
     /** Camera at each frame while `f` runs. */
     const film = async f => { await p.evaluate(() => { window.film = []; const go = t => { if (!window.film) return; window.film.push([t, window.game.cam.x, window.game.cam.y]); requestAnimationFrame(go) }; requestAnimationFrame(go) }); await f(); return p.evaluate(() => { const l = window.film; window.film = null; return l }) }
     await check('arrow: starts softly, then an even speed, stops at once, no jump', async () => {
       await middle(); const l = await film(async () => { await p.keyboard.down('ArrowRight'); await wait(900); await p.keyboard.up('ArrowRight'); await wait(250) }), v = l.slice(1).map((q, i) => (q[1] - l[i][1]) / Math.max(1, q[0] - l[i][0])).filter((_, i) => l[i + 1][0] > l[i][0]), top = Math.max(...v), run = v.filter(x => x > top * 0.5), sorted = [...run].sort((a, b) => a - b), mid = sorted[sorted.length >> 1]
-      console.log(`       ${l.length} frames, ${mid.toFixed(2)} px/ms, fastest ${top.toFixed(2)}, still moving at the end ${v.at(-1).toFixed(3)}`); assert.ok(mid > 0.8, 'too slow'); assert.ok(top < mid * 2, 'jump'); assert.ok(Math.abs(v.at(-1)) < 0.05, 'does not stop'); assert.ok(v.every(x => x > -0.01), 'goes back')
+      console.log(`       ${l.length} frames, ${mid.toFixed(2)} px/ms, fastest ${top.toFixed(2)}, still moving at the end ${v.at(-1).toFixed(3)}`); assert.ok(mid > 0.8, 'too slow'); assert.ok(top < mid * 2, 'jump'); assert.ok(Math.abs(v.at(-1)) < mid * 0.02, 'does not stop'); assert.ok(v.every(x => x > -0.01), 'goes back')
     })
     for (const button of ['right', 'middle']) await check(`${button} drag: the ground stays under the hand, and gives no order`, async () => {
       await middle(); await p.keyboard.down('Control'); await p.keyboard.press('a'); await p.keyboard.up('Control'); const a = await cam(), before = await units(p, 'e.army === 0'); await p.mouse.down({ button }); await p.mouse.move(field.x + 420, field.y + 380, { steps: 12 }); await p.mouse.up({ button }); const b = await cam()
