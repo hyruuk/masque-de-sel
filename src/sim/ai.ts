@@ -106,6 +106,7 @@ class Brain implements AI {
     const t = sim.tick + this.me * 3, pace = this.skill.pace
     if (t % 10 === 0) this.look()
     if (this.siting) this.weigh()
+    if (this.survey) this.scan()
     if (t % (20 * pace) === 5) this.build()
     if (t % (10 * pace) === 6) this.train()
     if (t % 20 === 7) this.defend()
@@ -175,13 +176,22 @@ class Brain implements AI {
   /** Nearest walkable cell to a point. */
   /** The camp: open ground in front of the base, clear of the buildings, where the reserve waits in squads, one place each: men in front, machines behind. In a heap nobody could tell what is coming. */
   private camp: { spots: { p: P; big: boolean; id: number }[]; built: number; at: number } | null = null
+  private survey: { at: number; best: { spots: { p: P; big: boolean; id: number }[]; mid: P } | null; record: number } | null = null // grounds still to be looked at
+  private clearing(): (p: P, r: number) => boolean {
+    const rects = this.buildings.map(b => this.rect(b)); return (p: P, r: number) => !rects.some(o => p.x > o.x0 - r && p.x < o.x0 + o.w + r && p.y > o.y0 - r && p.y < o.y0 + o.h + r) && [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(([x, y]) => this.walkable(p.x + x, p.y + y))
+  }
   private pitch(): void {
-    const rects = this.buildings.map(b => this.rect(b)), clear = (p: P, r: number) => !rects.some(o => p.x > o.x0 - r && p.x < o.x0 + o.w + r && p.y > o.y0 - r && p.y < o.y0 + o.h + r) && [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(([x, y]) => this.walkable(p.x + x, p.y + y))
+    if (this.survey) return
     if (this.camp) { // a new building may have risen on some places: only those are lost
-      this.camp.spots = this.camp.spots.filter(s => clear(s.p, s.big ? 1.6 : 0.8)); this.camp.built = this.buildings.length; if (this.camp.spots.length > 45) return
+      const clear = this.clearing(); this.camp.spots = this.camp.spots.filter(s => clear(s.p, s.big ? 1.6 : 0.8)); this.camp.built = this.buildings.length; if (this.camp.spots.length > 45) return
     }
-    const salt = this.sim.map.salt, main = Math.atan2(this.guess.y - this.home.y, this.guess.x - this.home.x); let best: { spots: { p: P; big: boolean; id: number }[]; mid: P } | null = null, record = 0
-    for (let d = 14; d <= 26; d += 3) for (const turn of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05]) {
+    this.survey = { at: 0, best: null, record: 0 }
+  }
+  /** Looks at two grounds a tick, then takes the best. */
+  private scan(): void {
+    const s = this.survey!, clear = this.clearing(), salt = this.sim.map.salt, main = Math.atan2(this.guess.y - this.home.y, this.guess.x - this.home.x), turns = [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05], end = Math.min(35, s.at + 2)
+    for (; s.at < end; s.at++) {
+      const d = 14 + 3 * Math.floor(s.at / 7), turn = turns[s.at % 7]
       const fx = Math.cos(main + turn), fy = Math.sin(main + turn), mid = { x: this.home.x + fx * d, y: this.home.y + fy * d }, spots: { p: P; big: boolean; id: number }[] = []
       if (!this.walkable(mid.x, mid.y)) continue
       const add = (deep: number, side: number, big: boolean) => {
@@ -193,15 +203,17 @@ class Brain implements AI {
       for (const row of [0, 1]) for (const squad of [0, -1, 1, -2, 2]) for (let j = 0; j < 2; j++) for (let i = 0; i < 5; i++) add(6 - row * 4.2 - j * 1.6, squad * 9.4 + (i - 2) * 1.6, false)
       for (const row of [0, 1, 2]) for (const col of [0, -1, 1, -2, 2, -3, 3, -4, 4]) add(-3.2 - row * 3.8, col * 3.7, true)
       const v = Math.min(70, spots.filter(s => !s.big).length) + 2.4 * Math.min(22, spots.filter(s => s.big).length) - d * 0.8 - Math.abs(turn) * 12
-      if (!best || v > record) { record = v; best = { spots, mid } }
+      if (!s.best || v > s.record) { s.record = v; s.best = { spots, mid } }
     }
-    this.camp = { spots: best?.spots ?? [], built: this.buildings.length, at: this.sim.tick }; if (best) { this.rallyAt = this.open(best.mid); this.rallied.clear() }
+    if (s.at < 35) return
+    const best = s.best; this.survey = null; this.camp = { spots: best?.spots ?? [], built: this.buildings.length, at: this.sim.tick }; if (best) { this.rallyAt = this.open(best.mid); this.rallied.clear() }
   }
   /** Sends the reserve to its places, a few units at a time. */
   private settle(): void {
     const now = this.sim.tick
     if (!this.camp || this.camp.built !== this.buildings.length && now > this.camp.at + 10 * S) this.pitch()
-    const spots = this.camp!.spots, idle = this.reserve, here = new Set(idle), placed = new Set<number>(); let n = 0
+    if (!this.camp) return
+    const spots = this.camp.spots, idle = this.reserve, here = new Set(idle), placed = new Set<number>(); let n = 0
     for (const s of spots) if (s.id >= 0) { if (here.has(s.id)) placed.add(s.id); else s.id = -1 }
     for (const id of idle) {
       if (placed.has(id)) continue
