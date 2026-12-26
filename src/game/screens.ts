@@ -1,5 +1,5 @@
 import { spoken } from './names'
-import { MAPS } from '../sim/maps.ts'
+import { MAPS, skirmishes } from '../sim/maps.ts'
 import type { AILevel, Line, MapData, Mission } from '../sim/types.ts'
 import { INTRO, SKIRMISH, TIPS } from '../story/intro.ts'
 import { MISSIONS } from '../story/missions.ts'
@@ -87,7 +87,7 @@ export class Screens {
   skirmish() {
     let level: AILevel = 'mousse', map = MAPS.estran ? 'estran' : Object.keys(MAPS)[0]; const lv = el('div', 'choices levels'), mp = el('div', 'choices maps'), mark = (box: HTMLElement, on: HTMLElement) => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === on)))
     for (const l of LEVELS) { const b = el('button', 'choice'); const w = el('span', 'words'); w.append(el('b', '', l.name), el('i', '', speaker(SKIRMISH[l.id].who).name), el('span', '', l.text)); b.append(face(SKIRMISH[l.id].who), w); b.dataset.level = l.id; b.addEventListener('click', () => { level = l.id; mark(lv, b); this.host.click() }); lv.append(b); if (l.id === level) mark(lv, b) }
-    for (const m of Object.values(MAPS)) if (m !== MAPS[SCHOOL.map]) { const b = el('button', 'choice'); b.append(chart(m), el('b', '', m.name), el('span', '', `${m.relics.length} vieux phares, ${m.wrecks.length} épaves`)); b.dataset.map = m.id; b.addEventListener('click', () => { map = m.id; mark(mp, b); this.host.click() }); mp.append(b); if (m.id === map) mark(mp, b) }
+    for (const m of skirmishes()) { const b = el('button', 'choice'); b.append(chart(m), el('b', '', m.name), el('span', '', `${m.relics.length} vieux phares, ${m.wrecks.length} épaves`)); b.dataset.map = m.id; b.addEventListener('click', () => { map = m.id; mark(mp, b); this.host.click() }); mp.append(b); if (m.id === map) mark(mp, b) }
     const foot = el('div', 'foot'); foot.append(this.btn('Retour', () => this.title(), 'left'), this.btn('Au combat', () => this.host.start({ map, level }), 'main')); this.show(this.page('Escarmouche', el('h3', '', 'Contre qui ?'), lv, el('h3', '', 'Où ça ?'), mp, foot), true, () => this.title())
   }
   /** Opening cards before the first mission: one sentence at a time over a slow picture. */

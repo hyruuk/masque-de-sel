@@ -38,7 +38,7 @@ const near = (m: MapData, d: Float64Array, x: number, y: number, r: number) => {
   return best
 }
 
-for (const id of ['estran', 'recif', 'naufrage']) test(`map ${id}`, () => {
+for (const id of ['estran', 'recif', 'naufrage', 'estran-ancien', 'recif-ancien', 'naufrage-ancien']) test(`map ${id}`, () => {
   const m = load(id); assert.equal(m.id, id); assert.equal(m.terrain.length, m.h)
   for (const r of m.terrain) assert.match(r, new RegExp(`^[.,#~]{${m.w}}$`))
   const free = clear(m, LARGE), D = m.starts.map(s => walk(m, free, s.x, s.y)), at = (d: Float64Array, p: { x: number; y: number }, r: number) => near(m, d, p.x, p.y, r)
@@ -46,6 +46,17 @@ for (const id of ['estran', 'recif', 'naufrage']) test(`map ${id}`, () => {
   for (const [what, list, reach] of [['salt', m.salt, 2], ['relic', m.relics, 3], ['wreck', m.wrecks, 1.5]] as const) for (const p of list) for (const d of D)
     assert.ok(at(d, p, reach) < Infinity, `${what} ${p.x},${p.y} out of reach`)
   for (const s of m.salt) assert.ok('.,'.includes(m.terrain[s.y][s.x]), `salt ${s.x},${s.y} in ${m.terrain[s.y][s.x]}`)
+  if (!id.endsWith('ancien')) { // the skirmish maps: places for a second base, equally far for both sides, on level ground, beside salt, with a wide way in
+    const S = m.sites ?? [], roomy = walk(m, clear(m, 4.9), m.starts[0].x, m.starts[0].y); assert.ok(S.length >= 6 && S.length % 2 === 0)
+    for (const [i, s] of S.entries()) {
+      for (let y = s.y - 6; y < s.y + 6; y++) for (let x = s.x - 7; x < s.x + 7; x++) assert.ok(m.terrain[y][x] === '.' && !m.salt.some(q => q.x === x && q.y === y), `site ${s.x},${s.y}: cell ${x},${y} is taken`)
+      const rich = m.salt.filter(q => Math.hypot(q.x - s.x, q.y - s.y) < 24).reduce((a, q) => a + q.amount, 0); assert.ok(rich >= 16000, `site ${s.x},${s.y}: only ${rich} salt`)
+      assert.ok(near(m, roomy, s.x, s.y, 1) < Infinity, `site ${s.x},${s.y}: no way in 10 cells wide`); assert.ok(Math.abs(at(D[i % 2], s, 0) - at(D[1 - i % 2], S[i ^ 1], 0)) < 3, `site ${s.x},${s.y}: nearer for one side`)
+    }
+    for (const s of m.starts) assert.ok(S.filter(q => Math.hypot(q.x - s.x, q.y - s.y) < road * .5).length >= 3, 'three sites on each side')
+    for (const p of [...m.relics, ...m.salt]) assert.ok(near(m, roomy, p.x, p.y, 7) < Infinity, `no road 10 cells wide to ${p.x},${p.y}`)
+    console.log(`${id}: sites ${S.filter((_, i) => i % 2 === 0).map(s => at(D[0], s, 0).toFixed(0) + '/' + at(D[1], s, 0).toFixed(0)).join(' ')}, a pilgrim crosses in ${(road * 62 / 98).toFixed(0)} s`)
+  }
   // Wide lanes: a passage 8 cells wide, without a break, to the other base, every lighthouse and every salt field.
   const wide = walk(m, clear(m, 3.9), m.starts[0].x, m.starts[0].y)
   assert.ok(near(m, wide, m.starts[1].x, m.starts[1].y, 3) < Infinity, 'no wide road from base to base')

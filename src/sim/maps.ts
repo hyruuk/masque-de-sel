@@ -38,3 +38,5 @@ function load(): Record<string, MapData> {
   return out
 }
 export const MAPS: Record<string, MapData> = load()
+/** The maps offered for a skirmish. Those of the story keep their first, smaller size under the name "<id>-ancien". */
+export const skirmishes = (): MapData[] => ['estran', 'naufrage', 'recif'].map(id => MAPS[id]).filter(Boolean)

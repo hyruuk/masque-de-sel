@@ -182,7 +182,7 @@ test('diner: one Pénitent, three lighthouses, two shadows', () => {
 test('noces: a held lighthouse sends guests, nobody shoots the bride unasked, and her fate is remembered', () => {
   const m = MISSIONS.find(m => m.id === 'noces')!
   for (const shoot of [false, true]) {
-    forget(); const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, start: [{ def: 'nef', army: 0, x: 21, y: 75, n: 1 }, { def: 'harponneur', army: 0, x: 120, y: 36, n: 12 }, { def: 'pelerin', army: 0, x: MAPS.estran.relics[0].x, y: MAPS.estran.relics[0].y + 3, n: 1 }, { def: 'condenseur', army: 1, x: 66, y: 21, n: 1 }] })
+    forget(); const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, start: [{ def: 'nef', army: 0, x: 21, y: 75, n: 1 }, { def: 'harponneur', army: 0, x: 120, y: 36, n: 12 }, { def: 'pelerin', army: 0, x: MAPS[m.map].relics[0].x, y: MAPS[m.map].relics[0].y + 3, n: 1 }, { def: 'condenseur', army: 1, x: 66, y: 21, n: 1 }] })
     let bride = -1
     while (run.status === 'playing' && sim.tick < 120 * 20) {
       sim.step(); run.update()
@@ -191,7 +191,7 @@ test('noces: a held lighthouse sends guests, nobody shoots the bride unasked, an
     }
     assert.equal(run.status, 'won'); assert.ok(bride > 0); assert.ok(run.marks.has(shoot ? 'mariee-arretee' : 'mariee-partie'), [...run.marks].join())
   }
-  forget(); const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, triggers: [], start: [{ def: 'nef', army: 0, x: 21, y: 75, n: 1 }, { def: 'pelerin', army: 0, x: MAPS.estran.relics[0].x, y: MAPS.estran.relics[0].y + 3, n: 1 }, { def: 'nef', army: 1, x: 122, y: 20, n: 1 }] })
+  forget(); const sim = new World(MAPS[m.map], 7, missionSetup(m)), run = new MissionRun(sim, { ...m, triggers: [], start: [{ def: 'nef', army: 0, x: 21, y: 75, n: 1 }, { def: 'pelerin', army: 0, x: MAPS[m.map].relics[0].x, y: MAPS[m.map].relics[0].y + 3, n: 1 }, { def: 'nef', army: 1, x: 122, y: 20, n: 1 }] })
   while (sim.tick < 61 * 20) { sim.step(); run.update() }
   assert.equal(all(sim, 0, 'harponneur').length, 3)
 })
