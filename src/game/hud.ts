@@ -2,6 +2,7 @@ import { DEFS, D } from '../sim/defs.ts'
 import { CELL, FP, TICK_RATE, type Def, type Entity, type Line } from '../sim/types.ts'
 import { RULES } from '../sim/rules.ts'
 import { BARKS, NOTICES } from '../story/barks.ts'
+import { voiceTime } from '../audio/voix.ts'
 import { CAST } from '../story/cast.ts'
 import { BANTER, HINTS, SKIRMISH, type HintWhen } from '../story/intro.ts'
 import { K } from '../render/sheets.ts'
@@ -32,6 +33,8 @@ const shuffle = <T>(a: readonly T[]) => { const b = [...a]; for (let i = b.lengt
 const BAD = ['underattack', 'lowpower', 'nomoney', 'harvesterhit', 'buildinglost', 'reliclost', 'troopshit', 'boardedlost']
 
 /** Everything around the field: side bar, minimap, selection, dialogue and notices. */
+/** Announcements always said aloud; the others are heard now and then, so that the voice never tires. */
+const SPOKEN = new Set(['ready', 'lowpower', 'nomoney', 'underattack', 'harvesterhit', 'buildinglost', 'relic', 'reliclost', 'troopshit', 'boarded', 'boardedlost', 'rejeuready', 'rejeu'])
 export class Hud {
   s: Session | null = null; tab: Tab = 'Bâtiments'; guide = true; readonly tutor: Tutor; readonly did = new Set<string>()
   alertAt: { x: number; y: number } | null = null
@@ -39,7 +42,7 @@ export class Hud {
   private lines: Line[] = []; private line: { l: Line; left: number } | null = null; private hint = ''; private hintOff = 0; private tips = new Map<HintWhen, number>(); private tipOn: { when: HintWhen; left: number } | null = null; private idle = 0; private rich = 0; private taunt = 0; private chat = 0; private calm = 0; private taunts: string[] = []; private banter: Line[][] = []; private told = new Map<string, number>(); private pings: { x: number; y: number; t: number }[] = []
   private selKey = ''; private groupKey = ''; private quote = ''; private quoteT = 0; private barkT = 0; private mapT = 0; private slowT = 0; private salt = 0; private hoverT = 0; private hovered = -1; private lastMouse = { x: 0, y: 0 }
   private fogCanvas = document.createElement('canvas'); private map = $<HTMLCanvasElement>('map'); private mg = this.map.getContext('2d')!
-  readonly view: WorldView; readonly sound: { ui: (n: 'click' | 'error' | 'ready') => void }; input!: Input
+  readonly view: WorldView; readonly sound: { ui: (n: 'click' | 'error' | 'ready') => void; say: (who: string, text: string) => void; bark: (who: string, text: string) => void; warm: (who: string, text: string) => void }; input!: Input
   constructor(view: WorldView, sound: Hud['sound'], menu: () => void) {
     this.view = view; this.sound = sound; this.tutor = new Tutor(this)
     for (const t of TABS) { const b = el('button', 'btn', t); b.dataset.tab = t; b.dataset.short = SHORT[t]; b.setAttribute('role', 'tab'); b.addEventListener('click', () => { this.sound.ui('click'); this.show(t) }); this.tabs.set(t, b); document.querySelector('.tabs')!.append(b) }
@@ -164,11 +167,22 @@ export class Hud {
   private drawGroups() { this.input.muster(); const g = [...this.input.groups].filter(q => q[1].size).sort((a, b) => a[0] - b[0]), key = g.map(q => `${q[0]}:${q[1].size}`).join(); if (key === this.groupKey) return; this.groupKey = key; $('groups').replaceChildren(...g.map(([n, m]) => { const b = el('button', '', String(n)); b.append(el('small', '', `×${m.size}`)); b.title = `Groupe ${n}`; b.addEventListener('click', () => this.input.callGroup(n)); return b })) }
 
   // Words
-  bark(kind: 'select' | 'order' | 'attack', def: string) { const t = performance.now(), l = BARKS[def]?.[kind]; if (!l?.length || t - this.barkT < 2600) return; this.barkT = t; this.quote = pick(l); this.quoteT = 5; this.selKey = '' }
+  /** A unit answers. Chosen again and again, it loses patience, one line after the other. */
+  bark(kind: 'select' | 'order' | 'attack', def: string) {
+    const t = performance.now(), b = BARKS[def]; if (!b) return; const same = kind === 'select' && this.poked.def === def && t - this.poked.t < 4000
+    if (kind === 'select') this.poked = { def, t, n: same ? this.poked.n + 1 : 1 }; else this.poked.n = 0
+    const cross = this.poked.n > 4 && kind === 'select', l = cross ? b.annoyed : b[kind]; if (!l?.length || t - this.barkT < (cross ? 1500 : 1900)) return
+    if (this.barkT < 0 || !this.warmed.has(def)) { this.warmed.add(def); for (const w of [...b.select, ...b.order, ...b.attack]) this.sound.warm(def, w) }
+    this.barkT = t; this.quote = cross ? l[this.cross++ % l.length] : this.other(l); this.quoteT = 5; this.selKey = ''; this.sound.bark(def, this.quote)
+  }
+  private poked = { def: '', t: 0, n: 0 }; private cross = 0; private warmed = new Set<string>()
+  /** One of the lines, but not the one just heard. */
+  private other(l: string[]) { const rest = l.filter(q => q !== this.quote && q !== this.heard); return (this.heard = pick(rest.length ? rest : l)) } private heard = ''
   /** A line of the story is on screen. */
   get speaking() { return !!this.line }
   feed(text: string, bad = false) { if (this.tutor.busy && !bad) return; const f = $('feed'), d = el('div', bad ? 'bad' : '', text); f.append(d); while (f.children.length > 3) f.firstChild!.remove(); setTimeout(() => d.remove(), 5200) }
-  notice(kind: string, force = false) { const t = performance.now(), l = NOTICES[kind]; if (!l || t - (this.told.get(kind) ?? -1e9) < (force ? 2500 : 14000)) return; this.told.set(kind, t); this.feed(kind === 'blocked' ? l[this.input.placing && this.near() ? 0 : 1] ?? l[0] : pick(l), BAD.includes(kind)) }
+  notice(kind: string, force = false) { const t = performance.now(), l = NOTICES[kind]; if (!l || t - (this.told.get(kind) ?? -1e9) < (force ? 2500 : 14000)) return; this.told.set(kind, t); const text = kind === 'blocked' ? l[this.input.placing && this.near() ? 0 : 1] ?? l[0] : pick(l); this.feed(text, BAD.includes(kind)); if (SPOKEN.has(kind) || t - this.newsT > 25000) { this.newsT = t; this.sound.bark('saumure', text) } }
+  private newsT = -1e9
   private near() { const p = this.input.placing!, d = DEFS[p.def]; for (const e of this.s!.sim.entities.values()) { const b = DEFS[e.def]; if (b.kind === 'building' && e.army === this.view.me && Math.abs(e.x / FP / CELL - p.cx - d.w! / 2) < (b.w! + d.w!) / 2 + RULES.buildReach && Math.abs(e.y / FP / CELL - p.cy - d.h! / 2) < (b.h! + d.h!) / 2 + RULES.buildReach) return true } return false }
   alert(x: number, y: number, ping = true) { this.alertAt = { x, y }; if (ping) this.pings.push({ x, y, t: 0 }) }
   /** Queues lines. One marked `first` cuts off the speaker and drops what was waiting. */
@@ -179,7 +193,7 @@ export class Hud {
   }
   private words(dt: number) {
     if (this.line) { this.line.left -= dt; if (this.line.left <= 0) { this.line = null; this.hint = ''; if (!this.lines.length) this.talk(null) } }
-    if (!this.line && this.lines.length && !this.tutor.busy) { const l = this.lines.shift()!; this.line = { l, left: 2 + l.text.length * 0.045 }; this.hint = ''; this.talk(l) }
+    if (!this.line && this.lines.length && !this.tutor.busy) { const l = this.lines.shift()!; this.line = { l, left: Math.max(2 + l.text.length * 0.045, voiceTime(l.who, l.text) + 0.7) }; this.sound.say(l.who, l.text); this.hint = ''; this.talk(l) }
     if ((this.quoteT -= dt) < 0 && this.quote) { this.quote = ''; this.selKey = '' }
   }
   /** The contextual hint that fits right now, each at most once a game. */

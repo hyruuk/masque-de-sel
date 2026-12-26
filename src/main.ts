@@ -31,8 +31,8 @@ let audio: GameAudio | null = null
 for (const t of ['pointerdown', 'keydown'] as const) addEventListener(t, () => audio?.unlock(), true)
 const save = load(), query = new URLSearchParams(location.search)
 const host: Host = {
-  save, click: () => audio?.ui('click'), music: m => audio?.music(m), start: s => { if (!ready) soon(s.mission?.map ?? s.map); when(() => start(s), s.mission?.id) }, takeUp: () => when(() => void takeUp()), title: () => { if (ready) { put(true); title() } else screens.title() }, restart: () => { if (session) start({ ...session.setup, seed: undefined }) }, resume: () => screens.close(),
-  apply: () => { const o = save.options; for (const k of ['master', 'music', 'sfx'] as const) audio?.volume(k, o[k]); audio?.volume('ui', o.sfx); $('fps').hidden = !o.fps; if (!ready) return; input.edge = o.edge; input.scroll = o.scroll; hud.guide = o.guide; hud.tutor.learned = new Set(save.learned); hud.tutor.wanted = o.tuto },
+  save, click: () => audio?.ui('click'), music: m => audio?.music(m), say: (w, t) => audio?.say(w, t), warm: (w, t) => audio?.warm(w, t), start: s => { if (!ready) soon(s.mission?.map ?? s.map); when(() => start(s), s.mission?.id) }, takeUp: () => when(() => void takeUp()), title: () => { if (ready) { put(true); title() } else screens.title() }, restart: () => { if (session) start({ ...session.setup, seed: undefined }) }, resume: () => screens.close(),
+  apply: () => { const o = save.options; for (const k of ['master', 'music', 'sfx', 'voice'] as const) audio?.volume(k, o[k]); audio?.volume('ui', o.sfx); $('fps').hidden = !o.fps; if (!ready) return; input.edge = o.edge; input.scroll = o.scroll; hud.guide = o.guide; hud.tutor.learned = new Set(save.learned); hud.tutor.wanted = o.tuto },
 }
 const screens = new Screens(host)
 if (!query.has('partie') && !query.has('mission')) { host.apply(); document.body.dataset.screen = 'title'; screens.title(); await screens.painted() }
@@ -49,7 +49,7 @@ const shaders = warm(app.renderer as WebGLRenderer)
 const loads = new Map<number, number>() // cargo of each harvester when last heard
 let session: Session | null = null, demo: Session | null = null, bank = 0, frozen = false, endT = 0, fight = 0
 const spot = { x: 47, y: 24 } // cell where the staged battle takes place
-const hud = new Hud(view, { ui: n => audio?.ui(n) }, () => pause())
+const hud = new Hud(view, { ui: n => audio?.ui(n), say: (w, t) => audio?.say(w, t), bark: (w, t) => audio?.bark(w, t), warm: (w, t) => audio?.warm(w, t) }, () => pause())
 const input = new Input(app.canvas, $('frame'), view, marks, cam, {
   sound: n => audio?.ui(n), bark: (k, d) => hud.bark(k, d), notice: k => hud.notice(k, true), tell: t => hud.feed(t, true), escape: () => pause(), menu: () => !session || screens.open, changed: () => hud.changed(), did: w => hud.did.add(w), alert: () => hud.alertAt,
 })

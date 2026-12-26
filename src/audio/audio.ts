@@ -8,8 +8,9 @@ export type { MusicState } from './score.ts'
 export type { Mood } from './disques.ts'
 import TAPES from './bruits.json'
 import { Records, type Mood } from './disques.ts'
+import { Speech } from './voix.ts'
 export type UiSound = 'click' | 'select' | 'order' | 'place' | 'ready' | 'error'
-export type VolumeKind = 'master' | 'music' | 'sfx' | 'ui'
+export type VolumeKind = 'master' | 'music' | 'sfx' | 'ui' | 'voice'
 export interface AudioOptions { seed?: number; context?: OfflineAudioContext; solo?: Layer } // context, solo: measurements only
 
 const RATE = 44100, MAX_VOICES = 32, AHEAD = 0.7
@@ -57,10 +58,10 @@ async function taped(bank: Map<string, AudioBuffer[]>) {
 
 interface Playing { name: string; prio: number; end: number; gain: GainNode; src: AudioBufferSourceNode; loud: number }
 export function createAudio(opt: AudioOptions = {}) {
-  const seed = opt.seed ?? Math.floor(Math.random() * 1e9), r = rng(seed ^ 0x5A17), bank = new Map<string, AudioBuffer[]>(), vol: Record<VolumeKind, number> = { master: 0.8, music: 0.8, sfx: 0.8, ui: 0.8 }
-  const last = new Map<string, number>(), stats = { played: 0, dropped: 0, stolen: 0, most: 0 }, bus = {} as Record<VolumeKind, GainNode>
+  const seed = opt.seed ?? Math.floor(Math.random() * 1e9), r = rng(seed ^ 0x5A17), bank = new Map<string, AudioBuffer[]>(), vol: Record<VolumeKind, number> = { master: 0.8, music: 0.8, sfx: 0.8, ui: 0.8, voice: 0.8 }
+  const last = new Map<string, number>(), turn = new Map<string, number>() /* the take heard last: never the same twice in a row */, stats = { played: 0, dropped: 0, stolen: 0, most: 0 }, bus = {} as Record<VolumeKind, GainNode>
   let ctx: BaseAudioContext | null = null, clock = 0, music: Music | null = null, records: Records | null = null, wanted: Mood | null = null, playing: Playing[] = [], breath = 7, drawn = 0, timer: ReturnType<typeof setInterval> | null = null
-  let wind: HTMLAudioElement | null = null, room: GainNode, hall: GainNode, duck: GainNode, field: GainNode
+  let speech: Speech | null = null, under: GainNode, wind: HTMLAudioElement | null = null, room: GainNode, hall: GainNode, duck: GainNode, field: GainNode
   // The score's instruments are rendered first; effects become audible as soon as each one is ready.
   const maker = opt.context ?? new OfflineAudioContext(1, 1, RATE), hiss = makeHiss(maker, rng(4)), hull = makeRoom(maker, rng(12))
   const bakeAll = async (set: Record<string, Spec>, prefix: string) => { const jobs = Object.entries(set), work = async () => { for (let j = jobs.shift(); j; j = jobs.shift()) bank.set(prefix + j[0], await bake(j[0], j[1], hiss)) }; await Promise.all([work(), work(), work(), work()]) }
@@ -74,7 +75,7 @@ export function createAudio(opt: AudioOptions = {}) {
     clip.curve = x; clip.connect(c.destination)
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -8; comp.knee.value = 6; comp.ratio.value = 14; comp.attack.value = 0.003; comp.release.value = 0.18
     const low = c.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 32; low.connect(comp).connect(g(clip, 0.66))
-    bus.master = g(low, curve(vol.master)); duck = g(bus.master); bus.music = g(duck, curve(vol.music)); bus.sfx = g(bus.master, curve(vol.sfx)); field = g(bus.sfx); bus.ui = g(bus.master, curve(vol.ui))
+    bus.master = g(low, curve(vol.master)); under = g(bus.master); duck = g(under); bus.voice = g(bus.master, curve(vol.voice)); if (!opt.context) speech = new Speech(c as AudioContext, bus.voice, on => under.gain.setTargetAtTime(on ? 0.5 : 1, c.currentTime, on ? 0.12 : 0.6)); bus.music = g(duck, curve(vol.music)); bus.sfx = g(bus.master, curve(vol.sfx)); field = g(bus.sfx); bus.ui = g(bus.master, curve(vol.ui))
     // One room for everything; music and effects enter it after their own volume.
     const verb = c.createConvolver(); verb.normalize = false; verb.buffer = hull; verb.connect(g(bus.master, 0.5))
     room = c.createGain(); room.gain.value = curve(vol.sfx); room.connect(verb); hall = c.createGain(); hall.gain.value = curve(vol.music); hall.connect(verb)
@@ -97,7 +98,7 @@ export function createAudio(opt: AudioOptions = {}) {
       weak.gain.gain.setTargetAtTime(0, t, 0.006); weak.src.stop(t + 0.05); playing.splice(playing.indexOf(weak), 1); stats.stolen++
     }
     const src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner(), send = ctx.createGain(), rate = ui ? 1 : 0.95 + r() * 0.1, loud = Math.min(1, gain)
-    src.buffer = bufs[Math.floor(r() * bufs.length)]; src.playbackRate.value = rate; g.gain.value = loud * (ui || s.prio >= 8 ? 1 : 1 - (s.prio < 5 ? 0.45 : 0.3) * crowded) * (ui ? 1 : 0.88 + r() * 0.2); p.pan.value = Math.max(-0.85, Math.min(0.85, pan || 0))
+    const was = turn.get(name) ?? -1; let k = Math.floor(r() * (bufs.length - (was < 0 || bufs.length < 2 ? 0 : 1))); if (was >= 0 && k >= was && bufs.length > 1) k++; turn.set(name, k); src.buffer = bufs[k % bufs.length]; src.playbackRate.value = rate; g.gain.value = loud * (ui || s.prio >= 8 ? 1 : 1 - (s.prio < 5 ? 0.45 : 0.3) * crowded) * (ui ? 1 : 0.88 + r() * 0.2); p.pan.value = Math.max(-0.85, Math.min(0.85, pan || 0))
     send.gain.value = s.send * (1.3 - 0.5 * loud); src.connect(g).connect(p).connect(ui ? bus.ui : field); if (s.send) p.connect(send).connect(room)
     src.onended = () => { g.disconnect(); p.disconnect(); send.disconnect() }; src.start(t)
     last.set(name, t); playing.push({ name, prio: s.prio, loud, end: t + src.buffer.duration / rate, gain: g, src }); stats.played++; stats.most = Math.max(stats.most, playing.length)
@@ -130,6 +131,7 @@ export function createAudio(opt: AudioOptions = {}) {
         case 'shot': play(SHOT[id] ?? 'petit', pan, gain); break
         case 'hit': { const w = d?.weapon; if (w && w.splash >= 50 && id !== 'brulesel') play('obus', pan, gain * Math.min(1, 0.55 + w.damage / 220)); else play(skin === 'chair' || skin === 'pierre' ? skin : 'metal', pan, gain); break }
         case 'death': play(d?.kind === 'building' ? 'chute' : id === 'ossuaire' ? 'geant' : d?.armor === 'chair' ? 'mort' : 'epave', pan, gain); break
+        case 'boarded': play('sabre', pan, Math.max(0.6, gain)); break
         case 'placed': play('pose', pan, gain); break
         case 'built': play('bati', pan, gain); break
         case 'trained': play('recrue', pan, gain * 0.8); break
@@ -144,6 +146,11 @@ export function createAudio(opt: AudioOptions = {}) {
         case 'win': play('gong'); break
       }
     },
+    /** A character of the story speaks; '' stops the voice. */
+    say(who: string, text: string) { if (!text) speech?.stop(); else if (ctx?.state === 'running') speech?.say(who, text) },
+    /** A unit answers, or the side bar announces. */
+    bark(who: string, text: string) { if (ctx?.state === 'running') speech?.bark(who, text) },
+    warm(who: string, text: string) { speech?.warm(who, text) },
     ui(name: UiSound) { play('ui-' + name, 0, 1, true) },
     volume(kind: VolumeKind, v: number) {
       vol[kind] = Math.max(0, Math.min(1, v)); if (!ctx) return

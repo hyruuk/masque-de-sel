@@ -1,12 +1,12 @@
-// Recorded music: the pieces of tools/orchestre.py, streamed and crossfaded. The synthesised score of music.ts stays as the understudy.
+// Recorded music: the pieces cut by tools/disques.py, streamed and crossfaded. The synthesised score of music.ts stays as the understudy.
 import type { MusicState } from './score.ts'
 export type Mood = MusicState | 'mechants'
-const SETS: Record<Mood, string[]> = { titre: ['titre'], briefing: ['briefing'], mechants: ['mechants'], calme: ['calme-1', 'calme-2', 'calme-3'], tension: ['tension'], bataille: ['bataille-1', 'bataille-2'], victoire: ['victoire'], defaite: ['defaite'] }
+const SETS: Record<Mood, string[]> = { titre: ['titre'], briefing: ['briefing'], mechants: ['mechants'], calme: ['calme-1', 'calme-2', 'calme-3'], tension: ['tension'], bataille: ['bataille-2', 'bataille-1', 'bataille-3'], victoire: ['victoire'], defaite: ['defaite'] }
 /** Seconds to fade a piece in; the old one leaves over the same time. */
 const FADE: Record<Mood, number> = { titre: 1.5, briefing: 1.5, mechants: 0.6, calme: 5, tension: 3, bataille: 1.2, victoire: 0.4, defaite: 1.5 }
 /** Least time a mood is kept before a calmer one may follow, so that the record is not changed at every skirmish. */
 const HOLD: Partial<Record<Mood, number>> = { bataille: 28, tension: 16 }, HEAT: Record<Mood, number> = { titre: 0, briefing: 0, mechants: 0, calme: 1, tension: 2, bataille: 3, victoire: 9, defaite: 9 }
-const TAIL = 6 // every piece ends with this much echo: the next one starts over it
+const TAIL = 3 // every piece fades over its last seconds: the next one starts over it
 interface Disc { el: HTMLAudioElement; gain: GainNode; mood: Mood; name: string }
 export class Records {
   private now: Disc | null = null; private since = 0; private turn: Partial<Record<Mood, number>> = {}; private last = new Map<string, number>(); private wanted: Mood | null = null; private broken = 0

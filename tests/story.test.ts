@@ -75,9 +75,9 @@ test('every unit has barks of every kind, none repeated', () => {
   for (const d of DEFS) if (d.kind === 'unit') {
     const b = BARKS[d.id]
     assert.ok(b, `no barks for ${d.id}`)
-    for (const k of ['select', 'order', 'attack', 'death', 'bored'] as const) { assert.ok(b[k].length, `${d.id}.${k}`); all.push(...b[k]) }
-    const n = Object.values(b).flat().length
-    assert.ok(n >= 6 && n <= 10, `${d.id}: ${n} barks`)
+    for (const k of ['select', 'order', 'attack', 'death', 'bored', 'annoyed'] as const) { assert.ok(b[k].length, `${d.id}.${k}`); all.push(...b[k]) }
+    assert.deepEqual([b.select, b.order, b.attack, b.annoyed].map(l => l.length), [4, 4, 3, 4], d.id)
+    for (const text of b.annoyed) assert.ok(text.length <= 70, text)
   }
   for (const n of Object.values(NOTICES)) all.push(...n)
   for (const text of all) assert.ok(text.length > 1 && text.length <= 90, `${text.length}: ${text}`)

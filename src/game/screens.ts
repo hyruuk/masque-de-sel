@@ -7,17 +7,18 @@ import { forget, type Card } from '../story/run.ts'
 import { dropGame, keptGame } from './kept.ts'
 import { clock, el, face, portrait, speaker, $ } from './hud.ts'
 import type { Mood } from '../audio/audio.ts'
+import { voiceTime } from '../audio/voix.ts'
 import type { Session, Setup } from './session.ts'
 import { SCHOOL } from './tuto.ts'
 
-export interface Options { master: number; music: number; sfx: number; edge: boolean; guide: boolean; tuto: boolean; speed: number; scroll: number; fps: boolean }
+export interface Options { master: number; music: number; sfx: number; voice: number; edge: boolean; guide: boolean; tuto: boolean; speed: number; scroll: number; fps: boolean }
 /** learned: lessons of the tutorial already learnt. */
 export interface Save { done: string[]; learned: string[]; options: Options }
-const KEY = 'masque-de-sel', FIRST: Options = { master: 0.8, music: 0.7, sfx: 0.8, edge: true, guide: true, tuto: true, speed: 1, scroll: 1, fps: false }
+const KEY = 'masque-de-sel', FIRST: Options = { master: 0.8, music: 0.7, sfx: 0.8, voice: 0.8, edge: true, guide: true, tuto: true, speed: 1, scroll: 1, fps: false }
 export function load(): Save { let s: Partial<Save> = {}; try { s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Save> } catch { /* private window or damaged save */ } return { done: s.done ?? [], learned: s.learned ?? [], options: { ...FIRST, ...s.options } } }
 export function store(s: Save) { try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* private window: play without saving */ } }
 
-export interface Host { save: Save; start: (s: Setup) => void; takeUp: () => void; title: () => void; resume: () => void; restart: () => void; click: () => void; apply: () => void; music: (m: Mood) => void }
+export interface Host { save: Save; start: (s: Setup) => void; takeUp: () => void; title: () => void; resume: () => void; restart: () => void; click: () => void; apply: () => void; music: (m: Mood) => void; say: (who: string, text: string) => void; warm: (who: string, text: string) => void }
 /** What each level really does, in one line. */
 const LEVELS: { id: AILevel; name: string; text: string }[] = [
   { id: 'mousse', name: 'Mousse', text: 'Tu débutes. Dix minutes de paix, puis trois ou quatre soldats qui frappent avant d’entrer.' },
@@ -94,8 +95,8 @@ export class Screens {
   /** Paintings with one sentence each, for the opening and the end of the story. A card without a painting of its own is shown over `rest`. */
   private cards(list: Card[], then: () => void, rest = '') {
     let i = -1, timer: ReturnType<typeof setTimeout> | undefined; const box = el('section', 'intro'), text = el('p'), foot = el('div', 'foot'); let pic: HTMLElement = el('span', 'face')
-    const turn = () => { clearTimeout(timer); if (++i >= list.length) { then(); return } const c = list[i], away = c.image === 'titre' || c.image.startsWith('fond-'), f = (rest && away ? scene(rest) ?? scene(i ? 'gentils' : 'mer') : null) ?? scene(c.image) ?? face(c.image); pic.replaceWith(f); pic = f; const t = el('p', '', c.text); box.querySelector('p')!.replaceWith(t); timer = setTimeout(turn, c.seconds * 1000) }
-    foot.append(this.btn('Passer', then, 'left'), this.btn('Suite', turn, 'main')); box.append(pic, text, foot); box.addEventListener('click', e => { if (!(e.target as HTMLElement).closest('button')) turn() }); this.show(box); this.stop = () => clearTimeout(timer); turn()
+    const turn = () => { clearTimeout(timer); if (++i >= list.length) { then(); return } const c = list[i], away = c.image === 'titre' || c.image.startsWith('fond-'), f = (rest && away ? scene(rest) ?? scene(i ? 'gentils' : 'mer') : null) ?? scene(c.image) ?? face(c.image); pic.replaceWith(f); pic = f; const t = el('p', '', c.text); box.querySelector('p')!.replaceWith(t); this.host.say('saumure', c.text); if (list[i + 1]) this.host.warm('saumure', list[i + 1].text); timer = setTimeout(turn, Math.max(c.seconds, voiceTime('saumure', c.text) + 0.9) * 1000) }
+    foot.append(this.btn('Passer', then, 'left'), this.btn('Suite', turn, 'main')); box.append(pic, text, foot); box.addEventListener('click', e => { if (!(e.target as HTMLElement).closest('button')) turn() }); this.show(box); this.stop = () => { clearTimeout(timer); this.host.say('', '') }; turn()
   }
   briefing(m: Mission) { this.dialogue(m, m.briefing, () => this.orders(m), true) }
   private orders(m: Mission) {
@@ -110,10 +111,10 @@ export class Screens {
       if (!full) { end(); return } if (++i >= lines.length) { then(); return }
       const l = lines[i], c = speaker(l.who); if (i === 0 || portrait(lines[i - 1].who, lines[i - 1].mood) !== portrait(l.who, l.mood)) { const f = this.sitter(l.who, l.mood), old = pic; old.classList.add('gone'); old.after(f); pic = f; setTimeout(() => old.remove(), 600) }
       count.replaceChildren(...lines.map((_, k) => el('i', k < i ? 'past' : k === i ? 'now' : '')))
-      const foe = c.faction === 'Varangue'; box.classList.toggle('enemy', foe); if (brief) this.host.music(foe ? 'mechants' : 'briefing'); name.textContent = c.name; role.textContent = c.title; full = false; let n = 0; const rest = el('s')
+      const foe = c.faction === 'Varangue'; box.classList.toggle('enemy', foe); if (brief) this.host.music(foe ? 'mechants' : 'briefing'); name.textContent = c.name; role.textContent = c.title; full = false; this.host.say(l.who, l.text); if (lines[i + 1]) this.host.warm(lines[i + 1].who, lines[i + 1].text); let n = 0; const rest = el('s')
       const type = () => { n += 2; if (n >= l.text.length) { end(); return } rest.textContent = l.text.slice(n); line.replaceChildren(l.text.slice(0, n), rest) }; type(); clearInterval(timer); timer = setInterval(type, 28)
     }
-    foot.append(this.btn('Passer', then, 'left'), this.btn('Suite', turn, 'main')); say.append(place, name, role, line, count); const wide = scene(m.id); if (wide) box.append(wide); box.append(pic, this.embers(14), say, foot); box.addEventListener('click', e => { if (!(e.target as HTMLElement).closest('button')) turn() }); this.show(box); this.stop = () => clearInterval(timer); turn()
+    foot.append(this.btn('Passer', then, 'left'), this.btn('Suite', turn, 'main')); say.append(place, name, role, line, count); const wide = scene(m.id); if (wide) box.append(wide); box.append(pic, this.embers(14), say, foot); box.addEventListener('click', e => { if (!(e.target as HTMLElement).closest('button')) turn() }); this.show(box); this.stop = () => { clearInterval(timer); this.host.say('', '') }; turn()
   }
   /** The end of the school. */
   private diploma(won: boolean) {
@@ -123,16 +124,16 @@ export class Screens {
     foot.append(this.btn('Menu', () => this.host.title(), 'left'), this.btn('Rejouer la leçon', () => this.host.restart(), won ? '' : 'main')); if (won) foot.append(this.btn('Commencer l’histoire', () => (this.host.save.done.length ? this.briefing(first) : this.intro(first)), 'main')); box.append(this.sitter('saumure'), this.embers(34), say, foot); this.show(box)
   }
   pause(s: Session) {
-    const nav = el('nav', 'menu'), back = () => this.host.resume(); const sound = el('div', 'set'); this.slide(sound, 'Musique', 'music', 0, 1); this.slide(sound, 'Bruitages', 'sfx', 0, 1); nav.append(this.btn('Reprendre', back, 'main'), this.btn('Commandes', () => this.keys(() => this.pause(s))), this.btn('Réglages', () => this.options(() => this.pause(s))), this.btn('Recommencer', () => this.host.restart()), this.btn('Quitter la partie', () => this.host.title(), '', 'Elle est gardée, tu pourras la reprendre')); this.show(this.page('Pause', el('p', '', `${s.setup.mission?.title ?? s.sim.map.name}, ${clock(s.seconds)}`), nav, sound), true, back)
+    const nav = el('nav', 'menu'), back = () => this.host.resume(); const sound = el('div', 'set'); this.slide(sound, 'Musique', 'music', 0, 1); this.slide(sound, 'Bruitages', 'sfx', 0, 1); this.slide(sound, 'Voix', 'voice', 0, 1); nav.append(this.btn('Reprendre', back, 'main'), this.btn('Commandes', () => this.keys(() => this.pause(s))), this.btn('Réglages', () => this.options(() => this.pause(s))), this.btn('Recommencer', () => this.host.restart()), this.btn('Quitter la partie', () => this.host.title(), '', 'Elle est gardée, tu pourras la reprendre')); this.show(this.page('Pause', el('p', '', `${s.setup.mission?.title ?? s.sim.map.name}, ${clock(s.seconds)}`), nav, sound), true, back)
   }
   keys(back: () => void) { const dl = el('dl', 'keys'); for (const [k, t] of KEYS) { const d = el('div'); d.append(el('dt', '', k), el('dd', '', t)); dl.append(d) } const foot = el('div', 'foot'); foot.append(this.btn('Retour', back, 'main')); this.show(this.page('Commandes', dl, foot), true, back) }
-  private slide(set: HTMLElement, name: string, k: 'master' | 'music' | 'sfx' | 'speed' | 'scroll', min: number, max: number) {
+  private slide(set: HTMLElement, name: string, k: 'master' | 'music' | 'sfx' | 'voice' | 'speed' | 'scroll', min: number, max: number) {
     const o = this.host.save.options, ratio = k === 'speed' || k === 'scroll', show = () => (ratio ? `× ${o[k].toFixed(2).replace('.', ',')}` : `${Math.round(o[k] * 100)} %`), i = el('input'), out = el('output', '', show()), l = el('label', '', name), fill = () => i.style.setProperty('--at', `${((o[k] - min) / (max - min)) * 100}%`)
     i.type = 'range'; i.min = String(min); i.max = String(max); i.step = '0.05'; i.value = String(o[k]); fill(); i.addEventListener('input', () => { o[k] = Number(i.value); out.textContent = show(); fill(); store(this.host.save); this.host.apply() }); if (k === 'sfx') i.addEventListener('change', () => this.host.click()); l.append(i, out); set.append(l)
   }
   options(back: () => void) {
     const o = this.host.save.options, set = el('div', 'set')
-    this.slide(set, 'Volume général', 'master', 0, 1); this.slide(set, 'Musique', 'music', 0, 1); this.slide(set, 'Bruitages', 'sfx', 0, 1); this.slide(set, 'Vitesse du jeu', 'speed', 0.6, 1.6); this.slide(set, 'Vitesse de la carte', 'scroll', 0.5, 2)
+    this.slide(set, 'Volume général', 'master', 0, 1); this.slide(set, 'Musique', 'music', 0, 1); this.slide(set, 'Bruitages', 'sfx', 0, 1); this.slide(set, 'Voix', 'voice', 0, 1); this.slide(set, 'Vitesse du jeu', 'speed', 0.6, 1.6); this.slide(set, 'Vitesse de la carte', 'scroll', 0.5, 2)
     for (const [k, name] of [['tuto', 'Tutoriel, pas à pas'], ['guide', 'Conseils de Mère Saumure'], ['edge', 'La carte avance quand la souris touche le bord'], ['fps', 'Afficher les images par seconde']] as const) { const i = el('input'), l = el('label', '', name); i.type = 'checkbox'; i.checked = o[k]; l.append(i); set.append(l); i.addEventListener('input', () => { o[k] = i.checked; if (k === 'tuto' && i.checked) this.host.save.learned = []; store(this.host.save); this.host.apply() }) }
     const listen = el('a', 'listen', 'Écouter la musique du jeu'); listen.href = 'ecoute.html'; listen.target = '_blank'; set.append(listen)
     const { save } = this.host; if (save.done.length && document.body.dataset.screen === 'title') { // two clicks, because it cannot be undone

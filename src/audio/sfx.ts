@@ -46,6 +46,7 @@ export const SOUNDS: Record<string, Spec> = {
   flammes: S(1, 3, -19, 3, 0.16, 4, 0.12, k => { k.noise({ a: 0.08, d: 0.8, f: 520, f2: 300, q: 0.5, g: 0.9 }); k.noise({ a: 0.05, d: 0.6, f: 1500, f2: 800, q: 0.8, g: 0.28 }); k.many(16, 0.05, 0.75, t => k.noise({ t, d: 0.02, f: k.rnd(900, 2400), q: 3, g: 0.3 })) }),
   corne: S(1.6, 2, -15, 6, 0.3, 2, 0.45, k => { for (const [f, g] of [[87, 0.6], [87.8, 0.6], [130.6, 0.35]]) k.tone({ a: 0.05, hold: 0.45, d: 0.7, f: f * 0.94, f2: f, fd: 0.08, type: 'sawtooth', lp: 620, g }); k.noise({ a: 0.05, d: 0.9, f: 420, q: 1.5, g: 0.2 }) }),
   masse: S(0.8, 3, -16, 4, 0.07, 3, 0.2, k => { k.noise({ a: 0.05, d: 0.08, f: 500, f2: 1300, q: 1.5, g: 0.3 }); const t = 0.09, o = k.drive(2, 4000); k.tone({ t, d: 0.2, f: 130, f2: 48, g: 1, out: o }); k.modes(236, METAL, 0.45, 0.4, t); k.many(5, t, t + 0.3, x => k.modes(k.rnd(900, 1500), [1, 1.6], 0.06, 0.12, x)) }),
+  sabre: S(1, 3, -18, 6, 0.12, 3, 0.2, k => { k.modes(k.rnd(900, 1300), METAL, 0.3, 0.6); k.noise({ d: 0.05, f: 2600, f2: 1200, q: 0.8, g: 0.6 }) }),
   // Hits, by what is struck
   chair: S(0.35, 4, -24, 1, 0.05, 4, 0.06, k => { k.noise({ d: 0.07, f: 620, f2: 260, q: 1, g: 0.9 }); k.tone({ d: 0.08, f: 150, f2: 70, g: 0.7 }); if (k.r() < 0.6) k.modes(k.rnd(700, 1000), WOOD, 0.03, 0.25, 0.01) }),
   metal: S(0.6, 4, -23, 2, 0.05, 4, 0.14, k => { k.noise({ d: 0.02, f: 1900, g: 0.5 }); k.modes(k.rnd(310, 520), METAL, 0.32, 0.6); k.tone({ d: 0.07, f: 170, f2: 80, g: 0.4 }) }),
