@@ -103,3 +103,10 @@ test('expansion: an Arche in sight is hunted by corsaire, not by mousse; without
   const w = new World(map, 1), ai = createAI(1, 'corsaire', 3), s = map.starts[1]; w.spawn(D.arche, 1, (s.x + (s.x > map.w / 2 ? -9 : 9)) * CELL, s.y * CELL); spy(w, ai, 40); w.order({ player: 1, army: 1, kind: 'sell', building: owned(w, 'nef')[0].id }); spy(w, ai, 600, () => owned(w, 'comptoir').length > 0); assert.equal(owned(w, 'comptoir').length, 1); assert.equal(w.winner, -1)
   const v = new World(map, 1), tired = createAI(1, 'corsaire', 3); v.spawn(D.arche, 1, (s.x + (s.x > map.w / 2 ? -9 : 9)) * CELL, s.y * CELL); spy(v, tired, 40); (tired as unknown as { yields: boolean }).yields = true; spy(v, tired, 100); assert.equal(v.winner, 0)
 })
+test('mousse: its village grows and its soldiers stroll between the houses, never far from home; an alarm calls them back', () => {
+  const w = new World(map, 6), ai = createAI(1, 'mousse', 6), walks = () => (ai as unknown as { strolls: { units: number[] }[] }).strolls, h = map.starts[1]; let walked = 0, farthest = 0
+  for (let i = 0; i < 6 * 1200; i++) { ai.think(w); w.step(); if (i > 2400 && i % 20 === 0) for (const s of walks()) for (const id of s.units) { const e = w.entities.get(id); if (e) { walked++; farthest = Math.max(farthest, Math.hypot(e.x / 256 / CELL - h.x, e.y / 256 / CELL - h.y)) } } }
+  assert.ok(walked > 200, `${walked}`); assert.ok(farthest < 36, `${farthest}`); assert.ok(owned(w, 'dortoir').length >= 3, 'the village did not grow')
+  const nef = owned(w, 'nef')[0]; for (let k = 0; k < 3; k++) w.spawn(D.carene, 0, nef.x / 256 + (k - 5) * 130, nef.y / 256 + 400); for (let i = 0; i < 60; i++) { ai.think(w); w.step() }
+  assert.equal(walks().length, 0)
+})

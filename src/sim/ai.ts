@@ -10,12 +10,12 @@ type Foe = P & { id: number; def: number; hp: number; seen: number; lost: boolea
 type Field = P & { spots: number[]; known: boolean; left: number }
 type Squad = { units: number[]; kind: 'assault' | 'raid'; state: 'march' | 'fight' | 'retreat'; path: P[]; goal: P; target: number; since: number; start: number; quiet: number; leave?: number }
 type Style = 'rusher' | 'economist' | 'raider'
-type Role = 'scout' | 'loot' | 'relic' | 'squad' | 'escort'
+type Role = 'scout' | 'loot' | 'relic' | 'squad' | 'escort' | 'stroll'
 /** What each level may do. No level gets extra resources. */
 type Skill = { pace: number; harvesters: number; salines: number; phares: number; firstAttack: number; mass: number; counter: number; caution: number; raids: boolean; focus: boolean; relics: number; idle: number; tech: number; party: number; most: number; rest: number; breath: number; cap: number; sites: number; settleAt: number; escort: number; visits: readonly (readonly [number, number])[] } // sites: Comptoirs it founds at most // settleAt: seconds before the first // escort: units that walk ahead of an Arche // cap: share of the player's army it never outgrows, 0 = no limit // rest: seconds between attacks // breath: seconds between two recruits // party: most units in the first attack, plus half as many each time
 
 const SKILL: Record<AILevel, Skill> = {
-  mousse: { pace: 4, harvesters: 2, salines: 1, phares: 1, firstAttack: Infinity, mass: 0.3, counter: 0, caution: 0, raids: false, focus: false, relics: 1, idle: 0.6, tech: Infinity, party: 4, most: 22, rest: 100, breath: 9, cap: 0.6, sites: 1, settleAt: 780, escort: 2, visits: Array.from({ length: 40 }, (_, i) => [600 + i * 150, Math.min(5, 3 + (i >> 1))] as const) },
+  mousse: { pace: 4, harvesters: 3, salines: 1, phares: 1, firstAttack: Infinity, mass: 0.3, counter: 0, caution: 0, raids: false, focus: false, relics: 1, idle: 0.6, tech: Infinity, party: 4, most: 22, rest: 100, breath: 9, cap: 0.6, sites: 1, settleAt: 780, escort: 2, visits: Array.from({ length: 40 }, (_, i) => [600 + i * 150, Math.min(5, 3 + (i >> 1))] as const) },
   matelot: { pace: 4, harvesters: 2, salines: 1, phares: 2, firstAttack: 860, mass: 0.3, counter: 0, caution: 0, raids: false, focus: false, relics: 1, idle: 0.6, tech: 900, party: 4, most: 24, rest: 100, breath: 6, cap: 0, sites: 1, settleAt: 420, escort: 4, visits: [[120, 3], [220, 4], [330, 6], [470, 7]] },
   corsaire: { pace: 2, harvesters: 6, salines: 2, phares: 3, firstAttack: 310, mass: 1, counter: 0.6, caution: 0.55, raids: true, focus: false, relics: 2, idle: 0.08, tech: 260, party: 26, most: 90, rest: 50, breath: 0, cap: 0, sites: 2, settleAt: 300, escort: 6, visits: [] },
   amiral: { pace: 1, harvesters: 8, salines: 2, phares: 4, firstAttack: 150, mass: 1.1, counter: 1, caution: 0.75, raids: true, focus: true, relics: 4, idle: 0, tech: 220, party: 999, most: 110, rest: 25, breath: 0, cap: 0, sites: 3, settleAt: 240, escort: 8, visits: [] },
@@ -80,6 +80,7 @@ class Brain implements AI {
   private saving = 0; private recruited = -9999; private lastAttack = 0; private attacks = 0; visits = 0; yields = false; private tall = 0 /* most buildings it ever had */; private wide = 1 /* size of the map against the first ones we made: distances weigh less on a large one */; private span = 1 /* how far apart the two homes are: neighbours need more hands at the door */; private alarm = -9999; private nextBuild = 0; private idleUntil = 0
   // expansion
   private colony: { field: Field | null; at: P; since: number; gone: boolean } | null = null; private escort: number[] = []; private stay = 0; private nextColony = 0
+  private strolls: { units: number[]; goal: P; until: number; stops: number }[] = []; private nextHut = 0
   private hoard = false /* saving for an Arche */; private income: number[] = [] /* salt mined, every ten seconds */; private works = new Map<number, Field>() /* harvester -> its field */; private shifted = 0
   private grave: { x: number; y: number; at: number }[] = []; private lastPos = new Map<number, P>()
   private siting: { def: number; spots: number[]; score: (cx: number, cy: number) => number; at: number; list: { cx: number; cy: number; v: number }[] } | null = null
@@ -117,6 +118,7 @@ class Brain implements AI {
     if (t % 20 === 14) this.harvesters()
     if (t % 40 === 16) this.upkeep()
     if (t % 20 === 18) this.settlers()
+    if (t % 20 === 19) this.stroll()
     if (t % (10 * pace) === 17) this.special()
   }
 
@@ -333,6 +335,11 @@ class Brain implements AI {
     if (phares < Math.min(skill.phares, 1 + Math.floor(t / 240)) + this.has('comptoir') && can('phare') && p.salt > 900) return powered('phare')
     if (p.salt > 3500 && this.has('chantier') < 2 && can('chantier')) return powered('chantier')
     if (p.salt > 3000 && this.has('dortoir') < 2 && can('dortoir')) return powered('dortoir')
+    // The gentle levels have more salt than soldiers: their village grows, one harmless house at a time.
+    if (skill.breath && p.salt > 2500 && now > Math.max(210 * S, this.nextHut)) {
+      this.nextHut = now + (60 + this.rnd() * 50) * S; const beds = this.has('dortoir'), stills = this.has('condenseur')
+      if (beds < 4 && beds <= stills && can('dortoir')) return powered('dortoir'); if (stills < 5 && can('condenseur')) return D.condenseur; if (beds < 4 && can('dortoir')) return powered('dortoir')
+    }
     return -1
   }
   /** The best known field without a Saline of ours close by. */
@@ -471,6 +478,7 @@ class Brain implements AI {
         v += Math.min(0.8, siege * (0.4 + 0.2 * phares)) + (d.traits.includes('siege') && phares ? 0.4 : 0)
       }
       v += (TASTE[this.style][d.id] ?? 0) + (BIAS[d.id] ?? 0) - 2.2 * this.count[id] * d.cost / spent + this.rnd() * (0.5 + (1 - skill.counter))
+      if (d.traits.includes('siege') && this.count[id] >= Math.max(2, army.length / 9)) v -= 3 // helpless against aircraft and at close quarters: a few behind the others, never a crowd
       if (d.id === 'ossuaire') v += this.count[id] < 2 ? 3 : -3
       if (v > top) { top = v; best = id }
     })
@@ -593,6 +601,7 @@ class Brain implements AI {
     if (this.squads.some(s => s.kind === 'assault' && s.state !== 'retreat')) { // reinforce in groups, not one by one
       const s = this.squads.find(s => s.kind === 'assault' && s.state !== 'retreat')!
       if (force > s.start * 0.4 && s.state === 'fight') { const c = this.centre(s.units); this.squads.push({ units: home, kind: 'assault', state: 'march', path: this.route(this.centre(home), c), goal: s.goal, target: s.target, since: now, start: force, quiet: now }); for (const id of home) this.roles.set(id, 'squad') }
+      else if ((this.haste > 0 || this.winning) && force > 5000 && now - this.lastAttack > 35 * S) { this.send('assault', home); this.lastAttack = now } // late in the war nobody waits for the first wave to be over
       return
     }
     if (this.attacks && !this.winning && now - this.lastAttack < skill.rest * S) return
@@ -641,9 +650,9 @@ class Brain implements AI {
       if (s.state === 'march') {
         const next = s.path[0]
         if (!next) { s.state = 'fight'; s.since = now; continue }
-        const there = s.units.filter(id => far(cell(this.own.get(id)!), next) < 6 + Math.sqrt(s.units.length)).length
+        const tight = skill.caution > 0 && s.kind === 'assault' && s.path.length === 2, there = s.units.filter(id => far(cell(this.own.get(id)!), next) < (tight ? 5 + Math.sqrt(s.units.length) * 0.8 : 6 + Math.sqrt(s.units.length))).length // before the last stretch the quick wait for the slow: a column that arrives in pieces dies in pieces
         if (guns.length && theirs > ours * 0.15 && s.kind === 'assault') { this.fight(s, c, around, guns); s.since = now }
-        else if (there >= s.units.length * 0.6 || now - s.since > 40 * S) { s.path.shift(); s.since = now; if (s.path[0]) this.go('amove', s.units, s.path[0]) }
+        else if (there >= s.units.length * (tight ? 0.85 : 0.6) || now - s.since > 40 * S) { s.path.shift(); s.since = now; if (s.path[0]) this.go('amove', s.units, s.path[0]) }
         else this.go(s.kind === 'raid' ? 'move' : 'amove', s.units, next)
       } else this.fight(s, c, around, guns)
     }
@@ -673,6 +682,25 @@ class Brain implements AI {
       const t = this.aim(s.kind, c)
       s.goal = t.p; s.target = t.id; s.since = now
       if (far(c, t.p) > 22) { s.path = this.route(c, t.p); s.state = 'march' } else this.go('amove', s.units, this.open(t.p), 3)
+    }
+  }
+  /** The gentle levels: soldiers go for a walk in pairs from house to house, stop, look around, and take turns. Never outside the base; an alarm ends it. */
+  private stroll(): void {
+    const { skill } = this, now = this.sim.tick; if (!skill.breath) return
+    const free = (w: { units: number[] }) => { for (const id of w.units) if (this.roles.get(id) === 'stroll') { this.roles.delete(id); this.orders.delete(id) } }
+    for (const w of this.strolls) w.units = w.units.filter(id => this.own.has(id) && this.roles.get(id) === 'stroll')
+    if (now - this.alarm < 12 * S || !this.buildings.length || this.yields) { for (const w of this.strolls) free(w); this.strolls = []; return }
+    const next = (from: P): P => { const near = this.buildings.filter(b => far(cell(b), this.home) < 22), b = near[Math.floor(this.rnd() * near.length)], d = DEFS[b?.def ?? D.nef], c = b ? cell(b) : from, a = this.rnd() * 6.283; return this.open({ x: c.x + Math.cos(a) * (d.w! / 2 + 1.8), y: c.y + Math.sin(a) * (d.h! / 2 + 1.8) }) }
+    this.strolls = this.strolls.filter(w => { if (w.units.length && w.stops > 0) return true; free(w); return false })
+    const foot = this.reserve.filter(id => DEFS[this.own.get(id)!.def].armor === 'chair' && far(cell(this.own.get(id)!), this.home) < 26)
+    if (this.strolls.length < Math.min(3, Math.floor((foot.length + this.strolls.length * 2) / 3)) && foot.length >= 2) { // whoever has stood longest: they take turns
+      const pair = [foot.splice(Math.floor(this.rnd() * foot.length), 1)[0], foot.splice(Math.floor(this.rnd() * foot.length), 1)[0]]
+      for (const id of pair) this.roles.set(id, 'stroll'); this.strolls.push({ units: pair, goal: next(this.home), until: now + 40 * S, stops: 5 })
+    }
+    for (const w of this.strolls) {
+      if (far(this.centre(w.units), w.goal) < 2.5 && w.until > now + 9 * S) w.until = now + Math.round((3 + this.rnd() * 5) * S) // arrived: a look around
+      if (now > w.until) { w.goal = next(this.home); w.until = now + 40 * S; w.stops-- }
+      this.go('amove', w.units, w.goal, 6)
     }
   }
   private closest(list: Entity[], p: P): Entity { return list.reduce((a, b) => far(cell(b), p) < far(cell(a), p) ? b : a) }
