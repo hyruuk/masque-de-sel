@@ -19,6 +19,10 @@ const BIN = 380 // px, side of a bin of the neighbour grid: more than the space 
 const seconds = (s: number) => Math.max(1, Math.round(s * TICK_RATE))
 const player = (salt: number): Player => ({ salt, made: 0, used: 0, queues: { 'Bâtiments': [], Infanterie: [], 'Véhicules': [] }, kills: 0, losses: 0, mined: 0, rejeu: -1, bounty: 0, repeat: [] })
 const has = (d: Def, trait: string) => d.traits.includes(trait)
+/** Buildings that take salt in. */
+const depot = (b: Body) => b.d.id === 'saline' || b.d.id === 'comptoir'
+/** Cells between two footprints, 0 or less if they touch. */
+const apart = (b: { cx: number; cy: number; d: Def }, cx: number, cy: number, d: Def) => Math.max(b.cx - cx - d.w!, cx - b.cx - b.d.w!, b.cy - cy - d.h!, cy - b.cy - b.d.h!)
 /** A harvester at work. */
 const hauls = (u: Body) => u.order === 'harvest'
 /** Place in the ranks: 0 armour in front, 1 the crowd, 2 those who shoot far or break fast, 3 those who must be protected. */
@@ -37,7 +41,7 @@ export class World implements Sim {
   private fogs: [Fog, Fog]; private memory: [Map<number, Ghost>, Map<number, Ghost>] = [new Map(), new Map()]; private shown: [Ghost[], Ghost[]] = [[], []]
   private next = 1; private orders: Command[] = []; private rng: Rng
   private sought = -1; private pairs = new Int32Array(4096); fires: Fire[] = []; hulls: Hull[] = []; private shells: Shell[] = []; private fallen: [{ def: number; tick: number }[], { def: number; tick: number }[]] = [[], []]
-  private sweep = -1 /* tick of the second look after a new building */; private had = [false, false]; private razed = [0, 0] /* buildings each army lost */; private low = [false, false]; private bell = [-9999, -9999]; private bellAt = [{ x: 0, y: 0 }, { x: 0, y: 0 }]
+  private sweep = -1 /* tick of the second look after a new building */; private had = [false, false]; private bare = [false, false] /* no building left */; private razed = [0, 0] /* buildings each army lost */; private low = [false, false]; private bell = [-9999, -9999]; private bellAt = [{ x: 0, y: 0 }, { x: 0, y: 0 }]
   private relicTimer: Int32Array; private relicClaim: Int8Array
   private heads: Int32Array; private links = new Int32Array(1024); private bw: number; private bh: number; private fw: number; private fh: number; private small: Int32Array; private chain = new Int32Array(1024); private hits: Body[] = []
   private reserved: Uint8Array // cells of relics: nothing is built there
@@ -70,23 +74,39 @@ export class World implements Sim {
   private spots(army: Army, b: Body): boolean {
     if (b.army === army) return true
     if (b.hidden || army < 0) return false
+    if (b.mobile && b.army >= 0 && this.bare[b.army] && has(b.d, 'settle')) return true // all that is left of an army cannot hide
     if (!b.mobile) return this.fogs[army as Side].rect(b.cx, b.cy, b.d.w!, b.d.h!)
     return this.fogs[army as Side].cells[Math.floor(b.y / (CELL * FP)) * this.map.w + Math.floor(b.x / (CELL * FP))] === 2
   }
   private stands(army: Army, def: number): boolean { for (const b of this.halls) if (b.army === army && b.def === def && b.built >= 1000 && !b.dead) return true; return false }
+  /** The Nef, or a Comptoir in its stead. */
+  private seated(army: Army): boolean { return this.stands(army, D.nef) || this.stands(army, D.comptoir) }
   locked(army: Side, def: number): string {
     const d = DEFS[def]
     if (!d || !d.tab) return 'Inconnu'
-    if (d.kind === 'building' && def !== D.nef && !this.stands(army, D.nef)) return `Il faut : ${DEFS[D.nef].name}`
-    for (const n of d.needs) if (!this.stands(army, D[n])) return `Il faut : ${DEFS[D[n]].name}`
+    if (d.kind === 'building' && def !== D.nef && !this.seated(army)) return `Il faut : ${DEFS[D.nef].name}`
+    for (const n of d.needs) if (n === 'nef' ? !this.seated(army) : !this.stands(army, D[n])) return `Il faut : ${DEFS[D[n]].name}`
     return ''
   }
-  canPlace(army: Side, def: number, cx: number, cy: number): boolean {
+  canSettle(army: Side, cx: number, cy: number): boolean { return this.canPlace(army, D.comptoir, cx, cy) }
+  settleRefusal(army: Side, cx: number, cy: number): string { return this.refusal(army, D.comptoir, cx, cy) }
+  /** Footprints that must be kept clear: where our Arches are unfolding. */
+  private sites(army: Army, but: Body | null = null): { cx: number; cy: number; d: Def }[] { const out: { cx: number; cy: number; d: Def }[] = []; for (const u of this.units) if (u.unfold && u !== but && u.army === army && !u.dead) out.push({ ...u.site!, d: DEFS[D.comptoir] }); return out }
+  /** Buildings of the other side that this army knows of. */
+  private foes(army: Side): { cx: number; cy: number; d: Def }[] {
+    const out: { cx: number; cy: number; d: Def }[] = []; for (const g of this.memory[army].values()) if (g.army >= 0) { const d = DEFS[g.def]; out.push({ cx: Math.round(g.x / FP / CELL - d.w! / 2), cy: Math.round(g.y / FP / CELL - d.h! / 2), d }) } return out
+  }
+  /** Close enough to our own buildings; for a Comptoir, far enough from theirs. */
+  private reaches(army: Side, def: number, cx: number, cy: number): boolean {
+    const d = DEFS[def]; if (def === D.comptoir) return !this.foes(army).some(b => apart(b, cx, cy, d) < R.settleClear)
+    return this.halls.some(b => b.army === army && !b.dead && apart(b, cx, cy, d) <= R.buildReach)
+  }
+  canPlace(army: Side, def: number, cx: number, cy: number, but: Body | null = null): boolean {
     const d = DEFS[def], { w, h, terrain } = this.map
     if (d?.kind !== 'building' || !Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 || cx + d.w! > w || cy + d.h! > h) return false
     for (let y = cy; y < cy + d.h!; y++) for (let x = cx; x < cx + d.w!; x++) if (terrain[y][x] !== '.' || !this.fog[army][y * w + x] || this.nav.solid[0][y * w + x] || this.reserved[y * w + x]) return false
     for (let i = 0; i < this.saltLeft.length; i++) { const s = this.map.salt[i]; if (this.saltLeft[i] > 0 && s.x >= cx && s.x < cx + d.w! && s.y >= cy && s.y < cy + d.h!) return false }
-    return this.halls.some(b => b.army === army && !b.dead && Math.max(b.cx - cx - d.w!, cx - b.cx - b.d.w!, b.cy - cy - d.h!, cy - b.cy - b.d.h!) <= R.buildReach)
+    return !this.sites(army, but).some(s => apart(s, cx, cy, d) < 0) && this.reaches(army, def, cx, cy)
   }
   private plots = new Map<number, Plot>()
   /** Every valid place at once, for the ghost and the marks on the ground. Refreshed twice a second and after each new building. */
@@ -95,9 +115,12 @@ export class World implements Sim {
     if (old && old.base === this.nav.version && this.tick - old.tick < 10 && this.tick >= old.tick) return old
     const shut = new Uint8Array(w * h), sum = new Int32Array((w + 1) * (h + 1)), at = new Uint8Array(w * h), cells = new Uint8Array(w * h)
     this.saltLeft.forEach((n, i) => { const s = this.map.salt[i]; if (n > 0) shut[s.y * w + s.x] = 1 })
+    for (const s of this.sites(army)) for (let j = 0; j < s.d.h!; j++) shut.fill(1, (s.cy + j) * w + s.cx, (s.cy + j) * w + s.cx + s.d.w!)
     for (let y = 0; y < h; y++) for (let x = 0, row = 0; x < w; x++) { const k = y * w + x; row += shut[k] || terrain[y][x] !== '.' || !this.fog[army][k] || this.nav.solid[0][k] || this.reserved[k] ? 1 : 0; sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1] + row }
     const full = (x: number, y: number) => sum[(y + bh) * (w + 1) + x + bw] - sum[y * (w + 1) + x + bw] - sum[(y + bh) * (w + 1) + x] + sum[y * (w + 1) + x]
-    for (const b of this.halls) if (b.army === army && !b.dead) for (let y = Math.max(0, b.cy - bh - R.buildReach); y <= Math.min(h - bh, b.cy + b.d.h! + R.buildReach); y++) for (let x = Math.max(0, b.cx - bw - R.buildReach); x <= Math.min(w - bw, b.cx + b.d.w! + R.buildReach); x++) {
+    if (def === D.comptoir) { // anywhere but near the other side
+      const foes = this.foes(army); for (let y = 0; y <= h - bh; y++) for (let x = 0; x <= w - bw; x++) if (!full(x, y) && !foes.some(b => apart(b, x, y, d) < R.settleClear)) { at[y * w + x] = 1; for (let j = y; j < y + bh; j++) cells.fill(1, j * w + x, j * w + x + bw) }
+    } else for (const b of this.halls) if (b.army === army && !b.dead) for (let y = Math.max(0, b.cy - bh - R.buildReach); y <= Math.min(h - bh, b.cy + b.d.h! + R.buildReach); y++) for (let x = Math.max(0, b.cx - bw - R.buildReach); x <= Math.min(w - bw, b.cx + b.d.w! + R.buildReach); x++) {
       if (at[y * w + x] || full(x, y)) continue
       at[y * w + x] = 1; for (let j = y; j < y + bh; j++) cells.fill(1, j * w + x, j * w + x + bw)
     }
@@ -119,19 +142,20 @@ export class World implements Sim {
   refusal(army: Side, def: number, cx: number, cy: number): string {
     if (this.canPlace(army, def, cx, cy)) return ''
     const d = DEFS[def], { w, h, terrain, salt } = this.map, seen: Record<string, number> = {}, note = (s: string) => { seen[s] = (seen[s] ?? 0) + 1 }
-    if (!this.halls.some(b => b.army === army && !b.dead && Math.max(b.cx - cx - d.w!, cx - b.cx - b.d.w!, b.cy - cy - d.h!, cy - b.cy - b.d.h!) <= R.buildReach)) return `Trop loin : à ${R.buildReach} cases au plus d’un de tes bâtiments.`
+    if (def !== D.comptoir && !this.reaches(army, def, cx, cy)) return `Trop loin : à ${R.buildReach} cases au plus d’un de tes bâtiments.`
     for (let y = cy; y < cy + d.h!; y++) for (let x = cx; x < cx + d.w!; x++) {
       const k = y * w + x
       if (x < 0 || y < 0 || x >= w || y >= h) note('Ici, la carte s’arrête.')
       else if (!this.fog[army][k]) note('Personne n’est encore allé voir ici : envoie d’abord une troupe.')
       else if (terrain[y][x] === '#') note('Il y a un rocher : il faut du sol plat.')
       else if (terrain[y][x] === '~') note('C’est de la saumure : ton bâtiment coulerait.')
+      else if (this.sites(army).some(s => x >= s.cx && x < s.cx + s.d.w! && y >= s.cy && y < s.cy + s.d.h!)) note('Une Arche se déplie ici : on ne pousse pas.')
       else if (this.nav.solid[0][k]) note('Il y a déjà un bâtiment ici.')
       else if (this.reserved[k]) note('Il y a un vieux phare ici : place réservée.')
       else if (salt.some((s, i) => this.saltLeft[i] > 0 && s.x === x && s.y === y)) note('Il y a du sel ici : on ne bâtit pas sur l’argent.')
       else if (terrain[y][x] === ',') note('C’est un passage : il doit rester libre.')
     }
-    return Object.entries(seen).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'Pas la place ici.'
+    return Object.entries(seen).sort((a, b) => b[1] - a[1])[0]?.[0] ?? (this.reaches(army, def, cx, cy) ? 'Pas la place ici.' : `Trop près d’eux : il faut ${R.settleClear} cases entre un Comptoir et leurs murs. Les voisins sont épouvantables.`)
   }
   order(c: Command): void { this.orders.push(c) }
 
@@ -299,7 +323,7 @@ export class World implements Sim {
     const a: Side = c.army, p = this.players[a]
     if ('units' in c) {
       if (!Array.isArray(c.units)) return
-      const us: Body[] = []; for (const id of new Set(c.units)) { const u = this.bodies.get(id); if (u && u.mobile && u.army === a && !u.dead) us.push(u) }
+      const us: Body[] = []; for (const id of new Set(c.units)) { const u = this.bodies.get(id); if (u && u.mobile && u.army === a && !u.dead && !u.unfold) us.push(u) }
       us.sort((q, r) => q.id - r.id)
       switch (c.kind) {
         case 'move': case 'amove': {
@@ -322,10 +346,17 @@ export class World implements Sim {
           if (!finite(c.x, c.y)) return
           for (const u of us) if (has(u.d, 'harvest')) {
             this.clear(u); u.order = 'harvest'; u.vein = -1; u.timer = 0
-            const dock = this.halls.find(b => b.army === a && b.d.id === 'saline' && b.gap(c.x, c.y) <= 0)
-            if (dock) u.phase = u.cargo > 0 ? 2 : 0; else { u.phase = 0; u.told = true; u.hintX = c.x; u.hintY = c.y }
+            const dock = this.halls.find(b => b.army === a && depot(b) && b.gap(c.x, c.y) <= 0)
+            if (dock) { u.phase = u.cargo > 0 ? 2 : 0; u.told = true; u.hintX = dock.x / FP; u.hintY = dock.y / FP } // it brings its salt, and works from there from now on
+            else { u.phase = 0; u.told = true; u.hintX = c.x; u.hintY = c.y }
           }
           return
+        case 'settle': {
+          if (!finite(c.x, c.y)) return
+          const booked: { cx: number; cy: number }[] = []
+          for (const u of us) if (has(u.d, 'settle')) { const s = this.berthOf(a, u, c.x, c.y, booked); if (s) { booked.push(s); this.sail(u, s) } }
+          return
+        }
         case 'stop': for (const u of us) this.clear(u); return
         case 'hold': for (const u of us) { this.clear(u); if (!has(u.d, 'harvest')) u.order = 'hold' } return
         case 'deploy': for (const u of us) if (has(u.d, 'siege')) { const to = u.setting ? !u.want : !u.deployed; this.clear(u); this.anchor(u, to) } return
@@ -382,11 +413,37 @@ export class World implements Sim {
     this.fallen[a] = []; this.players[a].rejeu = R.rejeuEvery
     this.emit('rejeu', { def: D.reliquaire, army: a, id: -1, x: x * FP, y: y * FP }, raised.length)
   }
+  /** Room for a Comptoir near a point (px), away from those already promised. */
+  private berthOf(a: Side, u: Body, x: number, y: number, booked: { cx: number; cy: number }[] = []): { cx: number; cy: number } | null {
+    const d = DEFS[D.comptoir], x0 = Math.round(x / CELL - d.w! / 2), y0 = Math.round(y / CELL - d.h! / 2), reach = R.settleSeek; let best: { cx: number; cy: number } | null = null, record = Infinity
+    for (let cy = y0 - reach; cy <= y0 + reach; cy++) for (let cx = x0 - reach; cx <= x0 + reach; cx++) {
+      const v = (cx + d.w! / 2 - x / CELL) ** 2 + (cy + d.h! / 2 - y / CELL) ** 2
+      if (v < record && v <= reach * reach && !booked.some(b => apart({ ...b, d }, cx, cy, d) < 1) && this.canPlace(a, D.comptoir, cx, cy, u)) { record = v; best = { cx, cy } }
+    }
+    return best
+  }
+  private sail(u: Body, s: { cx: number; cy: number }): void {
+    const d = DEFS[D.comptoir]; u.list = []; this.begin(u, { kind: 'move', ...this.plan([u], (s.cx + d.w! / 2) * CELL, (s.cy + d.h! / 2) * CELL)[0] }); u.site = s
+  }
+  /** An Arche with a place in mind. True once it stands there and unfolds. */
+  private settle(u: Body, close = 60): boolean {
+    const s = u.site!, d = DEFS[D.comptoir], X = (s.cx + d.w! / 2) * CELL, Y = (s.cy + d.h! / 2) * CELL, dx = X - u.x / FP, dy = Y - u.y / FP
+    if (u.unfold) {
+      u.moving = false; u.x += Math.round(dx * FP / u.unfold); u.y += Math.round(dy * FP / u.unfold)
+      if (--u.unfold) return true
+      u.site = null
+      if (!this.canPlace(u.army as Side, D.comptoir, s.cx, s.cy)) { const o = this.berthOf(u.army as Side, u, X, Y); if (o) this.sail(u, o); else this.clear(u); return true } // somebody built there meanwhile
+      u.dead = true; const b = this.raise(D.comptoir, u.army, s.cx, s.cy, 1000); b.hp = Math.max(1, Math.round(b.d.hp * u.hp / u.d.hp)); this.emit('built', b); return true
+    }
+    if (dx * dx + dy * dy > close * close) return false
+    if (!this.canPlace(u.army as Side, D.comptoir, s.cx, s.cy, u)) { const o = this.berthOf(u.army as Side, u, X, Y); if (o) this.sail(u, o); else this.clear(u); return true }
+    u.unfold = R.unfold; u.moving = u.pend = false; u.list = []; this.emit('unfold', u, 0, X, Y, R.unfold); return true
+  }
   private clear(u: Body): void {
-    u.order = 'idle'; u.foe = u.chase = null; u.list = []; u.pend = u.moving = u.away = u.home = false; u.stall = u.atEnd = 0; u.campX = u.postX = u.x / FP; u.campY = u.postY = u.y / FP
+    u.site = null; u.order = 'idle'; u.foe = u.chase = null; u.list = []; u.pend = u.moving = u.away = u.home = false; u.stall = u.atEnd = 0; u.campX = u.postX = u.x / FP; u.campY = u.postY = u.y / FP
   }
   private begin(u: Body, t: Task): void {
-    u.order = t.kind === 'amove' && has(u.d, 'harvest') ? 'move' : t.kind; u.tx = t.x; u.ty = t.y; u.tway = t.way; u.pack = t.pack ?? null; u.crew = -1
+    u.site = null; u.order = t.kind === 'amove' && has(u.d, 'harvest') ? 'move' : t.kind; u.tx = t.x; u.ty = t.y; u.tway = t.way; u.pack = t.pack ?? null; u.crew = -1
     u.foe = u.chase = null; u.pend = true; u.away = u.home = false; u.stall = u.atEnd = u.slip = u.flank = 0; u.berth = null; u.think = 0; u.hasW = false; u.moving = false; u.returns = 0
     if (t.way && !this.nav.line(u.x / FP, u.y / FP, t.x, t.y, u.layer, u.size)) this.nav.field(t.way.key, u.layer, u.size, t.way.nodes) // asked for at once, so that it is ready when the unit starts
   }
@@ -494,6 +551,7 @@ export class World implements Sim {
   // ---- behaviour
   private anchor(u: Body, down: boolean): void { if (u.want === down && (u.setting || u.deployed === down)) return; u.want = down; u.setting = R.deploy; u.deployed = false; u.moving = false }
   private act(u: Body): void {
+    if (u.site && this.settle(u)) { u.target = -1; return }
     if (this.tick < u.stun) { u.moving = false; u.target = -1; return }
     if (u.setting > 0) { u.moving = false; if (--u.setting === 0) u.deployed = u.want; return }
     if (u.order === 'move') { this.drive(u); this.snipe(u) }
@@ -713,7 +771,7 @@ export class World implements Sim {
     if (u.phase === 2) {
       if (!u.foe || u.foe.dead || (this.tick + u.id) % 60 === 0) {
         let best: Body | null = null, record = Infinity
-        for (const b of this.halls) if (b.army === u.army && b.d.id === 'saline' && b.built >= 1000 && !b.dead) { const d = b.gap(X, Y); if (d < record) { record = d; best = b } }
+        for (const b of this.halls) if (b.army === u.army && depot(b) && b.built >= 1000 && !b.dead) { const d = b.gap(X, Y); if (d < record) { record = d; best = b } }
         u.foe = best
       }
       if (!u.foe) { u.moving = false; return }
@@ -721,7 +779,7 @@ export class World implements Sim {
         const n = this.nav.snap(u.foe.x / FP, u.foe.y / FP, u.layer, u.size, this.label(u)); u.dock = n >= 0 && u.foe.gap(this.nav.nx(n), this.nav.ny(n)) < 20 * CELL ? n : -1; u.atEnd = 0; u.think = 0
       }
       const nx = this.nav.nx(u.dock), ny = this.nav.ny(u.dock)
-      if (u.foe.gap(X, Y) <= u.d.radius + 40 || (u.dock >= 0 && (nx - X) ** 2 + (ny - Y) ** 2 < 60 * 60)) { u.phase = 3; u.timer = this.tick + R.unload; u.moving = false; u.chase = null; u.dock = -1 }
+      if (u.foe.gap(X, Y) <= u.d.radius + 40 || (u.dock >= 0 && (nx - X) ** 2 + (ny - Y) ** 2 < 60 * 60)) { u.phase = 3; u.timer = this.tick + R.unload * (u.foe.d.id === 'comptoir' ? R.depotSlow : 1); u.moving = false; u.chase = null; u.dock = -1 }
       else if (u.dock >= 0) { u.gx = nx; u.gy = ny; u.short = 30; u.way = this.point(u.dock, u.layer, u.size); u.chase = null; u.moving = true; if (u.atEnd > 40) u.dock = -1 }
       else this.follow(u, u.foe, u.d.radius + 20)
     }
@@ -733,17 +791,20 @@ export class World implements Sim {
   }
   /** Nearest known crystal that this harvester can reach, away from the others. */
   private pick(u: Body): number {
+    if (u.told && !this.map.salt.some((s, i) => this.saltLeft[i] > 0 && ((s.x + 0.5) * CELL - u.hintX) ** 2 + ((s.y + 0.5) * CELL - u.hintY) ** 2 < (13 * CELL) ** 2)) u.told = false // the field it was shown is worked out
     let X = u.told ? u.hintX : u.x / FP, Y = u.told ? u.hintY : u.y / FP
-    if (!u.told) { // nobody showed it a field: the nearest to a Saline, or to the Nef
+    const docks = u.told ? [] : this.halls.filter(b => b.army === u.army && !b.dead && b.built >= 1000 && depot(b))
+    if (!u.told && !docks.length) { // nobody showed it a field: the nearest to a Saline, or to the Nef
       let record = Infinity
-      for (const b of this.halls) if (b.army === u.army && !b.dead && (b.d.id === 'saline' || b.d.id === 'nef')) { const d = b.gap(u.x / FP, u.y / FP) + (b.d.id === 'nef' ? 1e5 : 0); if (d < record) { record = d; X = b.x / FP; Y = b.y / FP } }
+      for (const b of this.halls) if (b.army === u.army && !b.dead && (depot(b) || b.d.id === 'nef')) { const d = b.gap(u.x / FP, u.y / FP) + (b.d.id === 'nef' ? 1e5 : 0); if (d < record) { record = d; X = b.x / FP; Y = b.y / FP } }
     }
     const lab = this.label(u), reg = this.nav.region(u.layer, u.size), fog = this.fog[u.army as Side]; let best = -1, record = Infinity
     const busy = this.units.filter(o => o !== u && !o.dead && o.order === 'harvest' && o.phase === 1 && o.vein >= 0).map(o => this.map.salt[o.vein])
     for (let i = 0; i < this.saltLeft.length; i++) {
       const s = this.map.salt[i]
       if (this.saltLeft[i] <= 0 || !fog[s.y * this.map.w + s.x] || (i === u.ban && this.tick < u.banUntil)) continue
-      const x = (s.x + 0.5) * CELL, y = (s.y + 0.5) * CELL; let v = Math.sqrt((x - X) ** 2 + (y - Y) ** 2) + 0.3 * Math.sqrt((x - u.x / FP) ** 2 + (y - u.y / FP) ** 2)
+      const x = (s.x + 0.5) * CELL, y = (s.y + 0.5) * CELL; let v = docks.length ? docks.reduce((m, b) => Math.min(m, b.gap(x, y)), Infinity) * 1.5 : Math.sqrt((x - X) ** 2 + (y - Y) ** 2)
+      v += 0.3 * Math.sqrt((x - u.x / FP) ** 2 + (y - u.y / FP) ** 2)
       for (const t of busy) { const d = Math.max(Math.abs(t.x - s.x), Math.abs(t.y - s.y)); if (d < 4) v += (4 - d) * 90 }
       if (v >= record) continue
       if (reg[this.nav.node(x, y)] !== lab) { const n = this.nav.snap(x, y, u.layer, u.size, lab); if (n < 0 || (this.nav.nx(n) - x) ** 2 + (this.nav.ny(n) - y) ** 2 > (u.d.radius + 20) ** 2) continue }
@@ -820,7 +881,7 @@ export class World implements Sim {
     if (b.mobile && b.army >= 0 && army !== null && !b.air && !b.revenant && !b.prize && b.d.armor !== 'chair' && b.d.cost >= R.hullCost && !has(b.d, 'feast')) this.hulls.push({ id: b.id, def: b.def, army: b.army, x: b.x / FP, y: b.y / FP, facing: b.facing, left: R.hullLife, claim: 0 })
     if (b.army >= 0 && !b.revenant) {
       this.players[b.army as Side].losses++
-      if (b.mobile && !has(b.d, 'harvest')) { const f = this.fallen[b.army as Side]; f.push({ def: b.def, tick: this.tick }); if (f.length > R.rejeuCount) f.shift() }
+      if (b.mobile && !has(b.d, 'harvest') && !has(b.d, 'settle')) { const f = this.fallen[b.army as Side]; f.push({ def: b.def, tick: this.tick }); if (f.length > R.rejeuCount) f.shift() }
     }
     if (b.mobile) for (const k of this.units) if (!k.dead && has(k.d, 'feast') && k.hp < k.d.hp && k.gap(b.x / FP, b.y / FP) < R.feastReach) { k.hp = Math.min(k.d.hp, k.hp + R.feast); this.emit('heal', k, R.feast, b.x / FP, b.y / FP) }
   }
@@ -868,6 +929,7 @@ export class World implements Sim {
   }
   private arrive(u: Body): void {
     u.moving = false; u.vx = u.vy = 0
+    if (u.site && this.settle(u, u.d.radius * 2)) return
     if (u.order !== 'idle') this.finish(u); else { u.pend = u.home = u.away = false; u.campX = u.postX = u.x / FP; u.campY = u.postY = u.y / FP }
   }
   private move(u: Body): void {
@@ -978,7 +1040,7 @@ export class World implements Sim {
   /** pushed: by a friend who walks. */
   private mass(u: Body, pushed: boolean): number {
     const m = u.radius * u.radius
-    if (u.deployed || u.setting) return m * 1e6
+    if (u.deployed || u.setting || u.unfold) return m * 1e6
     if (u.moving) return m
     if (u.order === 'hold') return m * 20
     return pushed ? u.foe ? m * 12 : m * 0.25 : m * 3
@@ -1041,13 +1103,14 @@ export class World implements Sim {
     this.begin(u, { kind: 'move', ...this.plan([u], h.x, h.y)[0] }); u.crew = h.id; return true
   }
   private bury(): void {
-    let gone = false
+    let gone = this.units.some(u => u.dead && has(u.d, 'settle'))
     for (const b of this.halls) if (b.dead) { gone = true; this.bodies.delete(b.id); this.nav.set(b.cx, b.cy, b.d.w!, b.d.h!, false, this.map.terrain) }
     if (gone) {
       this.halls = this.halls.filter(b => !b.dead)
       for (const a of [0, 1] as const) if (!this.halls.some(b => b.army === a && b.d.id === 'reliquaire')) this.players[a].rejeu = -1
-      // The first side that owned buildings and has none left loses. The war can be watched further.
-      if (this.winner < 0) for (const a of [0, 1] as const) if (this.had[a] && !this.halls.some(b => b.army === a)) { this.winner = (1 - a) as Side; this.emit('win', { def: -1, army: this.winner, id: -1, x: 0, y: 0 }); break }
+      for (const a of [0, 1] as const) this.bare[a] = this.had[a] && !this.halls.some(b => b.army === a)
+      // The first side that owned buildings and has none left loses, unless an Arche can still found another base. The war can be watched further.
+      if (this.winner < 0) for (const a of [0, 1] as const) if (this.bare[a] && !this.units.some(u => u.army === a && !u.dead && has(u.d, 'settle'))) { this.winner = (1 - a) as Side; this.emit('win', { def: -1, army: this.winner, id: -1, x: 0, y: 0 }); break }
     }
     let n = 0
     for (const u of this.units) if (u.dead) this.bodies.delete(u.id); else this.units[n++] = u

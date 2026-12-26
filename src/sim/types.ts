@@ -47,7 +47,8 @@ export interface Entity {
   deployed: boolean; hidden: boolean // hidden: stealthed, only its owner sees it
   rank: number; kills: number // rank 0..3, earned by the price of what it destroyed
   prize?: boolean // a vehicle taken by boarding
-  unfold?: number // an Arche unfolding: ticks left
+  unfold?: number // an Arche unfolding: ticks left, 0 if it is not; it obeys nobody meanwhile
+  site?: { cx: number; cy: number } | null // where an Arche is going to unfold: top-left cell of its Comptoir
 }
 export interface QueueItem { def: number; left: number; total: number; ready: boolean } // ready: a building waiting to be placed
 export interface Player { salt: number; made: number; used: number; queues: Record<'Bâtiments' | 'Infanterie' | 'Véhicules', QueueItem[]>; kills: number; losses: number; mined: number; rejeu: number; bounty: number; repeat: number[] } // rejeu: ticks until the Mask's power is ready, -1 without a Reliquaire; bounty: salt taken from what we destroyed; repeat: units trained again and again
@@ -96,6 +97,8 @@ export interface Sim {
   /** For the eyes of the player only. refusal: '' if it can be placed, else why not, in plain French. */
   plot?(army: 0 | 1, def: number): Plot
   refusal?(army: 0 | 1, def: number, cx: number, cy: number): string
+  /** The valid place nearest to a wished top-left cell. Like plot and refusal, it also answers for a Comptoir (where an Arche may unfold). */
+  nearest?(army: 0 | 1, def: number, x: number, y: number, reach?: number): { cx: number; cy: number } | null
   /** Where a Comptoir may stand (top-left cell), and why not. */
   canSettle?(army: 0 | 1, cx: number, cy: number): boolean
   settleRefusal?(army: 0 | 1, cx: number, cy: number): string

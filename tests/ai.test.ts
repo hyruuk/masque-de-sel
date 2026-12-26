@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { World } from '../src/sim/world.ts'
 import { createAI } from '../src/sim/ai.ts'
-import { DEFS } from '../src/sim/defs.ts'
+import { D, DEFS } from '../src/sim/defs.ts'
+import { CELL } from '../src/sim/types.ts'
 import type { Command, Entity, MapData, Sim } from '../src/sim/types.ts'
 
 const map = JSON.parse(readFileSync(new URL('../maps/estran.json', import.meta.url), 'utf8')) as MapData
@@ -65,4 +66,17 @@ test('same seeds, same game, and less than a millisecond of thought per tick', (
   }
   assert.equal(play(), play())
   assert.ok(ms / 16000 < 1, `slow: ${(ms / 16000).toFixed(2)} ms`)
+})
+
+test('giving up: a lost Nef ends it, unless a Comptoir stands in for it', () => {
+  for (const level of ['mousse', 'corsaire'] as const) for (const spare of [false, true]) {
+    const w = new World(map, 1), ai = createAI(1, level, 3), s = map.starts[1]; w.players[1].salt = 0
+    if (spare) w.spawn(D.comptoir, 1, (s.x + (s.x > map.w / 2 ? -14 : 14)) * CELL, s.y * CELL)
+    for (let i = 0; i < 100; i++) { ai.think(w); w.step() }
+    w.tick = 9700; for (const e of w.entities.values()) if (e.army === 1 && DEFS[e.def].kind === 'unit') e.hp = 1
+    w.order({ player: 1, army: 1, kind: 'sell', building: [...w.entities.values()].find(e => e.army === 1 && e.def === D.nef)!.id }); w.step(); w.players[1].salt = 0
+    if (!spare) w.spawn(D.condenseur, 1, (s.x + (s.x > map.w / 2 ? -14 : 14)) * CELL, s.y * CELL)
+    for (let i = 0; i < 200; i++) { ai.think(w); w.step() }
+    assert.equal((ai as unknown as { yields: boolean }).yields, !spare, `${level}, ${spare ? 'with' : 'without'} a Comptoir`)
+  }
 })

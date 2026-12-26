@@ -305,6 +305,50 @@ test('a group sent against one building uses its guns: nobody anchors in front o
     assert.ok(fired.size >= least, `${def}: ${fired.size} of 12 fire`)
   }
 })
+// Expansion: 64 x 40 of its own, open on both sides of the wall
+const mine = (w: World, def: number, army = 0) => [...w.entities.values()].filter(e => e.def === def && e.army === army)
+test('settle: the Arche drives there, unfolds in five seconds, and a whole Comptoir stands in its place', () => {
+  const w = field(), a = w.spawn(D.arche, 0, c(8), c(30)); w.spawn(D.skiff, 0, c(18), c(30)); w.step(); w.step(); say(w, 0, { kind: 'settle', units: [a], x: c(18.5), y: c(30) })
+  const seen: SimEvent[] = []; let n = 0; while (n++ < 900 && !mine(w, D.comptoir).length) { w.step(); seen.push(...w.events) }
+  const start = seen.find(e => e.kind === 'unfold')!, b = mine(w, D.comptoir)[0]; assert.ok(start && start.id === a && start.ticks === RULES.unfold); assert.deepEqual([b.x / FP / CELL, b.y / FP / CELL], [18.5, 30])
+  assert.ok(!w.entities.has(a)); assert.equal(b.built, 1000); assert.equal(b.hp, DEFS[D.comptoir].hp); assert.ok(seen.some(e => e.kind === 'built' && e.id === b.id)); assert.ok(!seen.some(e => e.kind === 'death')); assert.equal(w.players[0].losses, 0)
+  w.step(); assert.equal(w.players[0].made, DEFS[D.comptoir].power); run(w, 60); sound(w); assert.equal(w.winner, -1)
+})
+test('settle: another order stops it on the way, none once it unfolds; a wounded Arche makes a wounded Comptoir; destroyed, it makes none', () => {
+  const go = () => { const w = field(), a = w.spawn(D.arche, 0, c(10), c(30)); w.step(); w.step(); say(w, 0, { kind: 'settle', units: [a], x: c(13), y: c(30) }); return { w, a } }
+  const x = go(); run(x.w, 20); assert.ok(x.w.entities.get(x.a)!.site); say(x.w, 0, { kind: 'move', units: [x.a], x: c(8), y: c(24) }); run(x.w, 500); assert.ok(far(x.w, x.a, 8, 24) < 0.5); assert.equal(mine(x.w, D.comptoir).length, 0)
+  const y = go(); let n = 0; while (n++ < 300 && !y.w.entities.get(y.a)!.unfold) y.w.step(); y.w.entities.get(y.a)!.hp = DEFS[D.arche].hp / 2; say(y.w, 0, { kind: 'move', units: [y.a], x: c(8), y: c(24) }); run(y.w, RULES.unfold + 5); assert.ok(Math.abs(mine(y.w, D.comptoir)[0].hp / DEFS[D.comptoir].hp - 0.5) < 0.01)
+  const z = go(); n = 0; while (n++ < 300 && !z.w.entities.get(z.a)!.unfold) z.w.step(); z.w.entities.get(z.a)!.hp = 1; const p = z.w.spawn(D.carene, 1, c(16), c(27)); say(z.w, 1, { kind: 'attack', units: [p], target: z.a }); run(z.w, RULES.unfold + 60); assert.equal(mine(z.w, D.comptoir).length, 0); assert.ok(!z.w.entities.has(z.a))
+})
+test('settle: where, and why not, in plain words; a near miss is shifted, two Arches share the room', () => {
+  const w = field(), a = w.spawn(D.arche, 0, c(8), c(30)), b = w.spawn(D.arche, 0, c(8), c(26)); w.spawn(D.skiff, 0, c(20), c(8)); w.spawn(D.skiff, 0, c(26), c(26)); w.spawn(D.skiff, 0, c(14), c(26)); run(w, 3)
+  assert.ok(w.canSettle(0, 14, 28)); assert.equal(w.settleRefusal(0, 14, 28), ''); assert.match(w.settleRefusal(0, 18, 4), /sel/); assert.match(w.settleRefusal(0, 24, 18), /phare/); assert.match(w.settleRefusal(0, 50, 5), /aller voir|allé voir/); assert.match(w.settleRefusal(0, -4, 28), /carte s’arrête/)
+  assert.ok(!w.canSettle(1, 14, 28), 'the other side has not seen it'); const p = w.plot(0, D.comptoir); assert.ok(p.at[28 * 64 + 14] && !p.at[4 * 64 + 18]); assert.ok(w.nearest(0, D.comptoir, 18, 4))
+  say(w, 0, { kind: 'settle', units: [a, b], x: c(20.5), y: c(6) }); run(w, 1500); const l = mine(w, D.comptoir); assert.equal(l.length, 2); for (const e of l) assert.ok(Math.abs(e.x / FP / CELL - 20.5) < 13)
+  const [q, r] = l.map(e => ({ x: e.x / FP / CELL, y: e.y / FP / CELL })); assert.ok(Math.abs(q.x - r.x) >= 5 || Math.abs(q.y - r.y) >= 4)
+})
+test('settle: fourteen cells from the enemy, as far as we know him; no building on a place where an Arche unfolds', () => {
+  const w = field(); w.spawn(D.phare, 1, c(20), c(30)); assert.ok(!w.settleRefusal(0, 24, 28).includes('Trop près')); const s = w.spawn(D.skiff, 0, c(16), c(30)); w.entities.get(s)!.hp = 9000; run(w, 3)
+  assert.match(w.settleRefusal(0, 12, 28), /Trop près/); assert.ok(!w.plot(0, D.comptoir).at[28 * 64 + 12])
+  const v = field({ salt: [9000, 0] }); v.spawn(D.nef, 0, c(8), c(30)); const a = v.spawn(D.arche, 0, c(16), c(30)); run(v, 3); say(v, 0, { kind: 'settle', units: [a], x: c(16.5), y: c(30) }); let n = 0; while (n++ < 200 && !v.entities.get(a)!.unfold) v.step()
+  assert.ok(!v.canPlace(0, D.condenseur, 15, 29)); assert.match(v.refusal(0, D.condenseur, 15, 29), /Arche/); assert.ok(v.canPlace(0, D.condenseur, 15, 34)); run(v, 120); assert.equal(mine(v, D.comptoir).length, 1)
+})
+test('comptoir: one builds around it, it takes salt in twice the time, and stands in for a lost Nef', () => {
+  const w = field({ salt: [9000, 0] }); w.spawn(D.comptoir, 0, c(16.5), c(12)); w.step(); w.step(); assert.equal(w.locked(0, D.condenseur), ''); assert.ok(w.canPlace(0, D.condenseur, 22, 11)); assert.ok(w.canPlace(0, D.nef, 8, 14)); assert.equal(w.locked(0, D.comptoir), 'Inconnu', 'never for sale')
+  say(w, 0, { kind: 'train', def: D.condenseur }); run(w, 200); say(w, 0, { kind: 'place', def: D.condenseur, cx: 8, cy: 11 }); run(w, 100); assert.equal(mine(w, D.condenseur).length, 1); assert.equal(w.locked(0, D.saline), '')
+  const trip = (home: string) => { const f = field({ salt: [0, 0] }), b = f.spawn(D[home], 0, c(14), c(6)), h = f.spawn(D.racleuse, 0, c(18.5), c(8)), u = f.entities.get(h)! as unknown as { phase: number }; let t = 0; for (let k = 0; k < 2500 && !f.players[0].mined; k++) { f.step(); if (u.phase === 3) t++ } assert.ok(b && f.players[0].mined, home); return t }
+  assert.ok(Math.abs(trip('comptoir') - trip('saline') * RULES.depotSlow) <= 2)
+})
+test('comptoir: a Racleuse sent to it works there; a worked out field sends it to the one near a depot', () => {
+  const far2: MapData = { ...MAP, salt: [{ x: 14, y: 8, amount: 400 }, { x: 14, y: 30, amount: 5000 }, { x: 28, y: 8, amount: 5000 }] }, w = new World(far2, 1, { bases: [false, false], salt: [0, 0] })
+  w.spawn(D.saline, 0, c(8), c(8)); const k = w.spawn(D.comptoir, 0, c(8.5), c(30)), u = w.spawn(D.racleuse, 0, c(10), c(12)); for (const [x, y] of [[14, 14], [14, 24], [24, 12]]) w.spawn(D.skiff, 0, c(x), c(y)); run(w, 2200)
+  assert.equal(w.saltLeft[0], 0); assert.ok(w.saltLeft[1] < 5000 && w.saltLeft[2] === 5000, `${w.saltLeft}`); const v = new World(far2, 1, { bases: [false, false], salt: [0, 0] }); v.spawn(D.saline, 0, c(8), c(8)); v.spawn(D.comptoir, 0, c(8.5), c(30)); const h = v.spawn(D.racleuse, 0, c(10), c(12)); v.spawn(D.skiff, 0, c(14), c(24)); run(v, 5); say(v, 0, { kind: 'harvest', units: [h], x: c(8.5), y: c(30) }); run(v, 900); assert.ok(v.saltLeft[1] < 5000 && v.saltLeft[0] === 400, `${v.saltLeft}`); assert.ok(k > 0 && u > 0)
+})
+test('the war goes on while a Comptoir stands or an Arche lives; the last Arche cannot hide', () => {
+  const w = field(), n = w.spawn(D.nef, 1, c(55), c(33)); w.spawn(D.nef, 0, c(8), c(8)); const a = w.spawn(D.arche, 1, c(55), c(8)); run(w, 2); assert.ok(!w.sees(0, a)); say(w, 1, { kind: 'sell', building: n }); run(w, 3); assert.equal(w.winner, -1); assert.ok(w.sees(0, a))
+  say(w, 1, { kind: 'settle', units: [a], x: c(55), y: c(8) }); run(w, 200); const k = mine(w, D.comptoir, 1)[0]; assert.ok(k); assert.equal(w.winner, -1); say(w, 1, { kind: 'sell', building: k.id }); run(w, 3); assert.equal(w.winner, 0)
+  const v = field(), m = v.spawn(D.nef, 1, c(55), c(33)); v.spawn(D.nef, 0, c(8), c(8)); const b = v.spawn(D.arche, 1, c(55), c(8)); say(v, 1, { kind: 'sell', building: m }); run(v, 3); v.entities.get(b)!.hp = 1; const s = v.spawn(D.carene, 0, c(51), c(8)); say(v, 0, { kind: 'attack', units: [s], target: b }); run(v, 120); assert.equal(v.winner, 0)
+})
 test('melee: vehicles never sit inside each other, infantry keep their distance, attackers spread round the target, and it stays fast', () => {
   const w = field({ salt: [0, 0] }), kinds = [D.carene, D.brulesel, D.pelerin, D.pelerin, D.harponneur, D.carene, D.pelerin, D.pelerin], ids: number[][] = [[], []]
   for (const a of [0, 1] as const) { for (let k = 0; k < 40; k++) ids[a].push(w.spawn(kinds[k % 8], a, c(a ? 31 - (k % 8) * 1.8 : 3 + (k % 8) * 1.8), c(14 + Math.floor(k / 8) * 3.4))); for (const i of ids[a]) w.entities.get(i)!.hp *= 6 }
