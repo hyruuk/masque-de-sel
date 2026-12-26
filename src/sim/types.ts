@@ -75,7 +75,7 @@ export type Command = { player: number; army: number } & (
   | { kind: 'repair' | 'sell'; building: number }
   | { kind: 'rejeu'; x: number; y: number }
 )
-export type SimEvent = { kind: 'shot' | 'hit' | 'death' | 'placed' | 'unfold' | 'built' | 'trained' | 'loot' | 'relic' | 'deposit' | 'heal' | 'rejeu' | 'lowpower' | 'nomoney' | 'underattack' | 'sold' | 'win' | 'bounty' | 'boarded' | 'promoted'; def: number; army: Army; id: number; x: number; y: number; tx: number; ty: number; ticks: number; amount: number } // px. bounty: army is the one paid, def what was destroyed. boarded: army is the new owner, id the vehicle back in service
+export type SimEvent = { kind: 'shot' | 'hit' | 'death' | 'placed' | 'unfold' | 'nosite' | 'built' | 'trained' | 'loot' | 'relic' | 'deposit' | 'heal' | 'rejeu' | 'lowpower' | 'nomoney' | 'underattack' | 'sold' | 'win' | 'bounty' | 'boarded' | 'promoted'; def: number; army: Army; id: number; x: number; y: number; tx: number; ty: number; ticks: number; amount: number } // px. bounty: army is the one paid, def what was destroyed. boarded: army is the new owner, id the vehicle back in service
 
 /** What the view, the AI and missions may use. `src/sim/world.ts` exports `class World implements Sim`. */
 export interface Sim {

@@ -432,15 +432,22 @@ export class World implements Sim {
       u.moving = false; u.x += Math.round(dx * FP / u.unfold); u.y += Math.round(dy * FP / u.unfold)
       if (--u.unfold) return true
       u.site = null
-      if (!this.canPlace(u.army as Side, D.comptoir, s.cx, s.cy)) { const o = this.berthOf(u.army as Side, u, X, Y); if (o) this.sail(u, o); else this.clear(u); return true } // somebody built there meanwhile
+      if (!this.canPlace(u.army as Side, D.comptoir, s.cx, s.cy)) { return this.shift(u, X, Y) } // somebody built there meanwhile
       u.dead = true; const b = this.raise(D.comptoir, u.army, s.cx, s.cy, 1000); b.hp = Math.max(1, Math.round(b.d.hp * u.hp / u.d.hp)); this.emit('built', b); return true
     }
     if (!u.moving && u.halt) close = u.d.radius * 2 // it has stopped to turn: friends may jostle it a little
-    if (dx * dx + dy * dy > close * close) { if (!u.moving && u.halt) this.sail(u, s); return false }
-    if (!this.canPlace(u.army as Side, D.comptoir, s.cx, s.cy, u)) { const o = this.berthOf(u.army as Side, u, X, Y); if (o) this.sail(u, o); else this.clear(u); return true }
+    if (dx * dx + dy * dy > close * close) {
+      if (this.tick % 10 === 0 && !this.canPlace(u.army as Side, D.comptoir, s.cx, s.cy, u)) return this.shift(u, X, Y) // taken while it was on its way: a wall would stop it too far to notice
+      if (!u.moving && u.halt) this.sail(u, s); return false
+    }
+    if (!this.canPlace(u.army as Side, D.comptoir, s.cx, s.cy, u)) { return this.shift(u, X, Y) }
     // It turns east on the spot first: the pictures of the unfolding end on the Comptoir seen that way.
     u.moving = u.pend = false; u.vx = u.vy = 0; u.halt = this.tick; if (this.turn(u, 0) > 0) return true
     u.halt = 0; u.facing = 0; u.unfold = R.unfold; u.list = []; this.emit('unfold', u, 0, X, Y, R.unfold); return true
+  }
+  /** Its place is taken: the nearest free one, or it gives up and says so. */
+  private shift(u: Body, x: number, y: number): true {
+    const o = this.berthOf(u.army as Side, u, x, y); if (o) this.sail(u, o); else { this.emit('nosite', u); this.clear(u) } return true
   }
   private clear(u: Body): void {
     u.site = null; u.halt = 0; u.order = 'idle'; u.foe = u.chase = null; u.list = []; u.pend = u.moving = u.away = u.home = false; u.stall = u.atEnd = 0; u.campX = u.postX = u.x / FP; u.campY = u.postY = u.y / FP
@@ -762,7 +769,7 @@ export class World implements Sim {
     if (u.phase === 1) {
       if (this.saltLeft[u.vein] <= 0) { u.phase = 0; u.timer = 0; return }
       const dx = u.hintX - X, dy = u.hintY - Y
-      if (Math.sqrt(dx * dx + dy * dy) <= u.d.radius + 45) {
+      if (Math.sqrt(dx * dx + dy * dy) <= u.d.radius + (u.moving ? 45 : 85)) { // once at work, a push from a neighbour does not send it walking again
         u.moving = false; this.turn(u, angle(dx, dy))
         const take = Math.min(R.scrape, this.saltLeft[u.vein], R.cargo - u.cargo); this.saltLeft[u.vein] -= take; u.cargo += take
         if (u.cargo >= R.cargo) u.phase = 2
@@ -932,7 +939,7 @@ export class World implements Sim {
   }
   private arrive(u: Body): void {
     u.moving = false; u.vx = u.vy = 0
-    if (u.site && this.settle(u, u.d.radius * 2)) return
+    if (u.site) { if (this.settle(u, u.d.radius * 2)) return; this.emit('nosite', u) } // friends who hold their ground stand in the way
     if (u.order !== 'idle') this.finish(u); else { u.pend = u.home = u.away = false; u.campX = u.postX = u.x / FP; u.campY = u.postY = u.y / FP }
   }
   private move(u: Body): void {

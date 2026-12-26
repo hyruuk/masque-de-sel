@@ -132,6 +132,7 @@ export const NOTICES: Record<string, string[]> = {
   loot: ['L’épave est vidée : du sel pour nous. On a bordé le capitaine.', 'Du sel, une botte, une lettre d’amour. J’ai répondu à la lettre.'],
   troopshit: ['On tape sur tes gens, là-bas. Va voir !', 'Ta troupe se fait attaquer. Dépêche-toi, elle est sensible !'],
   unfold: ['L’Arche se déplie. Ne regarde pas, elle est en chemise.', 'L’Arche s’installe. Elle cherche où mettre les chaises.'],
+  nosite: ['L’Arche n’a pas la place de se déplier. Rentrez le ventre, ou va plus loin.', 'Trop de monde sur la place de l’Arche : fais circuler, ou change de coin.'],
   comptoir: ['Le Comptoir est ouvert : on bâtit autour, et le sel s’y vend.', 'Une base de plus ! Les murs font connaissance.'],
   lastarche: ['Plus un mur ! Mais il reste l’Arche : déplie-la, vite, n’importe où !'],
   foearche: ['Ils n’ont plus de maison, mais une Arche roule encore. Rattrape-la !'],

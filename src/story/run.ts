@@ -172,7 +172,7 @@ export class MissionRun {
     })
     if (sim.tick % 5 === 0) {
       let units = 0, base = 0
-      for (const e of sim.entities.values()) if (e.army === 0) { if (DEFS[e.def].kind === 'building') base++; else units++ }
+      for (const e of sim.entities.values()) if (e.army === 0) { if (DEFS[e.def].kind === 'building' || DEFS[e.def].id === 'arche') base++; else units++ } // an Arche can still found a base
       const canTrain = !mission.allow || mission.allow.length > 0
       if ((this.hadBase ? !base || (!units && !canTrain) : !units && !mission.loop) || (mission.bearer && !this.carriers().length) || this.escaped() || (mission.loop && this.lap >= mission.loop.most)) this.status = 'lost'
       else if (this.settled(mission.goals.length, i => this.progress[i].done)) { this.status = 'won'; keep(mission.id, [...this.marks], sim.players[0].losses) }

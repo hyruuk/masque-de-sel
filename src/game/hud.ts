@@ -33,7 +33,7 @@ export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s
 /** An objective that no longer counts, because the other way was taken. */
 const shut = (p: { done: boolean; closed?: boolean }) => !!p.closed
 const shuffle = <T>(a: readonly T[]) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]] } return b }
-const BAD = ['underattack', 'lowpower', 'nomoney', 'harvesterhit', 'buildinglost', 'reliclost', 'troopshit', 'boardedlost', 'lastarche']
+const BAD = ['underattack', 'lowpower', 'nomoney', 'harvesterhit', 'buildinglost', 'reliclost', 'troopshit', 'boardedlost', 'lastarche', 'nosite']
 
 /** Everything around the field: side bar, minimap, selection, dialogue and notices. */
 /** Announcements always said aloud; the others are heard now and then, so that the voice never tires. */
@@ -278,6 +278,7 @@ export class Hud {
       else if (e.kind === 'bounty') { if (e.amount >= 60) this.notice('bounty') }
       else if (e.kind === 'promoted') { if (e.amount > 1) this.notice('promoted') }
       else if (e.kind === 'death') { if (d.kind === 'building') { this.notice('buildinglost', true); this.alert(e.x, e.y) } else { this.notice('unitlost'); if (d.id === 'racleuse') this.did.add('racleusePerdue') } }
+      else if (e.kind === 'nosite') this.notice('nosite', true)
       else if (e.kind === 'unfold') { this.notice('unfold', true); this.follow = this.view.selected.has(e.id) }
       else if (e.kind === 'built') { this.alert(e.x, e.y, false); if (d.id === 'comptoir') { this.notice('comptoir', true); this.freeT = 0; if (this.follow && !this.input.list().length) this.input.select([e.id]); this.follow = false } }
       else if (e.kind === 'trained' || e.kind === 'loot' || e.kind === 'lowpower' || e.kind === 'nomoney' || e.kind === 'rejeu') this.notice(e.kind)

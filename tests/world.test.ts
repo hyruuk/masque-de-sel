@@ -373,3 +373,12 @@ test('melee: vehicles never sit inside each other, infantry keep their distance,
   s.step(); say(s, 0, { kind: 'amove', units: foot, x: c(24), y: c(20) }); run(s, 900, () => { s.entities.get(nef)!.hp = 3000; for (const e of s.events) if (e.kind === 'shot' && s.tick > 700) fired.add(e.id) })
   assert.ok(foot.filter(i => fired.has(i)).length >= 27, `${fired.size} of 30 shoot`)
 })
+test('settle: a place taken on the way sends the Arche to the next one; friends who hold their ground make it say so', () => {
+  const start = (x = 8) => { const w = field(), a = w.spawn(D.arche, 0, c(x), c(30)); w.spawn(D.skiff, 0, c(30), c(30)); run(w, 3); return { w, a } }
+  const one = start(), b = one.w.spawn(D.arche, 0, c(8), c(24)); for (const id of [one.a, b]) { say(one.w, 0, { kind: 'settle', units: [id], x: c(30), y: c(30) }); one.w.step() }
+  run(one.w, 1500); assert.equal(mine(one.w, D.comptoir).length, 2)
+  const two = start(); say(two.w, 0, { kind: 'settle', units: [two.a], x: c(30), y: c(30) }); run(two.w, 40); two.w.spawn(D.saline, 0, c(30), c(30)); run(two.w, 1500); assert.equal(mine(two.w, D.comptoir).length, 1)
+  const three = start(), l: number[] = []; for (let i = 0; i < 48; i++) l.push(three.w.spawn(D.pelerin, 0, c(27 + i % 8), c(27.5 + Math.floor(i / 8)))); say(three.w, 0, { kind: 'hold', units: l }); say(three.w, 0, { kind: 'settle', units: [three.a], x: c(30), y: c(30) })
+  let told = 0; for (let i = 0; i < 1500; i++) { three.w.step(); told += three.w.events.filter(e => e.kind === 'nosite').length }
+  assert.equal(told, 1)
+})

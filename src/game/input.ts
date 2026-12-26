@@ -71,7 +71,7 @@ export class Input {
     const l = this.list(), u = l.filter(e => this.mine(e) && isUnit(e))
     if (u.length) { for (const e of l) if (!u.includes(e)) this.view.selected.delete(e.id) } else if (l.length > 1) { this.view.selected.clear(); this.view.selected.add(l[l.length - 1].id) }
   }
-  army() { if (this.s) this.select(this.all().filter(e => this.mine(e) && isUnit(e) && !digs(e)).map(e => e.id)) }
+  army() { if (this.s) this.select(this.all().filter(e => this.mine(e) && isUnit(e) && !digs(e) && !settles(e) && !e.unfold).map(e => e.id)) }
   private sameType(e: Entity) { const a = this.ground({ x: 0, y: 0 }), b = this.ground({ x: this.size.w, y: this.size.h }); this.select(this.all().filter(q => q.army === e.army && q.def === e.def && q.x / FP > a.x && q.x / FP < b.x && q.y / FP > a.y && q.y / FP < b.y).map(q => q.id)) }
   setGroup(n: number) { const u = this.units(); if (u.length) { this.groups.set(n, new Set(u.map(e => e.id))); this.hooks.sound('click'); this.hooks.changed() } }
   callGroup(n: number, add = false, t = performance.now()) {
@@ -122,7 +122,7 @@ export class Input {
   }
   /** Sends the nearest Arche of the selection to unfold there. */
   private settle(q: { cx: number; cy: number }) {
-    const p = settlePoint(q), far = (e: Entity) => Math.hypot(e.x / FP - p.x, e.y / FP - p.y), e = this.units().filter(settles).sort((a, b) => far(a) - far(b))[0]; if (!e) return
+    const p = settlePoint(q), far = (e: Entity) => Math.hypot(e.x / FP - p.x, e.y / FP - p.y), e = this.units().filter(settles).sort((a, b) => +!!a.site - +!!b.site || far(a) - far(b))[0]; if (!e) return // one without a place first
     this.order({ kind: 'settle', units: [e.id], ...p }); this.marks.ping(p.x, p.y, 'settle'); this.hooks.sound('order'); this.hooks.bark('order', DEFS[e.def].id); this.hooks.did('settle'); this.hooks.did('order')
   }
   /** Second click of a pair, on the same spot. */
@@ -148,8 +148,8 @@ export class Input {
   }
   private frame(a: Point, b: Point, add: boolean) {
     const p = this.ground({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) }), q = this.ground({ x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) })
-    const all = this.all().filter(e => { if (!this.mine(e) || !isUnit(e)) return false; const d = DEFS[e.def], x = e.x / FP, y = e.y / FP - (d.air ? 150 : 14), r = d.radius * 0.5; return x > p.x - r && x < q.x + r && y > p.y - r && y < q.y + r }), armed = all.filter(e => !digs(e))
-    this.select((armed.length ? armed : all).map(e => e.id), add) // a frame never drags the Racleuses to war
+    const all = this.all().filter(e => { if (!this.mine(e) || !isUnit(e)) return false; const d = DEFS[e.def], x = e.x / FP, y = e.y / FP - (d.air ? 150 : 14), r = d.radius * 0.5; return x > p.x - r && x < q.x + r && y > p.y - r && y < q.y + r }), armed = all.filter(e => !digs(e) && !settles(e) && !e.unfold)
+    this.select((armed.length ? armed : all).map(e => e.id), add) // a frame never drags the Racleuses or an Arche to war
   }
 
   // Pointers
