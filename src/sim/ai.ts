@@ -273,6 +273,8 @@ class Brain implements AI {
   /** The one thing Mousse knows without having seen it: how many soldiers the player has. It serves to stay weaker, never to strike. */
   private get theirs(): Entity[] { return [...this.sim.entities.values()].filter(e => e.army === this.foe && armed(DEFS[e.def]) && DEFS[e.def].kind === 'unit') }
   private has(id: string): number { return this.buildings.reduce((n, b) => n + (b.def === D[id] ? 1 : 0), 0) }
+  /** A Nef, or a Comptoir in its stead: without either, nothing can be built any more. */
+  private get seated(): boolean { return this.has('nef') + this.has('comptoir') > 0 }
   private get fighters(): Entity[] { return this.units.filter(u => armed(DEFS[u.def]) || DEFS[u.def].traits.includes('heal')) }
   private get reserve(): number[] { return this.fighters.filter(u => !this.roles.has(u.id)).map(u => u.id) }
 
@@ -296,7 +298,7 @@ class Brain implements AI {
     const can = (id: string) => sim.locked(me, D[id]) === ''
     /** Add power first when the wish would drain it. */
     const powered = (id: string) => p.made - p.used + (DEFS[D[id]].power ?? 0) < 0 && can('condenseur') ? D.condenseur : D[id]
-    if (!this.has('nef')) return can('nef') && p.salt >= DEFS[D.nef].cost ? D.nef : -1
+    if (!this.has('nef') && (p.salt >= DEFS[D.nef].cost && can('nef') || !this.seated)) return can('nef') && p.salt >= DEFS[D.nef].cost ? D.nef : -1 // a Comptoir keeps the rest going meanwhile
     const need: Record<string, number> = {}
     if (skill.cap && t > 1200 && this.has('saline')) return -1 // discouraged: what falls now stays down
     for (const id of OPENING[this.style]) {
@@ -424,7 +426,7 @@ class Brain implements AI {
       const poor = this.fighters.length < 6 && DEFS[def].cost < 200
       const money = (kind: string) => this.fighters.reduce((n, u) => n + (DEFS[u.def].tab === kind ? DEFS[u.def].cost : 0), 0)
       const machines = tab === 'Infanterie' && this.has('chantier') > 0 && money('Infanterie') > 900 + money('Véhicules') * 0.6 // the crowd must not eat the machines' share
-      const broke = this.saving > 0 && (!this.has('saline') || !this.has('nef')) // without a Saline nothing else matters
+      const broke = this.saving > 0 && (!this.has('saline') || !this.seated) // without a Saline nothing else matters
       const keep = broke ? this.saving : pressed || poor ? 0 : this.saving + (tab === 'Infanterie' && haulers < wanted ? 500 : 0) + (machines ? 500 : 0)
       if (p.salt >= DEFS[def].cost + keep) { this.give({ kind: 'train', def }); this.recruited = now }
     }
@@ -739,7 +741,7 @@ class Brain implements AI {
       if (!DEFS[u.def].traits.includes('harvest')) continue
       const p = cell(u), o = this.orders.get(u.id)
       if (skill.caution && this.danger(p, 8, 2) > 0) { // run to the guns
-        const refuge = this.buildings.filter(b => ['phare', 'nef'].includes(DEFS[b.def].id)).map(cell).sort((a, b) => far(a, p) - far(b, p))[0]
+        const refuge = this.buildings.filter(b => ['phare', 'nef', 'comptoir'].includes(DEFS[b.def].id)).map(cell).sort((a, b) => far(a, p) - far(b, p))[0]
         if (refuge && far(refuge, p) > 7) { this.go('move', [u.id], this.towards(refuge, p, 5)); continue }
       }
       if (u.order === 'harvest' || (o && now - o.at < 6 * S)) continue
@@ -754,12 +756,12 @@ class Brain implements AI {
   private upkeep(): void {
     const now = this.sim.tick
     this.tall = Math.max(this.tall, this.buildings.length)
-    if (this.skill.cap && this.buildings.length && (!this.has('nef') || this.tall - this.buildings.length >= (now > 1500 * S ? 3 : 5))) this.yields = true // the Commodore gives up: nobody has to hunt his last shed
+    if (this.skill.cap && this.buildings.length && (!this.seated || this.tall - this.buildings.length >= (now > 1500 * S ? 3 : 5))) this.yields = true // the Commodore gives up: nobody has to hunt his last shed
     // The others fight to the end of their army; but once it is gone and the base with it, they too know how to lose.
-    if (!this.skill.cap && !this.firm && now > 480 * S && this.buildings.length && (!this.has('nef') || this.tall - this.buildings.length >= 4) && this.strength(this.fighters.map(u => u.id)) < 1500 && this.sim.players[this.me].salt < 4000) this.yields = true
+    if (!this.skill.cap && !this.firm && now > 480 * S && this.buildings.length && (!this.seated || this.tall - this.buildings.length >= 4) && this.strength(this.fighters.map(u => u.id)) < 1500 && this.sim.players[this.me].salt < 4000) this.yields = true
     if (this.skill.cap && now > 1500 * S && !this.yields) return // too tired to mend
     if (this.yields) { for (const b of this.buildings) this.give({ kind: 'sell', building: b.id }); return }
-    if (this.buildings.length && !this.buildings.some(b => far(cell(b), this.home) < 8)) this.home = cell(this.buildings[0]), this.rallyAt = this.towards(this.home, this.guess, 13)
+    if (this.buildings.length && !this.buildings.some(b => far(cell(b), this.home) < 8)) this.home = cell(this.buildings.find(b => b.def === D.nef || b.def === D.comptoir) ?? this.buildings[0]), this.rallyAt = this.towards(this.home, this.guess, 13)
     for (const b of this.buildings) {
       const d = DEFS[b.def], r = this.repairs.get(b.id)
       if (b.built >= 1000 && (d.id === 'dortoir' || d.id === 'chantier') && !this.rallied.has(b.id)) { this.rallied.add(b.id); this.give({ kind: 'rally', building: b.id, x: Math.round(this.rallyAt.x * CELL), y: Math.round(this.rallyAt.y * CELL) }) }
