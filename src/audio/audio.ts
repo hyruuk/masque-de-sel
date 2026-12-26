@@ -11,9 +11,10 @@ import { Records, type Mood } from './disques.ts'
 import { Speech } from './voix.ts'
 export type UiSound = 'click' | 'select' | 'order' | 'place' | 'ready' | 'error'
 export type VolumeKind = 'master' | 'music' | 'sfx' | 'ui' | 'voice'
-export interface AudioOptions { seed?: number; context?: OfflineAudioContext; solo?: Layer } // context, solo: measurements only
+export interface AudioOptions { seed?: number; context?: OfflineAudioContext; solo?: Layer; tapes?: boolean } // context, solo, tapes: measurements only
 
 const RATE = 44100, MAX_VOICES = 32, AHEAD = 0.7
+const SHOTS = new Set(['tromblon', 'petit', 'fusil', 'canon', 'tour', 'mortier', 'colosse', 'obus', 'bombe', 'metal', 'pierre', 'sabre'])
 const SHOT: Record<string, string> = { pelerin: 'tromblon', harponneur: 'harpon', veuve: 'fusil', skiff: 'petit', goeland: 'petit', brulesel: 'flammes', carene: 'canon', corne: 'corne', bombarde: 'mortier', penitent: 'sabre', ossuaire: 'colosse', phare: 'tour' }
 
 function makeHiss(c: BaseAudioContext, r: () => number) { const b = c.createBuffer(1, RATE * 3, RATE), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = r() * 2 - 1; return b }
@@ -56,7 +57,7 @@ async function taped(bank: Map<string, AudioBuffer[]>) {
   } catch (e) { console.warn('recorded effects unavailable', e) }
 }
 
-interface Playing { name: string; prio: number; end: number; gain: GainNode; src: AudioBufferSourceNode; loud: number }
+interface Playing { name: string; at: number; prio: number; end: number; gain: GainNode; src: AudioBufferSourceNode; loud: number }
 export function createAudio(opt: AudioOptions = {}) {
   const seed = opt.seed ?? Math.floor(Math.random() * 1e9), r = rng(seed ^ 0x5A17), bank = new Map<string, AudioBuffer[]>(), vol: Record<VolumeKind, number> = { master: 0.8, music: 0.8, sfx: 0.8, ui: 0.8, voice: 0.8 }
   const last = new Map<string, number>(), turn = new Map<string, number>() /* the take heard last: never the same twice in a row */, stats = { played: 0, dropped: 0, stolen: 0, most: 0 }, bus = {} as Record<VolumeKind, GainNode>
@@ -65,7 +66,7 @@ export function createAudio(opt: AudioOptions = {}) {
   // The score's instruments are rendered first; effects become audible as soon as each one is ready.
   const maker = opt.context ?? new OfflineAudioContext(1, 1, RATE), hiss = makeHiss(maker, rng(4)), hull = makeRoom(maker, rng(12))
   const bakeAll = async (set: Record<string, Spec>, prefix: string) => { const jobs = Object.entries(set), work = async () => { for (let j = jobs.shift(); j; j = jobs.shift()) bank.set(prefix + j[0], await bake(j[0], j[1], hiss)) }; await Promise.all([work(), work(), work(), work()]) }
-  const instruments = bakeAll(STRUCK, ''), ready = instruments.then(() => bakeAll(SOUNDS, 'fx-')).then(() => (opt.context ? undefined : taped(bank)))
+  const instruments = bakeAll(STRUCK, ''), ready = instruments.then(() => bakeAll(SOUNDS, 'fx-')).then(() => (opt.context && !opt.tapes ? undefined : taped(bank)))
   const curve = (x: number) => x * x * 1.5625 // 0.8 is unity
 
   function build(c: BaseAudioContext) {
@@ -73,9 +74,9 @@ export function createAudio(opt: AudioOptions = {}) {
     // Limiter: a fast compressor, its automatic make-up gain taken back, then a soft clip that holds the last decibel.
     const clip = c.createWaveShaper(), x = new Float32Array(4097); for (let i = 0; i < x.length; i++) { const v = i / 2048 - 1, a = Math.abs(v); x[i] = Math.sign(v) * (a < 0.75 ? a : 0.75 + 0.2 * Math.tanh((a - 0.75) / 0.2)) }
     clip.curve = x; clip.connect(c.destination)
-    const comp = c.createDynamicsCompressor(); comp.threshold.value = -8; comp.knee.value = 6; comp.ratio.value = 14; comp.attack.value = 0.003; comp.release.value = 0.18
-    const low = c.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 32; low.connect(comp).connect(g(clip, 0.66))
-    bus.master = g(low, curve(vol.master)); under = g(bus.master); duck = g(under); bus.voice = g(bus.master, curve(vol.voice)); if (!opt.context) speech = new Speech(c as AudioContext, bus.voice, on => under.gain.setTargetAtTime(on ? 0.5 : 1, c.currentTime, on ? 0.12 : 0.6)); bus.music = g(duck, curve(vol.music)); bus.sfx = g(bus.master, curve(vol.sfx)); field = g(bus.sfx); bus.ui = g(bus.master, curve(vol.ui))
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -9; comp.knee.value = 8; comp.ratio.value = 5; comp.attack.value = 0.018; comp.release.value = 0.14 /* slow to close: the first 15 ms of a blow must go through */
+    const low = c.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 32; low.connect(comp).connect(g(clip, 0.78))
+    bus.master = g(low, curve(vol.master)); under = g(bus.master); duck = g(under); bus.voice = g(bus.master, curve(vol.voice)); if (!opt.context) speech = new Speech(c as AudioContext, g(bus.voice, 1.5), on => { under.gain.setTargetAtTime(on ? 0.5 : 1, c.currentTime, on ? 0.12 : 0.6); field.gain.setTargetAtTime(on ? 0.5 : 1, c.currentTime, on ? 0.12 : 0.6) }); bus.music = g(duck, curve(vol.music)); bus.sfx = g(bus.master, curve(vol.sfx)); field = g(bus.sfx); bus.ui = g(bus.master, curve(vol.ui))
     // One room for everything; music and effects enter it after their own volume.
     const verb = c.createConvolver(); verb.normalize = false; verb.buffer = hull; verb.connect(g(bus.master, 0.5))
     room = c.createGain(); room.gain.value = curve(vol.sfx); room.connect(verb); hall = c.createGain(); hall.gain.value = curve(vol.music); hall.connect(verb)
@@ -91,17 +92,21 @@ export function createAudio(opt: AudioOptions = {}) {
     const t = now(); playing = playing.filter(p => p.end > t); const crowded = playing.length / MAX_VOICES
     // The fuller the field, the longer small sounds wait: a volley stays a volley instead of becoming noise.
     if (t - (last.get(name) ?? -99) < s.cool * (s.prio < 6 ? 1 + 4 * crowded : 1) || playing.filter(p => p.name === name).length >= s.max) { stats.dropped++; return false }
-    // Fourteen strokes a second is what an ear can still tell apart; the great ones are never refused.
-    breath = Math.min(7, breath + (t - drawn) * 14); drawn = t; if (!ui && s.prio < 7) { if (breath < (s.prio < 4 ? 2.5 : 1)) { stats.dropped++; return false } breath-- }
+    // Ten strokes a second is what an ear can still tell apart; the great ones are never refused.
+    breath = Math.min(7, breath + (t - drawn) * 10); drawn = t; if (!ui && s.prio < 7) { if (breath < (s.prio < 3 ? 4 : s.prio < 4 ? 2 : 1)) { stats.dropped++; return false } breath-- }
     if (playing.length >= MAX_VOICES) {
       const weak = playing.reduce((a, b) => (b.prio + b.loud < a.prio + a.loud ? b : a)); if (weak.prio + weak.loud >= s.prio + gain) { stats.dropped++; return false }
       weak.gain.gain.setTargetAtTime(0, t, 0.006); weak.src.stop(t + 0.05); playing.splice(playing.indexOf(weak), 1); stats.stolen++
     }
     const src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner(), send = ctx.createGain(), rate = ui ? 1 : 0.95 + r() * 0.1, loud = Math.min(1, gain)
-    const was = turn.get(name) ?? -1; let k = Math.floor(r() * (bufs.length - (was < 0 || bufs.length < 2 ? 0 : 1))); if (was >= 0 && k >= was && bufs.length > 1) k++; turn.set(name, k); src.buffer = bufs[k % bufs.length]; src.playbackRate.value = rate; g.gain.value = loud * (ui || s.prio >= 8 ? 1 : 1 - (s.prio < 5 ? 0.45 : 0.3) * crowded) * (ui ? 1 : 0.88 + r() * 0.2); p.pan.value = Math.max(-0.85, Math.min(0.85, pan || 0))
-    send.gain.value = s.send * (1.3 - 0.5 * loud); src.connect(g).connect(p).connect(ui ? bus.ui : field); if (s.send) p.connect(send).connect(room)
+    const was = turn.get(name) ?? -1; let k = Math.floor(r() * (bufs.length - (was < 0 || bufs.length < 2 ? 0 : 1))); if (was >= 0 && k >= was && bufs.length > 1) k++; turn.set(name, k); src.buffer = bufs[k % bufs.length]; src.playbackRate.value = rate; g.gain.value = loud * (ui || s.prio >= 8 ? 1 : 1 - (s.prio < 3 ? 0.5 : 0.15) * crowded) * (ui ? 1 : 0.88 + r() * 0.2); p.pan.value = Math.max(-0.85, Math.min(0.85, pan || 0))
+    send.gain.value = s.send * (0.9 - 0.5 * loud) * (1 - 0.6 * crowded)
+    // Far away the crack is lost and only the thud arrives, so that near ones stand out. A new shot also pushes back the tails of the older ones.
+    if (loud < 0.7 && !ui) { const far = ctx.createBiquadFilter(); far.type = 'lowpass'; far.frequency.value = 1100 + 9000 * loud * loud; src.connect(far).connect(g) } else src.connect(g)
+    if (!ui && s.prio >= 2) for (const o of playing) if (o.prio <= s.prio + 1 && t - o.at > 0.07 && SHOTS.has(o.name)) { o.gain.gain.cancelScheduledValues(t); o.gain.gain.setTargetAtTime(o.loud * 0.28 * loud + o.loud * 0.72 * (1 - loud), t, 0.025) }
+    g.connect(p).connect(ui ? bus.ui : field); if (s.send) p.connect(send).connect(room)
     src.onended = () => { g.disconnect(); p.disconnect(); send.disconnect() }; src.start(t)
-    last.set(name, t); playing.push({ name, prio: s.prio, loud, end: t + src.buffer.duration / rate, gain: g, src }); stats.played++; stats.most = Math.max(stats.most, playing.length)
+    last.set(name, t); playing.push({ name, at: t, prio: s.prio, loud, end: t + src.buffer.duration / rate, gain: g, src }); stats.played++; stats.most = Math.max(stats.most, playing.length)
     // Great blows and alerts push the music back for a moment.
     if (s.prio >= 8 && !ui) { duck.gain.cancelScheduledValues(t); duck.gain.setTargetAtTime(1 - (s.prio >= 10 ? 0.5 : 0.35) * loud, t, 0.04); duck.gain.setTargetAtTime(1, t + (name === 'rejeu' ? 3 : 0.9), 0.5) }
     return true

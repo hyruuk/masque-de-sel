@@ -44,3 +44,9 @@ test('a kept game is rebuilt exactly from its seed and the orders, and refused w
 test('screen edge: a passing pointer moves nothing, then the map starts slowly, and never goes as fast as the arrows', () => {
   assert.equal(push(0.2), 0); assert.ok(push(0.3) <= 0.3); assert.ok(push(5) > push(0.6) && push(5) <= 0.75); assert.ok(push(5, true) <= 0.25)
 })
+
+test('no effect sounds where the game looks for its reference click', async () => {
+  const tapes = (await import('../src/audio/bruits.json', { with: { type: 'json' } })).default as unknown as Record<string, [number, number][]>, all = Object.values(tapes).flat().sort((a, b) => a[0] - b[0])
+  assert.ok(all[0][0] >= 0.2, `the first take starts ${all[0][0]} s after the click: taped() would mistake it for the click and cut the attack of every sound`)
+  for (let i = 1; i < all.length; i++) assert.ok(all[i][0] >= all[i - 1][0] + all[i - 1][1], 'two takes overlap')
+})
