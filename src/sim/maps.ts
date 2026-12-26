@@ -35,8 +35,6 @@ function load(): Record<string, MapData> {
     const bad = validateMap(m as MapData)
     if (bad.length) console.error(`map ${file} refused: ${bad.join('; ')}`); else out[(m as MapData).id] = m as MapData
   }
-  // The large ground of this one is still being painted: until then the game plays it at its first size.
-  if (!node) for (const id of ['naufrage']) if (out[`${id}-ancien`]) out[id] = out[`${id}-ancien`]
   return out
 }
 export const MAPS: Record<string, MapData> = load()
