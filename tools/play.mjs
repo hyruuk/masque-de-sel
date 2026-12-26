@@ -26,7 +26,7 @@ const site = (p, id) => p.evaluate(id => { const g = window.game, d = g.D[id], [
 try {
   if (run('controls')) {
     console.log('controls'); const p = await open(1600, 1000)
-    await check('title page, skirmish page, start', async () => { await press(p, 'Escarmouche'); await p.click('[data-level=mousse]'); await p.click('[data-map=estran]'); await press(p, 'Au combat'); await playing(p) })
+    await check('title page, skirmish page, start', async () => { await press(p, 'Escarmouche'); await p.click('[data-level=mousse]'); await p.click('[data-map^=estran]'); await press(p, 'Au combat'); await playing(p) })
     const field = await (await p.$('#field canvas')).boundingBox(), D = await p.evaluate(() => window.game.D), foot = `e.army === 0 && (e.def === ${D.pelerin} || e.def === ${D.harponneur})`
     const purse = () => p.evaluate(() => [window.game.sim.players[0].salt, window.game.sim.players[0].queues['Bâtiments'].length])
     await check('build button starts a Condenseur and takes the salt', async () => { const a = await purse(); await p.click('[data-def=condenseur] .card'); for (let k = 0; k < 20 && (await purse())[0] >= a[0]; k++) await wait(150); const b = await purse(); assert.ok(b[0] < a[0] && b[1] === 1, `${a} -> ${b}`) })
