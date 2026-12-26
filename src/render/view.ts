@@ -272,7 +272,7 @@ export class WorldView {
       if (m!.dig && seen) this.mover.scrape(m!, dt)
       if (e.deployed) this.ring(x, y, d.radius * 1.3, COLORS.brass, 0.5)
     }
-    const sel = this.selected.has(e.id), hov = this.hover === e.id, color = mine ? COLORS.bone : e.army < 0 ? COLORS.brass : COLORS.red, top = y * K - (v.look.top + z) * LIFT - 14
+    const sel = this.selected.has(e.id), hov = this.hover === e.id, color = mine ? COLORS.bone : e.army < 0 ? COLORS.brass : COLORS.red, top = y * K - ((e.unfold ? this.sheets.look('comptoir').top : v.look.top) + z) * LIFT - 14
     if ((sel || hov) && d.kind === 'unit') this.ring(x, y, d.radius * 1.15, color, sel ? 0.95 : 0.5)
     if ((sel || hov) && d.kind === 'building') { const W = (d.w! * CELL) / 2 + 6, H = ((d.h! * CELL) / 2) * K + 6, l = 26, t = 3 / zoom, al = sel ? 0.95 : 0.5, cy = y * K; for (const i of [-1, 1]) for (const j of [-1, 1]) { this.rect(i < 0 ? x - W : x + W - l, cy + j * H - (j > 0 ? t : 0), l, t, color, al); this.rect(x + i * W - (i > 0 ? t : 0), j < 0 ? cy - H : cy + H - l, t, l, color, al) } }
     if (e.unfold) {
@@ -302,7 +302,8 @@ export class WorldView {
     this.mover.hull(m, f, look.mid, z * LIFT, v.body, v.shade)
   }
   /** Eight pictures of the Arche opening, played over the time it takes. */
-  private opening(e: Entity, m: Motion) { const set = `${m.def.id}-tir-${e.army === 1 && this.sheets.has(`${m.def.id}-tir-teal`) ? 'teal' : 'red'}`; return this.sheets.has(set) ? { set, k: Math.min(7, Math.floor((1 - e.unfold! / RULES.unfold) * 8)), n: 8 } : null }
+  /** Pictures of an Arche that unfolds, in its own colours only. */
+  private opening(e: Entity, m: Motion) { const set = `${m.def.id}-tir-${e.army === 1 ? 'teal' : 'red'}`; return this.sheets.has(set) ? { set, k: Math.min(7, Math.floor((1 - e.unfold! / RULES.unfold) * 8)), n: 8 } : null }
   /** Wheels, pumps and bellows of a building. */
   private turn(v: Actor, army: number, y: number) {
     const list = v.look.parts!; if (!v.parts) v.parts = list.map(() => { const s = new Sprite(Texture.EMPTY); this.actors.addChild(s); return s })
