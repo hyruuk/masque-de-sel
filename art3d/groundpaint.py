@@ -142,6 +142,7 @@ def paint(id, x0, y0, x1, y1):
     # -- paving: the causeway surfaces along the roads, a yard lies under each base --
     pav = np.full(w.sh, -1, F); E = [np.zeros(w.sh, F) for _ in range(6)]; src = [(step(np.sin(V * .13 + 2.1 * N + .6), .3, .95) * step(np.abs(U), 1.02 + .16 * n1, .80) * ((N == 0) | (N == 3)) * step(earth, .75, .45), V, U + 40, .60)]
     for k, s in enumerate(w.m['starts']): a = .38 - .72 * k; u, v = (X - s['x']) * math.cos(a) + (Y - s['y']) * math.sin(a), -(X - s['x']) * math.sin(a) + (Y - s['y']) * math.cos(a); src.append((step(np.maximum(np.abs(u) / 5.8, np.abs(v) / 4.4) + .22 * n2, 1.02, .5), u + 60, v + 60, .78))
+    for k, s in enumerate(w.m.get('sites', [])): a = 1.1 * k; u, v = (X - s['x']) * math.cos(a) + (Y - s['y']) * math.sin(a), -(X - s['x']) * math.sin(a) + (Y - s['y']) * math.cos(a); src.append((.86 * step(np.maximum(np.abs(u) / 4.2, np.abs(v) / 3.1) + .3 * n2, 1.02, .5), u + 90, v + 90, .7))  # old foundations: somebody lived here
     for k, (a, u, v, size) in enumerate(src):  # no two stones alike, no straight course
         g = a > pav; pav[g] = a[g]; on = g & (a > .03)
         if on.any():

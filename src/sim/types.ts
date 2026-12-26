@@ -32,6 +32,7 @@ export interface MapData {
   relics: { x: number; y: number }[] // neutral lighthouses: stand near one to own it; gives sight and a trickle of salt
   wrecks: { x: number; y: number; salt: number }[] // loot once, by any infantry
   decor: { type: string; x: number; y: number; rot: number; s: number }[] // art only
+  sites?: { x: number; y: number }[] // skirmish maps: middle cells of the places meant for a second base, level ground of 14 x 12 cells or more beside a field; first one side's, then its counterpart, in turn
 }
 
 export interface Entity {

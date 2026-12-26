@@ -103,7 +103,7 @@ export class Post {
   }
   open(fog: BufferImageSource, grid: [number, number, number, number]) { this.passes[0].mesh.shader!.resources.uFog = fog; (this.group.uniforms.uGrid as Float32Array).set(grid); this.on = true }
   /** The weather of a map. */
-  mood(map: string) { const m = MOODS[map] ?? MOODS.estran, u = this.tone.uniforms; (u.uShade as Float32Array).set(m.shade); (u.uSun as Float32Array).set(m.sun); (u.uDust as Float32Array).set(m.dust); this.tone.update() }
+  mood(map: string) { const m = MOODS[map.replace('-ancien', '')] ?? MOODS.estran, u = this.tone.uniforms; (u.uShade as Float32Array).set(m.shade); (u.uSun as Float32Array).set(m.sun); (u.uDust as Float32Array).set(m.dust); this.tone.update() }
   close(blank: Texture) { this.passes[0].mesh.shader!.resources.uFog = blank.source; this.on = false }
   /** Starts a frame. */
   begin(w: number, h: number, sx: number, sy: number, zoom: number, time: number) {
