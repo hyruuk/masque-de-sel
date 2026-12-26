@@ -19,6 +19,8 @@ const BIN = 380 // px, side of a bin of the neighbour grid: more than the space 
 const seconds = (s: number) => Math.max(1, Math.round(s * TICK_RATE))
 const player = (salt: number): Player => ({ salt, made: 0, used: 0, queues: { 'Bâtiments': [], Infanterie: [], 'Véhicules': [] }, kills: 0, losses: 0, mined: 0, rejeu: -1, bounty: 0, repeat: [] })
 const has = (d: Def, trait: string) => d.traits.includes(trait)
+/** A harvester at work. */
+const hauls = (u: Body) => u.order === 'harvest'
 /** Place in the ranks: 0 armour in front, 1 the crowd, 2 those who shoot far or break fast, 3 those who must be protected. */
 const post = (d: Def) => (!d.weapon || has(d, 'siege') || has(d, 'stealth') ? 3 : d.armor === 'lourd' ? 0 : d.weapon.range <= 260 ? 1 : 2)
 const wide = (u: Body) => u.d.radius < 40 ? u.d.radius * 2.3 : u.room * 2.12 // px, its share of a rank
@@ -918,6 +920,7 @@ export class World implements Sim {
     const meet = (a: Body, b: Body, p: number, q: number) => {
       const o = p * 8, e = q * 8, look = F[o + 4] + F[e + 4] + 45, dx = F[o] - F[e], dy = F[o + 1] - F[e + 1]
       if (dx > look || dx < -look || dy > look || dy < -look || b.air !== a.air) return
+      if (a.army === b.army && (a.moving || b.moving) && (hauls(a) || hauls(b))) return // a harvester at work passes through its own side: no jam at the Saline nor in the fields
       const d2 = dx * dx + dy * dy
       if (d2 >= look * look || ((a.slip > now || b.slip > now) && (a.radius < 40 || b.radius < 40 || a.squeeze > now || b.squeeze > now))) return
       const d = Math.max(0.5, Math.sqrt(d2))
