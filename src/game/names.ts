@@ -12,6 +12,7 @@ export const spoken = (t: string) => (touch ? t.replace('son image, à droite', 
 export const PLAIN: Record<string, Plain> = {
   nef: { role: 'quartier général', tip: 'Le cœur de la base. Si tout tombe, c’est perdu. Alors on la garde.' },
   condenseur: { role: 'énergie', tip: 'Donne de l’énergie aux autres bâtiments. À poser en premier.' },
+  comptoir: { role: 'seconde base', tip: 'Une base de plus : on bâtit autour, et les Racleuses y livrent leur sel.' },
   saline: { role: 'argent', tip: 'Transforme le sel en argent. Sa Racleuse récolte toute seule.' },
   dortoir: { role: 'caserne', tip: 'Forme les soldats à pied.' },
   chantier: { role: 'usine à véhicules', tip: 'Fabrique les chars et tout ce qui roule.' },
@@ -23,6 +24,7 @@ export const PLAIN: Record<string, Plain> = {
   fossoyeuse: { role: 'infirmières', tip: 'Soignent les blessés autour d’elles. Ne se battent pas.', bad: 'tout le monde' },
   veuve: { role: 'tireuses d’élite', tip: 'Invisibles, elles abattent un soldat par balle.', good: 'les soldats', bad: 'les chars' },
   racleuse: { role: 'récolteuse', tip: 'Ramasse le sel et le rapporte à la Saline, toute seule.' },
+  arche: { role: 'base mobile', tip: 'Se déplie en Comptoir près d’un champ de sel. Lente et chère : à escorter.', bad: 'tout ce qui tire' },
   skiff: { role: 'éclaireur', tip: 'Très rapide, voit loin, passe sur la saumure rouge.', good: 'les soldats isolés', bad: 'les chars' },
   brulesel: { role: 'lance-flammes', tip: 'Brûle les soldats par paquets de douze.', good: 'les soldats', bad: 'les chars' },
   carene: { role: 'char', tip: 'Solide et sans surprise. En grouper cinq.', good: 'les véhicules, les bâtiments', bad: 'les Harponneurs' },
@@ -37,7 +39,7 @@ export const role = (id: string) => PLAIN[id]?.role ?? ''
 export const full = (d: Def) => (role(d.id) ? `${d.name} · ${role(d.id)}` : d.name)
 /** The building that must be raised first, or null. `has` tells whether a finished building of this kind stands. */
 export function missing(d: Def, has: (id: string) => boolean): Def | null {
-  if (d.kind === 'building' && d.id !== 'nef' && !has('nef')) return DEFS[D.nef]
+  if (d.kind === 'building' && d.id !== 'nef' && !has('nef') && !has('comptoir')) return DEFS[D.nef]
   for (const n of d.needs) if (!has(n)) return DEFS[D[n]]
   return null
 }

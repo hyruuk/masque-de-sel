@@ -1,11 +1,12 @@
 import { Graphics, Sprite } from 'pixi.js'
-import { DEFS } from '../sim/defs.ts'
+import { D, DEFS } from '../sim/defs.ts'
 import { CELL, FP, type Sim } from '../sim/types.ts'
 import { K, LIFT } from './sheets.ts'
 import { COLORS, type Camera, type WorldView } from './view.ts'
 
-const PING: Record<string, number> = { move: COLORS.bone, attack: COLORS.red, amove: 0xff6a4a, repli: 0xe8f0ff, harvest: COLORS.salt, loot: COLORS.brass, capture: 0xffd27a, rally: COLORS.bone, no: 0x9a8a88 }
-export interface Placing { def: number; cx: number; cy: number; ok?: boolean }
+const PING: Record<string, number> = { move: COLORS.bone, attack: COLORS.red, amove: 0xff6a4a, repli: 0xe8f0ff, harvest: COLORS.salt, loot: COLORS.brass, capture: 0xffd27a, rally: COLORS.bone, no: 0x9a8a88, settle: 0x9ee06a }
+/** free: the place needs no building nearby (an Arche unfolds). */
+export interface Placing { def: number; cx: number; cy: number; ok?: boolean; free?: boolean }
 export interface Circle { x: number; y: number; r: number; color: number }
 /** Order marks, placement ghost and rally lines, drawn above the fog. */
 export class Marks {
@@ -13,7 +14,7 @@ export class Marks {
   private view: WorldView
   constructor(view: WorldView) { this.view = view; this.sprite.alpha = 0.72; view.overlay.addChild(this.reach, this.sprite, this.g) }
   ping(x: number, y: number, kind: string) { this.pings.push({ x, y, kind, age: 0 }); if (this.pings.length > 12) this.pings.shift() }
-  clear() { this.pings = []; this.g.clear(); this.reach.clear(); this.nearKey = ''; this.sprite.visible = false }
+  clear() { this.pings = []; this.free = []; this.g.clear(); this.reach.clear(); this.nearKey = ''; this.sprite.visible = false }
 
   /** Every cell where this building may stand, repainted only when that changes. */
   private plots(sim: Sim, def: number) {
@@ -36,8 +37,18 @@ export class Marks {
     const k = Math.min(X / Math.max(1, Math.abs(dx)), Y / Math.max(1, Math.abs(dy))), a = Math.atan2(dy, dx), px = cam.x + dx * k * z, py = cam.y + dy * k * z, r = (26 + Math.sin(this.time * 5) * 4) * z, at = (t: number, q: number) => [px + Math.cos(a + t) * r * q, py + Math.sin(a + t) * r * q]
     g.poly([...at(0, 1.2), ...at(2.5, 1.1), ...at(Math.PI, 0.4), ...at(-2.5, 1.1)]).fill({ color: c, alpha: 0.95 }).stroke({ width: 3 * z, color: 0x17121a })
   }
+  /** Fields without a base, and the places where Arches on their way will unfold. */
+  free: { x: number; y: number; r: number }[] = [];
+  private claims(sim: Sim, zoom: number, bold: boolean) {
+    const g = this.g, z = Math.min(2.6, 1 / zoom), a = bold ? 1 : 0.6, c = COLORS.salt
+    for (const f of this.free) {
+      const x = f.x * CELL, y = f.y * CELL * K, r = (f.r + 1.4) * CELL, n = 28; for (let i = 0; i < n; i++) { const t = ((i + this.time * 0.12) / n) * Math.PI * 2, u = t + (Math.PI / n) * 0.9; g.moveTo(x + Math.cos(t) * r, y + Math.sin(t) * r * K).lineTo(x + Math.cos(u) * r, y + Math.sin(u) * r * K) } g.stroke({ width: (bold ? 3 : 2) * z, color: c, alpha: a * 0.7 })
+      const b = y - r * K - (20 + Math.sin(this.time * 2) * 3) * z, s = 11 * z; g.poly([x, b - s * 1.5, x + s, b, x, b + s * 1.5, x - s, b]).fill({ color: c, alpha: a }).stroke({ width: 2 * z, color: 0x17121a, alpha: a })
+    }
+    for (const e of sim.entities.values()) { const q = e.site; if (!q || e.army !== this.view.me) continue; const d = DEFS[D.comptoir], x = q.cx * CELL, y = q.cy * CELL * K, w = d.w! * CELL, h = d.h! * CELL * K, l = 46; for (const [X, Y, i, j] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) g.moveTo(X + i * l, Y).lineTo(X, Y).lineTo(X, Y + j * l * K); g.stroke({ width: 3.5 * z, color: 0xc4f58a, alpha: 0.6 + Math.sin(this.time * 4) * 0.25 }) }
+  }
   draw(sim: Sim, dt: number, zoom: number, placing: Placing | null, circle: Circle | null, goal: { x: number; y: number } | null, cam: Camera, w0: number, h0: number) {
-    const g = this.g, W = 2.4 / zoom; g.clear(); this.time += dt; if (goal) this.beacon(goal, cam, w0, h0)
+    const g = this.g, W = 2.4 / zoom; g.clear(); this.time += dt; this.claims(sim, zoom, !!placing?.free); if (goal) this.beacon(goal, cam, w0, h0)
     for (const p of this.pings) {
       p.age += dt; const k = p.age / (p.kind === 'repli' ? 1.1 : 0.7), y = p.y * K, c = PING[p.kind] ?? COLORS.bone; if (k >= 1) continue
       if (p.kind === 'repli') { // pale footprints walking away
@@ -55,16 +66,17 @@ export class Marks {
       g.stroke({ width: W, color: COLORS.bone, alpha: 0.7 }); g.ellipse(rx, ry, 12, 9).stroke({ width: W, color: COLORS.bone }); g.moveTo(rx, ry).lineTo(rx, ry - 52).stroke({ width: W * 1.4, color: COLORS.bone }); g.poly([rx, ry - 52, rx + 30, ry - 43, rx, ry - 33]).fill(0xc8383a)
     }
     if (circle) g.ellipse(circle.x, circle.y * K, circle.r, circle.r * K).fill({ color: circle.color, alpha: 0.13 }).stroke({ width: W * 1.4, color: circle.color, alpha: 0.9 })
-    this.reach.visible = this.sprite.visible = !!placing; if (!placing) return
-    this.plots(sim, placing.def); const d = DEFS[placing.def], me = this.view.me, ok = placing.ok, { w, h, terrain } = sim.map, solid = new Set<number>()
+    this.reach.visible = !!placing && !placing.free; this.sprite.visible = !!placing; if (!placing) return
+    if (!placing.free) this.plots(sim, placing.def); const d = DEFS[placing.def], me = this.view.me, ok = placing.ok, { w, h, terrain } = sim.map, solid = new Set<number>()
     if (!ok) for (const e of sim.entities.values()) { const b = DEFS[e.def]; if (b.kind === 'building' && (e.army === me || sim.sees(me, e.id))) { const x0 = Math.round(e.x / FP / CELL - b.w! / 2), y0 = Math.round(e.y / FP / CELL - b.h! / 2); for (let y = y0; y < y0 + b.h!; y++) for (let x = x0; x < x0 + b.w!; x++) solid.add(y * w + x) } }
     if (!ok) sim.map.salt.forEach((s, i) => { if (sim.saltLeft[i] > 0) solid.add(s.y * w + s.x) })
-    for (const pass of [true, false]) {
+    const spots = placing.free && !ok ? [false] : [true, false] // an Arche refuses a place as a whole: the enemy may be too near
+    for (const pass of spots) {
       let any = false
-      for (let y = placing.cy; y < placing.cy + d.h!; y++) for (let x = placing.cx; x < placing.cx + d.w!; x++) { const i = y * w + x, bad = x < 0 || y < 0 || x >= w || y >= h || terrain[y][x] !== '.' || !sim.fog[me][i] || solid.has(i); if ((ok || !bad) !== pass) continue; any = true; g.rect(x * CELL + 3, y * CELL * K + 3, CELL - 6, CELL * K - 6) }
+      for (let y = placing.cy; y < placing.cy + d.h!; y++) for (let x = placing.cx; x < placing.cx + d.w!; x++) { const i = y * w + x, bad = x < 0 || y < 0 || x >= w || y >= h || terrain[y][x] !== '.' || !sim.fog[me][i] || solid.has(i); if (spots.length > 1 && (ok || !bad) !== pass) continue; any = true; g.rect(x * CELL + 3, y * CELL * K + 3, CELL - 6, CELL * K - 6) }
       if (any) g.fill({ color: pass ? ok ? 0x9ee06a : 0xd8b04a : 0xff4a38, alpha: 0.45 }).stroke({ width: W * 0.7, color: pass ? 0xd8ffb0 : 0xffb0a0, alpha: 0.9 })
     }
     const f = this.view.sheets.frame(`${this.view.sheets.sheet(d.id, me)}/00-00`), x = (placing.cx + d.w! / 2) * CELL, y = (placing.cy + d.h! / 2) * CELL
-    if (f) { this.sprite.texture = f.texture; this.sprite.anchor.set(f.ax, f.ay); this.sprite.scale.set(f.scale); this.sprite.position.set(x, y * K - this.view.sheets.look(d.id).mid * LIFT); this.sprite.tint = ok ? 0xe4ffd0 : 0xff9a8a }
+    if (f) { this.sprite.texture = f.texture; this.sprite.anchor.set(f.ax, f.ay); const l = this.view.sheets.look(d.id); this.sprite.scale.set(f.scale * l.scale); this.sprite.position.set(x, y * K - l.mid * LIFT); this.sprite.tint = ok ? 0xe4ffd0 : 0xff9a8a }
   }
 }
