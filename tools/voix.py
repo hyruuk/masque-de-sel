@@ -37,6 +37,7 @@ if __name__ == '__main__':
     print(len(todo), 'lines,', len(new), 'to record,', sum(len(said(l)) for l in new), 'credits; without a voice:', sorted({l['who'] for l in every} - set(VOICES)), flush=True)
     if '--dry' in sys.argv: sys.exit()
     index = json.load(open(INDEX)); bad = 0
+    if new: one(new[0]) # alone: four at once would renew an old sign-in together, and lose it
     with ThreadPoolExecutor(4) as p:
         for i, (k, sec, err) in enumerate(p.map(one, todo)):
             if err: bad += 1; print('failed', k, err, flush=True)
