@@ -34,7 +34,7 @@ function open(m: MapData, x: number, y: number, r: number): { x: number; y: numb
 let FLAG = { x: 0, y: 0 }
 /** The school: a quiet corner of a real map, with a lighthouse and a very small enemy office brought near. */
 function school(): Mission {
-  const m = MAPS.recif ?? Object.values(MAPS)[0], s = m.starts[0], f = s.x < m.w / 2 ? 1 : -1, v = s.y < m.h / 2 ? 1 : -1, at = (x: number, y: number, r: number) => open(m, s.x + f * x, s.y + v * y, r)
+  const m = MAPS['recif-ancien'] ?? Object.values(MAPS)[0], s = m.starts[0], f = s.x < m.w / 2 ? 1 : -1, v = s.y < m.h / 2 ? 1 : -1, at = (x: number, y: number, r: number) => open(m, s.x + f * x, s.y + v * y, r)
   const crew = at(8, -1, 2), flag = at(12, 5, 2), foes = at(20, 8, 2), light = at(19, -8, 3), camp = at(39, 0, 3)
   MAPS.ecole = { ...m, relics: [light] }; FLAG = flag
   return {

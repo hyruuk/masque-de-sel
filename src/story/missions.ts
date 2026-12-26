@@ -14,7 +14,7 @@ const LANE = [{ x: 86, y: 32 }, { x: 69, y: 44 }, { x: 62, y: 57 }, { x: 54, y: 
 
 export const MISSIONS: StoryMission[] = [
   {
-    id: 'premiere-nuit', title: 'La première nuit', place: 'L’Estran : avant, c’était le fond de la mer', map: 'estran', ai: null, salt: [0, 0], allow: [],
+    id: 'premiere-nuit', title: 'La première nuit', place: 'L’Estran : avant, c’était le fond de la mer', map: 'estran-ancien', ai: null, salt: [0, 0], allow: [],
     briefing: [
       { who: 'saumure', text: 'Les méchants ont tué la Passeuse, notre cheffe. Tu vas te faire passer pour elle, et on va leur reprendre la mer.' },
       { who: 'cilice', text: 'Frère Cilice, bourreau. Voici son Masque. Je l’ai lavé. Il a un peu pleuré, c’est un bois sensible.' },
@@ -69,7 +69,7 @@ export const MISSIONS: StoryMission[] = [
     ],
   },
   {
-    id: 'sel-et-dettes', title: 'Une maison et de la soupe', place: 'L’Estran, le lendemain matin', map: 'estran', ai: null, salt: [2700, 0],
+    id: 'sel-et-dettes', title: 'Une maison et de la soupe', place: 'L’Estran, le lendemain matin', map: 'estran-ancien', ai: null, salt: [2700, 0],
     allow: ['condenseur', 'saline', 'dortoir', 'pelerin', 'harponneur'],
     briefing: [
       { who: 'saumure', text: 'On va bâtir un village, mon chou. Une armée qui a mangé sauve beaucoup mieux la mer.' },
@@ -121,7 +121,7 @@ export const MISSIONS: StoryMission[] = [
     ],
   },
   {
-    id: 'phare-des-noyees', title: 'Rallumer le phare', place: 'Les Récifs, à la nuit tombée', map: 'recif', ai: null, salt: [2600, 0],
+    id: 'phare-des-noyees', title: 'Rallumer le phare', place: 'Les Récifs, à la nuit tombée', map: 'recif-ancien', ai: null, salt: [2600, 0],
     allow: ['condenseur', 'saline', 'dortoir', 'chantier', 'pelerin', 'harponneur', 'fossoyeuse', 'racleuse', 'skiff', 'carene'],
     briefing: [
       { who: 'vigie', text: 'On va rallumer le grand phare, pour que tout le monde sache où nous trouver ! Les méchants l’ont éteint !' },
@@ -181,7 +181,7 @@ export const MISSIONS: StoryMission[] = [
     ],
   },
   {
-    id: 'diner-chez-madame', title: 'Dîner chez Madame', place: 'Les Récifs, maison de vacances de la grande méchante', map: 'recif', ai: 'mousse', salt: [7000, 1000],
+    id: 'diner-chez-madame', title: 'Dîner chez Madame', place: 'Les Récifs, maison de vacances de la grande méchante', map: 'recif-ancien', ai: 'mousse', salt: [7000, 1000],
     briefing: [
       { who: 'ysolde', text: 'On va chez la Douairière, la grande méchante. Elle a volé la mer, et la bonde est sûrement chez elle.' },
       { who: 'vigie', text: 'La bonde, c’est le bouchon du fond de la mer ! Elle l’a retiré, et ça a fait glou pendant trois semaines !' },
@@ -235,7 +235,7 @@ export const MISSIONS: StoryMission[] = [
     ],
   },
   {
-    id: 'vingt-et-un', title: 'Vingt et un câlins', place: 'Belle-Épave, une ville dans un vieux bateau', map: 'naufrage', ai: null, salt: [0, 0], allow: [],
+    id: 'vingt-et-un', title: 'Vingt et un câlins', place: 'Belle-Épave, une ville dans un vieux bateau', map: 'naufrage-ancien', ai: null, salt: [0, 0], allow: [],
     briefing: [
       { who: 'vigie', text: 'On va libérer Belle-Épave ! C’est une ville entière où les câlins sont taxés !' },
       { who: 'cilice', text: 'Taxés ? Combien ?' },
@@ -298,7 +298,7 @@ export const MISSIONS: StoryMission[] = [
     ],
   },
   {
-    id: 'lettre-de-course', title: 'Le vol des doudous', place: 'L’Estran, une nuit sans lune', map: 'estran', ai: null, salt: [0, 0], allow: [],
+    id: 'lettre-de-course', title: 'Le vol des doudous', place: 'L’Estran, une nuit sans lune', map: 'estran-ancien', ai: null, salt: [0, 0], allow: [],
     briefing: [
       { who: 'ysolde', text: 'Ce soir, on vole des voleurs. La Compagnie a pris tous les doudous de l’orphelinat, et on va les rendre.' },
       { who: 'cilice', text: 'Tous ? Mais pour quoi faire ?' },
@@ -352,7 +352,7 @@ export const MISSIONS: StoryMission[] = [
     ],
   },
   {
-    id: 'etrennes', title: 'Le cadeau de minuit', place: 'Les Récifs, dernière nuit de l’année', map: 'recif', ai: null, salt: [4500, 0],
+    id: 'etrennes', title: 'Le cadeau de minuit', place: 'Les Récifs, dernière nuit de l’année', map: 'recif-ancien', ai: null, salt: [4500, 0],
     briefing: [
       { who: 'ysolde', text: 'La grande méchante nous offre une armée. C’est un piège : à minuit, elle change de camp. On va s’en servir avant.' },
       { who: 'douairiere', text: 'Un piège ? Mais non ! C’est un vrai cadeau, avec un ruban et un tout petit compte à rebours.', mood: 'rire' },
@@ -412,7 +412,7 @@ export const MISSIONS: StoryMission[] = [
     ],
   },
   {
-    id: 'piece-a-conviction', title: 'Livraison fragile', place: 'Belle-Épave, à l’heure de la livraison', map: 'naufrage', ai: null, salt: [0, 0], allow: [], bearer: 'racleuse', either: true,
+    id: 'piece-a-conviction', title: 'Livraison fragile', place: 'Belle-Épave, à l’heure de la livraison', map: 'naufrage-ancien', ai: null, salt: [0, 0], allow: [], bearer: 'racleuse', either: true,
     get briefing() { return heard([
       { who: 'saumure', text: 'On a la bonde, le bouchon de la mer. Il faut la sortir de la ville avant que les méchants la reprennent.' },
       { who: 'quittance', text: 'Encore moi. Ce matin, j’ai saisi trois rêves et une grand-mère. Ça ne se plie pas. Rendez cette bonde.' },
@@ -488,7 +488,7 @@ export const MISSIONS: StoryMission[] = [
     ],
   },
   {
-    id: 'noces', title: 'Les noces de la Douairière', place: 'L’Estran, palais de la grande méchante', map: 'estran', ai: 'mousse', salt: [9000, 1000],
+    id: 'noces', title: 'Les noces de la Douairière', place: 'L’Estran, palais de la grande méchante', map: 'estran-ancien', ai: 'mousse', salt: [9000, 1000],
     briefing: [
       { who: 'ysolde', text: 'Madame se marie aujourd’hui. On y va, on gâche tout, et on vole la carte qui montre où est la mer.' },
       { who: 'bassegarde', text: 'C’est moi, le marié ! On m’a prévenu ce matin ! J’ai dit oui ! Ce n’était pas une question !', mood: 'peur' },
@@ -576,7 +576,7 @@ export const MISSIONS: StoryMission[] = [
     ],
   },
   {
-    id: 'pluie', title: 'Goûter la mer', place: 'Les Citernes, entrepôt secret de la Compagnie', map: 'naufrage', ai: null, salt: [0, 0], allow: [], hush: true, last: 1,
+    id: 'pluie', title: 'Goûter la mer', place: 'Les Citernes, entrepôt secret de la Compagnie', map: 'naufrage-ancien', ai: null, salt: [0, 0], allow: [], hush: true, last: 1,
     briefing: [
       { who: 'ysolde', text: 'On va retrouver la mer. La carte montre trois cuves, elle est dans l’une des trois. Il faut goûter.' },
       { who: 'cilice', text: 'J’ai apporté ma cuillère du dimanche.' },
@@ -655,7 +655,7 @@ export const MISSIONS: StoryMission[] = [
     ],
   },
   {
-    id: 'diner', title: 'Où sont mes clefs ?', place: 'L’Estran, la nuit du meurtre, une deuxième fois', map: 'estran', ai: null, salt: [0, 0], allow: [], either: true, last: 3,
+    id: 'diner', title: 'Où sont mes clefs ?', place: 'L’Estran, la nuit du meurtre, une deuxième fois', map: 'estran-ancien', ai: null, salt: [0, 0], allow: [], either: true, last: 3,
     loop: { seconds: 60, most: 10, squad: [{ def: 'penitent', x: 66, y: 62, n: 1 }] },
     briefing: [
       { who: 'cilice', text: 'La Passeuse a perdu la clef la nuit de sa mort. On va rejouer cette nuit, et chercher.' },
@@ -723,7 +723,7 @@ export const MISSIONS: StoryMission[] = [
     ],
   },
   {
-    id: 'personne-a-la-mer', title: 'Personne à la mer', place: 'L’Estran, le jour où la mer revient', map: 'estran', ai: 'mousse', salt: [9000, 2500], last: 2,
+    id: 'personne-a-la-mer', title: 'Personne à la mer', place: 'L’Estran, le jour où la mer revient', map: 'estran-ancien', ai: 'mousse', salt: [9000, 2500], last: 2,
     briefing: [
       { who: 'saumure', text: 'Dernière bataille ! On bat la grande méchante, on remet la bonde, et la mer revient.' },
       { who: 'vigie', text: 'On a la bonde, la carte, la clef et trois cents chatons ! On est prêts ! Les chatons aussi, mais à autre chose !', mood: 'rire' },

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { World } from '../src/sim/world.ts'
 import { createAI } from '../src/sim/ai.ts'
-import { DEFS } from '../src/sim/defs.ts'
+import { D, DEFS } from '../src/sim/defs.ts'
+import { CELL } from '../src/sim/types.ts'
 import type { Command, Entity, MapData, Sim } from '../src/sim/types.ts'
 
 const map = JSON.parse(readFileSync(new URL('../maps/estran.json', import.meta.url), 'utf8')) as MapData
@@ -65,4 +66,40 @@ test('same seeds, same game, and less than a millisecond of thought per tick', (
   }
   assert.equal(play(), play())
   assert.ok(ms / 16000 < 1, `slow: ${(ms / 16000).toFixed(2)} ms`)
+})
+
+test('giving up: a lost Nef ends it, unless a Comptoir stands in for it', () => {
+  for (const level of ['mousse', 'corsaire'] as const) for (const spare of [false, true]) {
+    const w = new World(map, 1), ai = createAI(1, level, 3), s = map.starts[1]; w.players[1].salt = 0
+    if (spare) w.spawn(D.comptoir, 1, (s.x + (s.x > map.w / 2 ? -14 : 14)) * CELL, s.y * CELL)
+    for (let i = 0; i < 100; i++) { ai.think(w); w.step() }
+    w.tick = 9700; for (const e of w.entities.values()) if (e.army === 1 && DEFS[e.def].kind === 'unit') e.hp = 1
+    w.order({ player: 1, army: 1, kind: 'sell', building: [...w.entities.values()].find(e => e.army === 1 && e.def === D.nef)!.id }); w.step(); w.players[1].salt = 0
+    if (!spare) w.spawn(D.condenseur, 1, (s.x + (s.x > map.w / 2 ? -14 : 14)) * CELL, s.y * CELL)
+    for (let i = 0; i < 200; i++) { ai.think(w); w.step() }
+    assert.equal((ai as unknown as { yields: boolean }).yields, !spare, `${level}, ${spare ? 'with' : 'without'} a Comptoir`)
+  }
+})
+/** Every order an AI gives while `run` turns. */
+const spy = (w: World, ai: ReturnType<typeof createAI>, ticks: number, stop: () => boolean = () => false): Command[] => {
+  const all: Command[] = [], order = w.order.bind(w); w.order = c => { all.push(c); order(c) }
+  for (let i = 0; i < ticks && !stop(); i++) { ai.think(w); w.step() }
+  w.order = order; return all
+}
+const owned = (w: World, id: string, army = 1) => [...w.entities.values()].filter(e => e.army === army && e.def === D[id])
+test('expansion: corsaire founds a Comptoir by a new field, puts a Saline there and sends harvesters; mousse waits; a mission adversary stays home', () => {
+  const w = new World(map, 4), ai = createAI(1, 'corsaire', 4); spy(w, ai, 15 * 1200, () => owned(w, 'comptoir').length > 0)
+  const k = owned(w, 'comptoir')[0]; assert.ok(k, 'no Comptoir in fifteen minutes'); assert.ok(w.tick > 270 * 20, `too early: ${w.tick}`)
+  const near = (e: Entity, cells: number) => Math.hypot(e.x - k.x, e.y - k.y) / 256 / CELL < cells; assert.ok(map.salt.some((s, i) => w.saltLeft[i] > 0 && Math.hypot(s.x * CELL - k.x / 256, s.y * CELL - k.y / 256) / CELL < 14), 'no salt beside it')
+  spy(w, ai, 4 * 1200, () => owned(w, 'saline').some(e => near(e, 16)) && owned(w, 'racleuse').some(e => near(e, 16))); assert.ok(owned(w, 'saline').some(e => near(e, 16)), 'no Saline beside it'); assert.ok(owned(w, 'racleuse').some(e => near(e, 16)), 'nobody works there')
+  for (const [level, firm, minutes] of [['mousse', false, 12], ['corsaire', true, 10]] as const) { const v = new World(map, 4); spy(v, createAI(1, level, 4, firm), minutes * 1200); assert.equal(owned(v, 'arche').length + owned(v, 'comptoir').length, 0, level) }
+})
+test('expansion: an Arche in sight is hunted by corsaire, not by mousse; without a building left the AI unfolds its own at once; a beaten army ends the war', () => {
+  for (const [level, hunts] of [['corsaire', true], ['mousse', false]] as const) {
+    const w = new World(map, 2), ai = createAI(1, level, 2), s = map.starts[1], f = map.starts[0], at = (t: number) => ({ x: Math.round((s.x + (f.x - s.x) * t) * CELL), y: Math.round((s.y + (f.y - s.y) * t) * CELL) })
+    for (let k = 0; k < 8; k++) w.spawn(D.skiff, 1, at(0.1).x + k * 80, at(0.1).y); const p = at(0.3), ark = w.spawn(D.arche, 0, p.x, p.y); w.spawn(D.goeland, 1, p.x, p.y + 200); w.tick = 5000
+    const orders = spy(w, ai, 600, () => !w.entities.has(ark)); assert.equal(orders.some(c => c.kind === 'attack' && c.target === ark) || !w.entities.has(ark), hunts, level)
+  }
+  const w = new World(map, 1), ai = createAI(1, 'corsaire', 3), s = map.starts[1]; w.spawn(D.arche, 1, (s.x + (s.x > map.w / 2 ? -9 : 9)) * CELL, s.y * CELL); spy(w, ai, 40); w.order({ player: 1, army: 1, kind: 'sell', building: owned(w, 'nef')[0].id }); spy(w, ai, 600, () => owned(w, 'comptoir').length > 0); assert.equal(owned(w, 'comptoir').length, 1); assert.equal(w.winner, -1)
+  const v = new World(map, 1), tired = createAI(1, 'corsaire', 3); v.spawn(D.arche, 1, (s.x + (s.x > map.w / 2 ? -9 : 9)) * CELL, s.y * CELL); spy(v, tired, 40); (tired as unknown as { yields: boolean }).yields = true; spy(v, tired, 100); assert.equal(v.winner, 0)
 })

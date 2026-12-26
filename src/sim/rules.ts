@@ -1,7 +1,8 @@
 // Rules that are not per-unit numbers. Distances in px, times in ticks unless said otherwise.
 export const RULES = {
   startSalt: 5000, buildReach: 12, rise: 80, queueMax: 12,
-  cargo: 500, scrape: 2, unload: 30, // salt per trip, per tick, ticks at the Saline
+  cargo: 400, scrape: 1, unload: 60, // salt per trip, per tick, ticks at the Saline
+  unfold: 100, settleClear: 14, settleSeek: 12, depotSlow: 2, // an Arche: ticks to unfold, cells to the nearest enemy building, cells it may shift to find room; a Comptoir unloads that much slower than a Saline
   sellBack: 0.5, repairCost: 0.3, repairTicks: 600, // share of the price for a full repair, and its length
   relicReach: 248, relicHold: 100, relicSight: 8, relicSalt: 5, wreckReach: 93,
   rejeuEvery: 6000, rejeuCount: 20, rejeuLife: 600, rejeuMemory: 3600,

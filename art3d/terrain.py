@@ -1,24 +1,30 @@
 """Renders the ground of a map from its JSON, and the neutral props (salt, lighthouse, lootable wreck).
-Usage: python3 seabed.py MAP, then python3 terrain.py sheets MAP [STRIPS | x0 y0 x1 y1]   (paints the ground, no Blender: see groundpaint.py), then
-  blender -b --factory-startup -P terrain.py -- ground MAP OUTDIR SAMPLES [x0 y0 x1 y1 [SCALE]]   crop in cells, SCALE in percent
+Usage: python3 seabed.py MAP, then python3 terrain.py sheets MAP [BLOCKS | x0 y0 x1 y1]   (paints the ground, no Blender: see groundpaint.py), then
+  blender -b --factory-startup -P terrain.py -- ground MAP OUTDIR SAMPLES [BLOCKS | x0 y0 x1 y1 [SCALE]]   crop in cells, SCALE in percent
+  A block is ROW.COLUMN, one row of tiles by five; `python3 terrain.py blocks MAP` lists those of a map.
   blender -b --factory-startup -P terrain.py -- props OUTDIR SAMPLES [NAME...]
 A stand-in without Blender, for a layout that has just changed: python3 terrain.py quick MAP
-Then: python3 terrain.py tiles MAP   checks that every strip is there, then cuts OUTDIR/<map>-strip-*.png into public/sprites/<map>/<column>-<row>.webp
+Then: python3 terrain.py tiles MAP   checks that every block is there, then cuts OUTDIR/<map>-bloc-*.png into public/sprites/<map>/<column>-<row>.webp
 Same camera and sun as bake.py: 62 px per unit, 50 degrees."""
 import sys, os, math, random, json, glob
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); sys.path.insert(0, HERE)
-K = math.sin(math.radians(50)); PPU = 62; MARGIN = 32; SEA = -.32; WEIGHT = 8.4e6  # bytes for the tiles of one map
+K = math.sin(math.radians(50)); PPU = 62; MARGIN = 32; SEA = -.32; WEIGHT = 1.9e5; WIDE = 5120  # bytes for one tile; width of a block, px
+
+def blocks(w, h): return [f'{r}.{c}' for r in range(math.ceil(round(h * PPU * K) / 1024)) for c in range(math.ceil(w * PPU / WIDE))]
+def frame(w, h, block):
+    """Picture of a block in px of the whole map, margins included: x0, y0, width, height."""
+    r, c = map(int, block.split('.')); x0 = max(0, WIDE * c - MARGIN); return x0, 1024 * r - MARGIN, min(w * PPU, WIDE * (c + 1) + MARGIN) - x0, 1024 + 2 * MARGIN
 
 def box_of(w, h, *crop):
     """Cells to paint for a picture: the frame, what leans into it from the south, what throws its shadow from the west."""
     W, H = w * PPU, round(h * PPU * K)
-    if len(crop) == 1: y0 = 1024 * int(crop[0]) - MARGIN; px = (0, y0, W, y0 + 1024 + 2 * MARGIN)
+    if len(crop) == 1: x, y, a, b = frame(w, h, crop[0]); px = (x, y, x + a, y + b)
     else: px = [float(v) * PPU * (K if i % 2 else 1) for i, v in enumerate(crop[:4])]
     x0, y0, x1, y1 = px[0] / PPU - 3.5, px[1] / PPU / K - 1, px[2] / PPU + 1, px[3] / PPU / K + 3.2; return [math.floor(max(-4.5, x0)), math.floor(max(-4.5, y0)), math.ceil(min(w + 4, x1)), math.ceil(min(h + 4, y1))]
 
 if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'sheets':
-    import groundpaint; id, crop = sys.argv[2], sys.argv[3:]; m = json.load(open(f'{ROOT}/maps/{id}.json')); n = math.ceil(round(m['h'] * PPU * K) / 1024)
-    for c in ([crop[:4]] if len(crop) > 1 else [[k] for k in (crop[0].split(',') if crop else range(n))]):
+    import groundpaint; id, crop = sys.argv[2], sys.argv[3:]; m = json.load(open(f'{ROOT}/maps/{id}.json')); n = blocks(m['w'], m['h'])
+    for c in ([crop[:4]] if len(crop) > 1 else [[k] for k in (crop[0].split(',') if crop else n)]):
         b = box_of(m['w'], m['h'], *c); groundpaint.sheet(id, b, f"{ROOT}/captures/sol/{id}-sheet-{c[0] if len(c) == 1 else 'essai'}.npz"); print('painted', id, *c, 'cells', b, flush=True)
     sys.exit()
 
@@ -29,7 +35,7 @@ def swap(id, full):
     def press(p, q, m=4): b = io.BytesIO(); cut(p).save(b, 'webp', quality=q, method=m); return b.getvalue()
     for q in (93, 90, 87, 84, 81, 78, 75, 72, 68):
         with ThreadPoolExecutor(8) as ex: size = sum(map(len, ex.map(lambda p: press(p, q), spots[::3]))) * len(spots) / len(spots[::3])
-        if size < WEIGHT: break
+        if size < WEIGHT * W * H / 1024 ** 2: break
     out = f'{ROOT}/public/sprites/{id}'; new = f'{ROOT}/captures/sol/{id}-tiles'; shutil.rmtree(new, True); os.makedirs(new)
     with ThreadPoolExecutor(8) as ex:
         for (x, y), b in zip(spots, ex.map(lambda p: press(p, q, 6), spots)): open(f'{new}/{x // 1024}-{y // 1024}.webp', 'wb').write(b)
@@ -46,11 +52,13 @@ if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] in ('tiles', 'qu
             import groundpaint; groundpaint.T = 26  # samples per cell: seven times faster than the real sheets
             for y in range(0, m['h'], 12): full.paste(groundpaint.daylight(id, 0, y, m['w'], min(m['h'], y + 12)), (0, round(y * PPU * K)))
         else:
-            strips = [f'{ROOT}/captures/sol/{id}-strip-{k}.png' for k in range(math.ceil(H / 1024))]
-            if not all(map(os.path.exists, strips)): sys.exit(f'{id}: strips missing')
-            for k, f in enumerate(strips): full.paste(Image.open(f).convert('RGB').crop((0, MARGIN, W, 1024 + MARGIN)), (0, 1024 * k))
+            names = blocks(m['w'], m['h']); files = [f'{ROOT}/captures/sol/{id}-bloc-{k}.png' for k in names]
+            if not all(map(os.path.exists, files)): sys.exit(f'{id}: blocks missing')
+            for k, f in zip(names, files): x, y, _, _ = frame(m['w'], m['h'], k); r, c = map(int, k.split('.')); left = WIDE * c - x; full.paste(Image.open(f).convert('RGB').crop((left, MARGIN, left + min(WIDE, W - WIDE * c), 1024 + MARGIN)), (WIDE * c, 1024 * r))
         swap(id, full)
     sys.exit()
+
+if __name__ == '__main__' and len(sys.argv) > 2 and sys.argv[1] == 'blocks': m = json.load(open(f'{ROOT}/maps/{sys.argv[2]}.json')); print(*blocks(m['w'], m['h'])); sys.exit()
 
 import bpy, bmesh
 import numpy as np
@@ -139,7 +147,7 @@ class Ground:
     # -- things lying on the ground --
     def inst(self, data, x, y, s, rot=None, dz=0., tilt=0.):
         r = self.rng; turn = (r.uniform(-tilt, tilt), r.uniform(-tilt, tilt), r.uniform(0, 6.28) if rot is None else rot)
-        if not self.seen(x, y): return  # same dice for every strip, so neighbours match
+        if not self.seen(x, y): return  # same dice for every block, so neighbours match
         o = bpy.data.objects.new('i', data); self.col.objects.link(o); o.scale = s if isinstance(s, tuple) else (s, s, s); o.rotation_euler = turn; o.location = (x, y, self.z(x, y) + dz); return o
 
     def species(self, kind, seed, mat):
@@ -372,11 +380,11 @@ class Ground:
 
 def ground(id, out, samples, *crop):
     sc = None; shots = [[k] for k in crop[0].split(',')] if len(crop) == 1 else [crop]
-    for c in shots:  # one strip at a time, so the lock is not held for long
+    for c in shots:  # one block at a time, so that a stopped render loses little
         reset(); sc = bpy.context.scene; co = light(sc); G = Ground(id, *c); G.build(); sc.cycles.samples = int(samples); W, H = G.w * PPU, round(G.h * PPU * K)
         def shoot(x0, y0, w, h, path, pct=100):  # pixels of the whole map
             aim(co, (x0 + w / 2 - W / 2) / PPU, (H / 2 - y0 - h / 2) / PPU / K, 0, max(w, h) / PPU); sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = w, h, pct; sc.render.filepath = path; bpy.ops.render.render(write_still=True)
-        if len(c) == 1: shoot(0, 1024 * int(c[0]) - MARGIN, W, 1024 + 2 * MARGIN, f'{out}/{id}-strip-{c[0]}.png')
+        if len(c) == 1: shoot(*frame(G.w, G.h, c[0]), f'{out}/{id}-bloc-{c[0]}.png')
         else: a = [float(v) for v in c[:4]]; shoot(int(a[0] * PPU), int(a[1] * PPU * K), int((a[2] - a[0]) * PPU), int((a[3] - a[1]) * PPU * K), f'{out}/{id}-essai.png', int(c[4]) if len(c) > 4 else 100)
 
 

@@ -19,7 +19,7 @@ export interface Def {
   w?: number; h?: number // footprint in cells, buildings only
   power?: number // + made, - used
   weapon?: { damage: number; range: number; min?: number; cooldown: number; splash: number; shell: number; bonus: Partial<Record<Def['armor'], number>>; ground: boolean; air: boolean }
-  /** harvest, heal, stealth, siege (must deploy), burn (leaves fire), feast (repaired by nearby deaths), rage (hits harder when hurt), stun, board (takes wrecked enemy vehicles) */
+  /** harvest, heal, stealth, siege (must deploy), burn (leaves fire), feast (repaired by nearby deaths), rage (hits harder when hurt), stun, board (takes wrecked enemy vehicles), settle (unfolds into a Comptoir) */
   traits: string[]
 }
 
@@ -32,6 +32,7 @@ export interface MapData {
   relics: { x: number; y: number }[] // neutral lighthouses: stand near one to own it; gives sight and a trickle of salt
   wrecks: { x: number; y: number; salt: number }[] // loot once, by any infantry
   decor: { type: string; x: number; y: number; rot: number; s: number }[] // art only
+  sites?: { x: number; y: number }[] // skirmish maps: middle cells of the places meant for a second base, level ground of 14 x 12 cells or more beside a field; first one side's, then its counterpart, in turn
 }
 
 export interface Entity {
@@ -47,6 +48,8 @@ export interface Entity {
   deployed: boolean; hidden: boolean // hidden: stealthed, only its owner sees it
   rank: number; kills: number // rank 0..3, earned by the price of what it destroyed
   prize?: boolean // a vehicle taken by boarding
+  unfold?: number // an Arche unfolding: ticks left, 0 if it is not; it obeys nobody meanwhile
+  site?: { cx: number; cy: number } | null // where an Arche is going to unfold: top-left cell of its Comptoir
 }
 export interface QueueItem { def: number; left: number; total: number; ready: boolean } // ready: a building waiting to be placed
 export interface Player { salt: number; made: number; used: number; queues: Record<'Bâtiments' | 'Infanterie' | 'Véhicules', QueueItem[]>; kills: number; losses: number; mined: number; rejeu: number; bounty: number; repeat: number[] } // rejeu: ticks until the Mask's power is ready, -1 without a Reliquaire; bounty: salt taken from what we destroyed; repeat: units trained again and again
@@ -67,11 +70,12 @@ export type Command = { player: number; army: number } & (
   | { kind: 'stop' | 'hold' | 'deploy'; units: number[] }
   | { kind: 'train'; def: number } | { kind: 'cancel'; def: number } | { kind: 'repeat'; def: number }
   | { kind: 'place'; def: number; cx: number; cy: number }
+  | { kind: 'settle'; units: number[]; x: number; y: number } // an Arche drives there and unfolds into a Comptoir
   | { kind: 'rally'; building: number; x: number; y: number }
   | { kind: 'repair' | 'sell'; building: number }
   | { kind: 'rejeu'; x: number; y: number }
 )
-export type SimEvent = { kind: 'shot' | 'hit' | 'death' | 'placed' | 'built' | 'trained' | 'loot' | 'relic' | 'deposit' | 'heal' | 'rejeu' | 'lowpower' | 'nomoney' | 'underattack' | 'sold' | 'win' | 'bounty' | 'boarded' | 'promoted'; def: number; army: Army; id: number; x: number; y: number; tx: number; ty: number; ticks: number; amount: number } // px. bounty: army is the one paid, def what was destroyed. boarded: army is the new owner, id the vehicle back in service
+export type SimEvent = { kind: 'shot' | 'hit' | 'death' | 'placed' | 'unfold' | 'built' | 'trained' | 'loot' | 'relic' | 'deposit' | 'heal' | 'rejeu' | 'lowpower' | 'nomoney' | 'underattack' | 'sold' | 'win' | 'bounty' | 'boarded' | 'promoted'; def: number; army: Army; id: number; x: number; y: number; tx: number; ty: number; ticks: number; amount: number } // px. bounty: army is the one paid, def what was destroyed. boarded: army is the new owner, id the vehicle back in service
 
 /** What the view, the AI and missions may use. `src/sim/world.ts` exports `class World implements Sim`. */
 export interface Sim {
@@ -94,6 +98,11 @@ export interface Sim {
   /** For the eyes of the player only. refusal: '' if it can be placed, else why not, in plain French. */
   plot?(army: 0 | 1, def: number): Plot
   refusal?(army: 0 | 1, def: number, cx: number, cy: number): string
+  /** The valid place nearest to a wished top-left cell. Like plot and refusal, it also answers for a Comptoir (where an Arche may unfold). */
+  nearest?(army: 0 | 1, def: number, x: number, y: number, reach?: number): { cx: number; cy: number } | null
+  /** Where a Comptoir may stand (top-left cell), and why not. */
+  canSettle?(army: 0 | 1, cx: number, cy: number): boolean
+  settleRefusal?(army: 0 | 1, cx: number, cy: number): string
   /** '' if available, else a short French reason. */
   locked(army: 0 | 1, def: number): string
   order(c: Command): void

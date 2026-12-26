@@ -22,7 +22,7 @@ class Sketch:
             return amp * n[:h * S, :w * S]
         self.wx, self.wy = (noise(7.5, 1.3 * wobble) + noise(3, .5 * wobble) + noise(1.6, .16 * wobble) for _ in range(2))
         self.rock = np.full(self.x.shape, 9.); self.brine = self.rock.copy(); self.keep = self.rock.copy(); self.nobuild = self.rock.copy(); self.hard = self.rock.copy()
-        self.salt, self.relics, self.wrecks, self.decor, self.starts = [], [], [], [], []; self.moved = {}  # crystals shifted once the ground is settled
+        self.salt, self.relics, self.wrecks, self.decor, self.starts = [], [], [], [], []; self.sites = []; self.moved = {}  # crystals shifted once the ground is settled
 
     def mirror(self, p): return [(self.w - q[0], self.h - q[1], *q[2:]) for q in p]
     def both(self, f, p, *a, **k): f(p, *a, **k); f(self.mirror(p), *a, **k)
@@ -66,6 +66,14 @@ class Sketch:
     def hull(self, type, x, y, rot=0., s=1.):
         """A landmark that blocks the ground under it, at its own scale."""
         a, b = {'galion': (8, 3), 'leviathan': (7.8, 3.3), 'port': (7.6, 2.4)}[type]; self.landmark(type, x, y, rot, s, (a * s, b * s))
+    def pair(self, type, other, x, y, rot=0., s=1.):
+        """A wreck that blocks and its counterpart on the other side, of another kind if need be."""
+        self.hull(type, x, y, rot, s); self.hull(other, self.w - x, self.h - y, rot + math.pi, s)
+    def site(self, x, y, salt, n, amount, w=18, h=13, spread=1.2):
+        """A place worth a second base: level ground to build on, and a field beside it. The same for the other side."""
+        for u, v in ((x, y), (self.w - 1 - x, self.h - 1 - y)): self.sites.append({'x': u, 'y': v})
+        for u, v in ((x + .5, y + .5), (self.w - x - .5, self.h - y - .5)): self.keep = np.minimum(self.keep, np.maximum(np.abs(self.x - u) - w / 2, np.abs(self.y - v) - h / 2))
+        self.field(salt, n, amount, spread)
     def landmark(self, type, x, y, rot=0., s=1., size=None):
         """Art; with a size (length, width) it also blocks the ground under it."""
         self.decor.append({'type': type, 'x': round(x, 2), 'y': round(y, 2), 'rot': round(rot, 3), 's': s})
@@ -107,6 +115,7 @@ class Sketch:
         old = json.load(open(path)) if os.path.exists(path) else {}; tuned = {(q['x'], q['y']): q['amount'] for q in old['salt']} if old.get('w') == self.w else {}
         for q in self.salt: q['amount'] = tuned.get((q['x'], q['y']), q['amount'])
         data = dict(id=self.id, name=self.name, w=self.w, h=self.h, terrain=rows, starts=self.starts, salt=self.salt, relics=self.relics, wrecks=self.wrecks, decor=self.decor)
+        if self.sites: data['sites'] = self.sites
         J = lambda v: json.dumps(v, ensure_ascii=False)
         body = ',\n'.join(f'  {J(k)}: ' + ('[\n    ' + ',\n    '.join(J(q) for q in v) + '\n  ]' if isinstance(v, list) and v else J(v)) for k, v in data.items())
         open(path, 'w').write('{\n' + body + '\n}\n')
@@ -118,6 +127,7 @@ class Sketch:
         for s, c in zip(self.starts, ((255, 0, 0), (0, 200, 120))): im[s['y'] - 2:s['y'] + 3, s['x'] - 4:s['x'] + 4] = c
         pic = Image.fromarray(im).resize((self.w * Z, self.h * Z), 0); d = ImageDraw.Draw(pic)
         for s in self.starts: d.ellipse([(s['x'] - 16) * Z, (s['y'] - 16) * Z, (s['x'] + 16) * Z, (s['y'] + 16) * Z], outline=(255, 255, 255))
+        for s in self.sites: d.rectangle([(s['x'] - 7) * Z, (s['y'] - 6) * Z, (s['x'] + 7) * Z, (s['y'] + 6) * Z], outline=(255, 255, 0))
         for q in self.decor: d.text((q['x'] * Z - 12, q['y'] * Z - 5), q['type'][:5], fill=(255, 255, 255))
         for v in range(0, self.w, 10): d.text((v * Z + 1, 0), str(v), fill=(255, 255, 0)); d.line([v * Z, 0, v * Z, 6], fill=(255, 255, 0))
         for v in range(10, self.h, 10): d.text((9, v * Z - 5), str(v), fill=(255, 255, 0)); d.line([0, v * Z, 6, v * Z], fill=(255, 255, 0))
@@ -125,10 +135,88 @@ class Sketch:
         print(self.id, {c: int((g == c).sum()) for c in '.,#~'}, 'salt', len(self.salt), sum(s['amount'] for s in self.salt))
 
 
-# Cells here are 1.5 times those of the first version (new = round(old * 1.5)): the missions rely on it.
+# The skirmish maps. Only the left half is drawn: the right one is its copy turned by 180 degrees. Each side has its Nef and several places
+# worth a Comptoir: a field, level ground beside it, one or two ways in. The richest salt lies in the middle, for whoever dares.
 def estran():
+    """The strand: walled bases in opposite corners, a string of coves up each side, brine roads along the shores, a rich basin in the middle."""
+    m = Sketch('estran', 'L’Estran', 224, 152, 11, even=True); both = m.both; m.rim(1.8)
+    # Home wall: north door to the first cove, east door to the war. Skiffs also leave by the lake.
+    both(m.ridge, [(0, 103), (10, 102.5)], 2.); both(m.ridge, [(27, 101), (38, 98.5), (49, 101), (53, 106)], 2.3); both(m.ridge, [(56, 123), (58, 131), (56, 141)], 2.3)
+    # Two coves up the shore.
+    both(m.ridge, [(0, 74), (12, 73)], 2.); both(m.ridge, [(29, 75), (40, 72), (50, 75.5), (54, 81)], 2.2); both(m.ridge, [(46, 60), (48, 68), (50, 75.5)], 2.)
+    both(m.ridge, [(0, 43), (11, 42)], 2.); both(m.ridge, [(27, 43.5), (39, 40.5)], 2.1)
+    both(m.ridge, [(49, 0), (48, 8)], 2.1); both(m.ridge, [(49, 27), (45, 34)], 2.1)  # the far corner
+    both(m.ridge, [(66, 5), (68, 16)], 2.1); both(m.ridge, [(72, 32), (84, 31)], 2.)  # north shore
+    both(m.ridge, [(72, 126), (74, 135)], 2.1); both(m.ridge, [(80, 110.5), (92, 109)], 2.)  # south shore
+    both(m.ridge, [(61, 90), (65, 82), (75, 79.5), (84, 83)], 2.3)  # the horseshoe
+    both(m.ridge, [(87, 62.5), (97, 55.5), (110, 54.5)], 2.8); both(m.ridge, [(89.5, 74), (91.5, 82)], 2.2)  # the basin
+    both(m.ridge, [(106, 26), (111, 34)], 1.9); both(m.ridge, [(58, 58), (63, 61)], 1.4); both(m.ridge, [(104, 116), (109, 118)], 1.5); both(m.ridge, [(38, 58.5), (39, 60)], 1.)
+    both(m.lake, [(47, 147), (60, 145.5), (74, 143.5), (90, 145), (104, 143.5), (114, 146)], 4.4)
+    both(m.lake, [(51, 38), (60, 47.5)], 2.9); both(m.lake, [(73, 53), (80, 56), (90, 67)], 2.9)
+    m.pair('leviathan', 'galion', 92, 47, .2, 1.15); m.pair('galion', 'galion', 64, 109, -.35, 1.25); m.pair('port', 'port', 32, 5, 0, 1.1); m.pair('galion', 'leviathan', 99, 41.5, .5, 1.15); m.pair('galion', 'galion', 40, 100.5, .1, 1.05); m.pair('port', 'port', 85, 4, 0, .9)
+    m.start(24, 126, 18); m.start(199, 25, 18)
+    both(m.open, [(24, 126), (42, 116)], 10); both(m.open, [(18.5, 112), (18.5, 92)], 5.4); both(m.open, [(42, 114.5), (66, 114.5)], 5.4); both(m.open, [(20.5, 84), (20.5, 62)], 5.2); both(m.open, [(19, 52), (19, 30)], 5.4); both(m.open, [(40, 90), (56, 90.5)], 5.6); both(m.open, [(36, 51), (52, 53)], 5.2)
+    both(m.open, [(36, 18), (56, 18)], 6); both(m.open, [(66.5, 51)], 5.6); both(m.open, [(58, 72), (76, 69), (84, 73)], 5.); both(m.open, [(66, 100), (100, 98)], 5.2)
+    m.field([(13, 116), (12, 126), (14, 135)], 20, 1600, 1.0)
+    m.site(28, 88, [(9, 93), (10, 84)], 15, 1600); m.site(28, 58, [(10, 62), (10, 53)], 14, 1600); m.site(32, 22, [(12, 21), (17, 11)], 14, 1600)
+    m.site(82, 20, [(77, 10.5), (90, 10)], 14, 1600, 20, 12); m.site(90, 121, [(83, 132.5), (96, 132)], 14, 1600, 20, 12)
+    m.field([(69, 89), (76, 92)], 10, 2600, 1.2); m.field([(100, 68), (110, 64), (118, 66.5)], 16, 2600, 1.6)
+    m.relic(112, 76)
+    for x, y in ((60, 34), (99, 98)): m.relic(x, y); m.relic(224 - x, 152 - y)
+    for x, y, s in ((57, 96, 300), (42, 65, 350), (8, 36, 400), (58, 12, 400), (100, 33, 350), (74, 72, 300), (70, 120, 300), (112, 124, 400), (103, 48, 300), (84, 92, 350)): m.wreck(x, y, s); m.wreck(223 - x, 151 - y, s)
+    for x, y, r in ((56, 54, .5), (88, 101, 2.2), (152, 100, 1.4), (101, 22, 2.8)): m.landmark('ancre', x, y, r)
+    for t, x, y, r, s in (('jetee', 68, 141.4, -1.571, 1.), ('jetee', 128, 10, 1.571, .9), ('jetee', 162, 9.6, 1.571, 1.), ('jetee', 101, 141, -1.571, .9), ('barque', 53, 146.6, .5, 1.), ('barque', 88, 146, 2.7, 1.), ('barque', 144, 7, 2.8, 1.), ('barque', 57, 44.6, .8, .9), ('barque', 143, 95.5, .7, .9), ('ruine', 98, 55.4, 0, 1.), ('ruine', 126, 96, 2, 1.), ('ruine', 74, 79.6, 1, .95), ('ruine', 185, 53.4, 3, 1.), ('ruine', 34, 73.8, 2, .9)): m.landmark(t, x, y, r, s)
+    m.write()
+
+
+def naufrage():
+    """The graveyard of ships: hulls make the walls, brine runs between them, five lighthouses still stand."""
+    m = Sketch('naufrage', 'Le Naufrage', 192, 136, 37, even=True); both = m.both; m.rim(1.8)
+    both(m.lake, [(0, 45), (6.5, 45.5)], 2.8); both(m.ridge, [(26, 47.5), (36, 45.5), (46, 41), (51, 33), (52.5, 26)], 2.2); both(m.ridge, [(50.5, 0), (49.5, 7)], 2.1)  # home
+    both(m.ridge, [(0, 84), (9, 84)], 2.); both(m.ridge, [(47, 56), (49, 63)], 2.); both(m.ridge, [(46, 92), (44.5, 100)], 2.1); both(m.ridge, [(39, 120), (41, 131)], 2.1); both(m.ridge, [(81, 30), (88, 33)], 2.)
+    both(m.ridge, [(54, 55), (62, 51.5), (71, 53.5)], 2.1); both(m.ridge, [(80, 107), (84, 113)], 1.9); both(m.ridge, [(15, 119), (26, 121)], 1.5); both(m.ridge, [(90, 22), (92, 27)], 1.5)
+    both(m.lake, [(89, 6), (100, 7), (112, 5.5)], 4.); both(m.lake, [(85, 73), (88, 77)], 3.); both(m.lake, [(63, 91), (68, 88), (75, 84)], 2.8); both(m.lake, [(4, 112), (4, 124)], 2.8)
+    m.pair('galion', 'galion', 31, 84.5, .12, 1.45); m.pair('galion', 'leviathan', 66, 34.5, -.15, 1.35); m.pair('galion', 'galion', 56.5, 102, .22, 1.35); m.pair('galion', 'galion', 50, 68, 1.35, 1.2); m.pair('galion', 'galion', 78, 58.5, 1.3, 1.2); m.pair('leviathan', 'galion', 92, 47, .2, 1.15)
+    m.pair('port', 'port', 26, 131.6, 0, 1.1); m.pair('port', 'port', 76, 3.6, 0, 1.); m.pair('galion', 'leviathan', 40, 104.5, 1.35, 1.1); m.pair('galion', 'galion', 37, 45, -.3, 1.1)
+    m.start(24, 22, 18); m.start(167, 113, 18)
+    both(m.open, [(24, 22), (42, 17)], 10); both(m.open, [(42, 16.5), (60, 17)], 5.6); both(m.open, [(17, 36), (17, 58)], 5.6); both(m.open, [(17, 76), (17, 94)], 5.4); both(m.open, [(36, 77), (54, 79)], 5.8); both(m.open, [(37, 111), (52, 112)], 5.2)
+    both(m.open, [(66, 42), (80, 43)], 5.); both(m.open, [(56, 76), (68, 74), (78, 68), (96, 68)], 5.6); both(m.open, [(66, 95), (72, 98)], 5.)
+    m.field([(12.5, 13), (12, 31)], 20, 1600, 1.0)
+    m.site(29, 66, [(9, 61), (10, 71)], 15, 1600); m.site(71, 19, [(63, 8), (74, 9)], 14, 1600, 20, 12); m.site(28, 103, [(9, 97), (10, 107)], 14, 1600, 18, 12); m.site(58, 116, [(52, 128), (64, 127)], 14, 1600, 20, 12)
+    m.field([(63, 58), (68, 62)], 10, 2600, 1.2); m.field([(86, 59), (94, 56)], 13, 2600, 1.4)
+    m.relic(96, 68)
+    for x, y in ((56, 85), (77, 42)): m.relic(x, y); m.relic(192 - x, 136 - y)
+    for x, y, s in ((57, 10, 300), (40, 54, 350), (8, 78, 450), (34, 93, 300), (72, 88, 350), (47, 125, 450), (72, 66, 300), (84, 38, 300), (74, 110, 400), (92, 80, 400)): m.wreck(x, y, s); m.wreck(191 - x, 135 - y, s)
+    for x, y, r in ((52, 48, 1.), (105, 49, 2.6), (74, 100, .4), (140, 84, 1.9)): m.landmark('ancre', x, y, r)
+    for t, x, y, r, s in (('jetee', 98, 9.2, 1.571, 1.), ('jetee', 90, 126.8, -1.571, .9), ('barque', 92, 5.6, .4, 1.), ('barque', 103, 130, 2.6, 1.), ('barque', 69, 87.4, .5, .9), ('barque', 105.5, 61, 2.2, .9), ('ruine', 63, 51.8, 1, 1.), ('ruine', 142, 95.6, 1, 1.), ('ruine', 129, 84.6, 2, .95)): m.landmark(t, x, y, r, s)
+    m.write()
+
+
+def recif():
+    """The reef: the smallest and the fastest. Bases left and right, coral terraces, a lagoon in the middle."""
+    m = Sketch('recif', 'Le Récif', 144, 104, 23, even=True); both = m.both; m.rim(1.6)
+    both(m.ridge, [(44, 33), (46.5, 42)], 2.2); both(m.ridge, [(46, 63), (43.5, 71)], 2.2)
+    both(m.ridge, [(0, 73), (7, 73.5)], 1.8); both(m.ridge, [(31, 73.5), (43.5, 71)], 1.9); both(m.ridge, [(45, 84), (45.5, 93)], 1.9)
+    both(m.ridge, [(0, 33), (7, 32.5)], 1.8); both(m.ridge, [(31, 32.5), (44, 33)], 1.9); both(m.ridge, [(44.5, 5), (43.5, 15)], 1.9)
+    both(m.ridge, [(54, 31), (64, 30)], 1.8)
+    both(m.lake, [(60, 47), (66, 45.5), (72, 52)], 3.1); both(m.lake, [(71, 89), (72, 99)], 3.); both(m.lake, [(30, 100), (38, 98.5)], 2.8)
+    m.pair('leviathan', 'galion', 58, 74, .1, 1.25); m.pair('galion', 'galion', 40, 45.5, 1.2, 1.05)
+    m.start(22, 54, 17.5); m.start(121, 49, 17.5)
+    both(m.open, [(19, 40), (19, 24)], 5.6); both(m.open, [(19, 68), (19, 84)], 5.6); both(m.open, [(30, 53), (54, 53.5)], 5.2); both(m.open, [(34, 21), (52, 22)], 5.2); both(m.open, [(34, 78), (52, 79)], 5.)
+    m.field([(11, 45), (10.5, 54), (11, 64)], 18, 1600, .9)
+    m.site(23, 19, [(12, 9), (23, 8)], 13, 1600, 20, 12, 1.1); m.site(23, 82, [(12, 93), (23, 94)], 13, 1600, 20, 11, 1.1)
+    m.site(60, 19, [(55, 8), (66, 8)], 13, 1600, 20, 12, 1.1); m.site(57, 85, [(52, 96), (62, 95)], 13, 1600, 20, 12, 1.1)
+    m.field([(55, 62), (65, 60)], 13, 2400, 1.3)
+    for x, y in ((72, 36), (52, 45)): m.relic(x, y); m.relic(144 - x, 104 - y)
+    for x, y, s in ((38, 26, 300), (38, 84, 300), (70, 24, 350), (50, 68, 250), (68, 80, 350), (60, 38, 250), (8, 24, 400)): m.wreck(x, y, s); m.wreck(143 - x, 103 - y, s)
+    for t, x, y, r, s in (('jetee', 72, 90, 0., .85), ('barque', 72, 8, 1.4, .9), ('barque', 65, 45.6, .3, .95), ('barque', 82, 58, 2.6, .9), ('barque', 34, 99, .2, .9), ('ruine', 59, 30.4, 0, .9), ('ruine', 107, 70.8, 1, .95), ('ancre', 50, 58, .8, 1.), ('ancre', 95, 47, 2.4, 1.)): m.landmark(t, x, y, r, s)
+    m.write()
+
+
+# The maps of the story ("-ancien"): the missions rely on every cell of them. Do not touch.
+def estran_ancien():
     """The strand. Two bases in opposite corners; a rich basin in the middle, ringed by reefs; a sea road along each long side."""
-    m = Sketch('estran', 'L’Estran', 144, 96, 11, even=True); both = m.both; m.rim(1.6)
+    m = Sketch('estran-ancien', 'L’Estran', 144, 96, 11, even=True); both = m.both; m.rim(1.6)
     # Base wall: north door (to the expansion), east door (wide, to the war).
     both(m.ridge, [(0, 56), (8, 56)], 1.7); both(m.ridge, [(25, 54.5), (34, 53), (43, 56.5), (46.5, 61)], 2.1); both(m.ridge, [(48.5, 78), (47, 81.5)], 1.9)
     both(m.ridge, [(0, 31), (13, 28.5), (23.5, 29.5)], 2.); both(m.ridge, [(37, 28), (43.5, 25.5)], 1.9)  # wall between the expansion and the far corner
@@ -158,9 +246,9 @@ def estran():
     m.write()
 
 
-def recif():
+def recif_ancien():
     """The reef: small, open, fast. Bases left and right, three lanes, thin cover."""
-    m = Sketch('recif', 'Le Récif', 96, 72, 23, even=True); both = m.both; m.rim(1.5)
+    m = Sketch('recif-ancien', 'Le Récif', 96, 72, 23, even=True); both = m.both; m.rim(1.5)
     both(m.ridge, [(32.5, 19), (33, 27.5)], 1.9); both(m.ridge, [(33, 45), (32.5, 51)], 1.9)
     both(m.ridge, [(42, 19.5), (50, 18)], 1.6); m.lake([(44, 34), (51, 38)], 3.1); both(m.ridge, [(31, 0), (34, 4)], 1.9)
     m.lake([(21, 68), (36, 67)], 3.2); m.lake([(75, 4), (60, 5)], 3.2)
@@ -179,9 +267,9 @@ def recif():
     m.write()
 
 
-def naufrage():
+def naufrage_ancien():
     """The graveyard of ships: hulls make the walls. Starts face each other along the diagonal, three lighthouses in a line."""
-    m = Sketch('naufrage', 'Le Naufrage', 120, 84, 37, even=True); both = m.both; m.rim(1.6)
+    m = Sketch('naufrage-ancien', 'Le Naufrage', 120, 84, 37, even=True); both = m.both; m.rim(1.6)
     both(m.ridge, [(23.5, 33.5), (33, 33)], 1.8); both(m.ridge, [(40.5, 0), (39.5, 6)], 1.8); both(m.ridge, [(0, 37.5), (6, 37.5)], 1.7); both(m.ridge, [(41.5, 20.5), (40, 26)], 1.6)
     both(m.ridge, [(18, 55), (27, 52)], 1.7); m.lake([(55.5, 7.5), (70, 7), (82, 9.5)], 4.); m.lake([(64.5, 76), (50, 77), (38, 75)], 4.); both(m.lake, [(56, 31), (58, 32)], 2.7); m.lake([(5, 53), (5, 59)], 2.7); m.lake([(115, 31), (115, 25)], 2.7)
     m.hull('galion', 49, 34, .9, 1.35); m.hull('galion', 71, 50, .9, 1.35); m.hull('galion', 53, 59.5, -.3, 1.25); m.hull('galion', 67, 24.5, -.3, 1.25)
@@ -201,4 +289,4 @@ def naufrage():
 
 
 if __name__ == '__main__':
-    for n in sys.argv[1:] or ('estran', 'recif', 'naufrage'): globals()[n]()
+    for n in sys.argv[1:] or ('estran', 'recif', 'naufrage'): globals()[n.replace('-', '_')]()
