@@ -62,10 +62,16 @@ export class Screens {
     menu.append(this.btn('Escarmouche', () => this.skirmish(), '', 'Ta base contre la leur, sans histoire')); if (!fresh) menu.append(school)
     const small = el('div', 'pair'); small.append(this.btn('Commandes', () => this.keys(() => this.title())), this.btn('Réglages', () => this.options(() => this.title()))); menu.append(small); t.append(sky, this.embers(), h, menu); this.show(t); this.host.music('titre')
   }
+  /** Settles when the title can be seen. The pictures of the next pages are then asked for, before the sprites, which weigh ten times more. */
+  async painted() {
+    const slow = new Promise(r => setTimeout(r, 2500)), pic = this.root.querySelector<HTMLImageElement>('.paint img'); await Promise.race([Promise.all([pic?.decode().catch(() => {}), document.fonts.ready]), slow])
+    const { done } = this.host.save, next = MISSIONS.find(m => !done.includes(m.id)), want = [...(done.length ? [] : OPENING), next?.id ?? ''].filter(n => SCENES.has(n)).map(n => `scenes/${n}.webp`); for (const l of next?.briefing ?? []) want.push(`portraits/${portrait(l.who, l.mood ?? '')}.webp`)
+    for (const u of new Set(want)) { const i = new Image(); i.fetchPriority = 'high'; i.src = u }
+  }
   /** The waiting page. With `text` it also has a bar, which the answer moves from 0 to 1. */
   loading(text = '', name = ''): (f: number) => void {
     const b = el('div'), bar = el('div'), fill = el('i'); b.id = 'load'; bar.id = 'bar'; bar.append(fill); b.append(el('div', 'emblem'), el('p', '', text || TIPS[Math.floor(Math.random() * TIPS.length)]), bar); if (!text) bar.className = 'busy'; const wide = scene(name) ?? scene('titre'); if (wide) b.append(wide); this.show(b); this.root.className = 'dark'
-    return f => { fill.style.width = `${Math.round(f * 100)}%` }
+    return f => { bar.className = ''; fill.style.width = `${Math.round(f * 100)}%` }
   }
   /** The kept game cannot be rebuilt: the game was updated since. */
   stale() { const foot = el('div', 'foot'); foot.append(this.btn('D’accord', () => this.title(), 'main')); this.show(this.page('Partie perdue', el('p', '', 'Le jeu a été mis à jour depuis, et cette partie ne peut plus reprendre. Ta campagne, elle, est intacte.'), foot), true, () => this.title()) }

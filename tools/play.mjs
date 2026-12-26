@@ -88,7 +88,7 @@ try {
       const look = () => p.evaluate(() => { const g = window.game; return { tick: g.sim.tick, units: [...g.sim.entities.values()].filter(e => e.army === 0).length, salt: g.sim.players[0].salt, group: [...(g.input.groups.get(3) ?? [])].length, mission: g.session.setup.mission?.id, cam: Math.round(g.cam.x) } }), a = await look()
       await p.close(); p = await open(1600, 1000, 1, ''); await p.screenshot({ path: 'captures/jeu-reprise.png' }); await press(p, 'Reprendre la partie'); await p.waitForFunction('document.body.dataset.screen === "play"', { timeout: 60000 }); const b = await look(); await p.screenshot({ path: 'captures/jeu-repris.png' })
       console.log('      ', JSON.stringify(a), JSON.stringify(b)); assert.ok(Math.abs(b.tick - a.tick) < 260, `tick ${a.tick} ${b.tick}`); assert.equal(b.mission, a.mission); assert.ok(a.group > 0 && Math.abs(b.group - a.group) <= 2, 'group'); assert.ok(Math.abs(b.units - a.units) <= 3, 'units'); assert.ok(Math.abs(b.cam - a.cam) < 50, 'camera')
-      const t = b.tick; await wait(1200); if (await p.evaluate(() => window.game.screens.open)) await p.keyboard.press('Escape'); await wait(1200); assert.ok((await look()).tick > t, 'the clock runs again'); await p.evaluate(() => localStorage.removeItem('masque-de-sel-partie')); await p.close()
+      const t = b.tick; await p.waitForFunction('!document.querySelector("#load")', { timeout: 20000 }); await wait(1200); if (await p.evaluate(() => window.game.screens.open)) await p.keyboard.press('Escape'); await wait(1200); assert.ok((await look()).tick > t, 'the clock runs again'); await p.evaluate(() => localStorage.removeItem('masque-de-sel-partie')); await p.close()
     })
   }
   if (run('camera')) {

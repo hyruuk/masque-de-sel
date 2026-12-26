@@ -170,6 +170,43 @@ class Brain implements AI {
     return c === '.' || c === ','
   }
   /** Nearest walkable cell to a point. */
+  /** The camp: open ground in front of the base, clear of the buildings, where the reserve waits in squads, one place each: men in front, machines behind. In a heap nobody could tell what is coming. */
+  private camp: { spots: { p: P; big: boolean; id: number }[]; built: number; at: number } | null = null
+  private pitch(): void {
+    const rects = this.buildings.map(b => this.rect(b)), clear = (p: P, r: number) => !rects.some(o => p.x > o.x0 - r && p.x < o.x0 + o.w + r && p.y > o.y0 - r && p.y < o.y0 + o.h + r) && [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(([x, y]) => this.walkable(p.x + x, p.y + y))
+    if (this.camp) { // a new building may have risen on some places: only those are lost
+      this.camp.spots = this.camp.spots.filter(s => clear(s.p, s.big ? 1.6 : 0.8)); this.camp.built = this.buildings.length; if (this.camp.spots.length > 45) return
+    }
+    const salt = this.sim.map.salt, main = Math.atan2(this.guess.y - this.home.y, this.guess.x - this.home.x); let best: { spots: { p: P; big: boolean; id: number }[]; mid: P } | null = null, record = 0
+    for (let d = 14; d <= 26; d += 3) for (const turn of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05]) {
+      const fx = Math.cos(main + turn), fy = Math.sin(main + turn), mid = { x: this.home.x + fx * d, y: this.home.y + fy * d }, spots: { p: P; big: boolean; id: number }[] = []
+      if (!this.walkable(mid.x, mid.y)) continue
+      const add = (deep: number, side: number, big: boolean) => {
+        const p = { x: mid.x + fx * deep - fy * side, y: mid.y + fy * deep + fx * side }; if (!clear(p, big ? 1.6 : 0.8) || salt.some(s => far(s, p) < 2.5)) return
+        for (let k = 0.2; k < 1; k += 0.2) if (!this.walkable(mid.x + (p.x - mid.x) * k, mid.y + (p.y - mid.y) * k)) return // the other side of a wall
+        spots.push({ p, big, id: -1 })
+      }
+      // Squads of ten with a lane between them, from the middle outwards; then two or three ranks of machines
+      for (const row of [0, 1]) for (const squad of [0, -1, 1, -2, 2]) for (let j = 0; j < 2; j++) for (let i = 0; i < 5; i++) add(6 - row * 4.2 - j * 1.6, squad * 9.4 + (i - 2) * 1.6, false)
+      for (const row of [0, 1, 2]) for (const col of [0, -1, 1, -2, 2, -3, 3, -4, 4]) add(-3.2 - row * 3.8, col * 3.7, true)
+      const v = Math.min(70, spots.filter(s => !s.big).length) + 2.4 * Math.min(22, spots.filter(s => s.big).length) - d * 0.8 - Math.abs(turn) * 12
+      if (!best || v > record) { record = v; best = { spots, mid } }
+    }
+    this.camp = { spots: best?.spots ?? [], built: this.buildings.length, at: this.sim.tick }; if (best) { this.rallyAt = this.open(best.mid); this.rallied.clear() }
+  }
+  /** Sends the reserve to its places, a few units at a time. */
+  private settle(): void {
+    const now = this.sim.tick
+    if (!this.camp || this.camp.built !== this.buildings.length && now > this.camp.at + 10 * S) this.pitch()
+    const spots = this.camp!.spots, idle = this.reserve, here = new Set(idle), placed = new Set<number>(); let n = 0
+    for (const s of spots) if (s.id >= 0) { if (here.has(s.id)) placed.add(s.id); else s.id = -1 }
+    for (const id of idle) {
+      if (placed.has(id)) continue
+      const big = DEFS[this.own.get(id)!.def].radius >= 40, s = spots.find(q => q.id < 0 && q.big === big) ?? spots.find(q => q.id < 0 && q.big)
+      if (s) { s.id = id; if (++n >= 8) break } else if (now % 100 < 20 && far(cell(this.own.get(id)!), this.rallyAt) > 9) this.go('amove', [id], this.rallyAt)
+    }
+    for (const s of spots) if (s.id >= 0) this.go('amove', [s.id], s.p)
+  }
   private open(p: P): P {
     const { w, h } = this.sim.map, x = Math.max(1, Math.min(w - 2, p.x)), y = Math.max(1, Math.min(h - 2, p.y))
     for (let r = 0; r < 12; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++)
@@ -631,7 +668,7 @@ class Brain implements AI {
     const threats = this.near.filter(e => armed(DEFS[e.def]) && DEFS[e.def].kind === 'unit' && keep.some(k => far(k.p, cell(e)) < k.r))
     if (!threats.length) {
       // the reserve waits at the rally point
-      if (now % 100 < 20) { const idle = this.reserve.filter(id => far(cell(this.own.get(id)!), this.rallyAt) > 9); if (idle.length) this.go('amove', idle, this.rallyAt) }
+      this.settle()
       return
     }
     this.alarm = now

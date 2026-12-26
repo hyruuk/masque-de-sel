@@ -7,6 +7,11 @@ import { canvas, fbm } from './fxart.ts'
 const TILE = 1024, ROWS = 256, PATIENCE = 2200, // ms the loading page may wait for the rest of the map
   TILE_MB = (TILE * TILE * 4 * 4) / 3 / 1e6
 interface Tile { q: number; r: number; x: number; y: number; w: number; h: number; state: 'far' | 'asked' | 'here' | 'on' | 'none'; bits: Pixels | null; row: number; s: Sprite | null; tries: number }
+const minis = new Map<string, Promise<HTMLImageElement | null>>()
+/** The whole ground of a map in one small picture, made by art3d/terrain.py with the tiles. Asked for at the start of the page, kept for good. */
+export function mini(id: string): Promise<HTMLImageElement | null> {
+  let p = minis.get(id); if (!p) minis.set(id, p = (async () => { const i = new Image(); i.src = `sprites/${id}/mini.webp`; try { await i.decode(); return i } catch { minis.delete(id); return null } })()); return p
+}
 export interface Box { l: number; r: number; t: number; b: number }
 
 /** The ground of a map: baked tiles over a small picture of the whole map, so that nothing is ever black.
@@ -16,7 +21,7 @@ export class Ground {
   readonly root = new Container(); readonly small: HTMLCanvasElement
   /** The ground around the camera is there. */ readonly ready: Promise<void>
   /** Every tile the memory allows is there. For pictures. */ readonly whole: Promise<void>
-  private tiles: Tile[] = []; private free: TextureSource[] = []; private flying = 0; private live = true; private open = false; private box: Box = { l: 0, r: 0, t: 0, b: 0 }; private aimed = false; private last = 0; private since = 0;  private lead = { x: 0, y: 0 }
+  private tiles: Tile[] = []; private free: TextureSource[] = []; private flying = 0; private live = true; private open = false; private box: Box = { l: 0, r: 0, t: 0, b: 0 }; private aimed = false; private based = false; private last = 0; private since = 0;  private lead = { x: 0, y: 0 }
   private readyNow!: () => void; private wholeNow!: () => void; private readonly cap: number; private readonly renderer: WebGLRenderer
   /** `room` = graphics memory the ground may take, in MB. */
   constructor(readonly map: MapData, renderer: WebGLRenderer, room = 280) {
@@ -24,7 +29,8 @@ export class Ground {
     const W = map.w * CELL, H = Math.round(map.h * CELL * K), [c, g] = canvas(map.w * 8, Math.round(map.h * 8 * K)); this.small = c; this.paint(c, g)
     const back = new Sprite(Texture.from(c)); back.texture.source.autoGenerateMipmaps = true; back.texture.source.autoGarbageCollect = false; back.width = W; back.height = H; this.root.addChild(back)
     for (let r = 0; r * TILE < H; r++) for (let q = 0; q * TILE < W; q++) this.tiles.push({ q, r, x: q * TILE, y: r * TILE, w: Math.min(TILE, W - q * TILE), h: Math.min(TILE, H - r * TILE), state: 'far', bits: null, row: 0, s: null, tries: 0 })
-    void this.mini(`sprites/${map.id}/mini.webp`).then(b => { if (b && this.live) { g.imageSmoothingQuality = 'high'; g.drawImage(b, 0, 0, c.width, c.height); back.texture.source.update() } b?.close() })
+    // The real ground, seen from high above: under a late tile the map is blurred, never blank. The loading page waits for it.
+    void mini(map.id).then(i => { if (!this.live) return; if (i) { g.filter = 'none'; g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, c.width, c.height); back.texture.source.update() } this.based = true; this.check() })
     setTimeout(() => this.check(), PATIENCE + 100) // until the first camera position is known, nothing is asked for: `aim` starts it
   }
   /** Painted stand-in, for a map whose small picture is missing. */
@@ -34,9 +40,8 @@ export class Ground {
       const v = n[(y % 256) * 256 + (x % 256)], j = (v - 0.5) * 9, cx = Math.min(map.w - 1, Math.max(0, Math.floor((x + j) / 8))), cy = Math.min(map.h - 1, Math.max(0, Math.floor((y / K + j) / 8))), t = tone[map.terrain[cy]?.[cx] ?? '.'] ?? tone['.'], l = 0.55 + v * 0.9, i = (y * c.width + x) * 4
       img.data[i] = t[0] * l; img.data[i + 1] = t[1] * l; img.data[i + 2] = t[2] * l; img.data[i + 3] = 255
     }
-    g.putImageData(img, 0, 0)
+    g.putImageData(img, 0, 0); g.filter = 'blur(12px)'; g.drawImage(c, 0, 0); g.filter = 'none' // no steps along the cells
   }
-  private async mini(url: string): Promise<ImageBitmap | null> { try { const r = await fetch(url); if (!r.ok || !(r.headers.get('content-type') ?? 'image').startsWith('image')) return null; return await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) } catch { return null } }
 
   /** Tells what the camera shows; called every frame. Orders tiles, and sends at most one slice to the graphics card. */
   aim(box: Box, dt = 0) {
@@ -64,7 +69,7 @@ export class Ground {
     this.check()
   }
   private check() {
-    if (!this.aimed) return; if (!this.open && this.tiles.every(t => t.state === 'on' || t.state === 'none' || (this.far(t, false) > 300 && performance.now() - this.since > PATIENCE))) { this.open = true; this.readyNow() }
+    if (!this.aimed || !this.based) return; if (!this.open && this.tiles.every(t => t.state === 'on' || t.state === 'none' || (this.far(t, false) > 300 && performance.now() - this.since > PATIENCE))) { this.open = true; this.readyNow() }
     if (this.open && !this.flying && !this.tiles.some(t => t.state === 'here')) this.wholeNow()
   }
   /** The nearest decoded tile, or the one already begun. */

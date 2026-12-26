@@ -8,7 +8,7 @@ const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)'
 /** The words of a goal on this device: nobody right-clicks with a finger. */
 /** French spacing: a sign never starts a line. */
 export const tied = (t: string) => t.replace(/ ([:;?!»])/g, '\u00a0$1').replace(/« /g, '«\u00a0')
-export const spoken = (t: string) => (touch ? t.replace(/clic droit sur/g, 'touche').replace(/clic droit/g, 'touche') : t)
+export const spoken = (t: string) => (touch ? t.replace('son image, à droite', 'son image, en bas').replace(/clique( \d+ fois)? sur/g, 'touche$1').replace(/clic droit sur/g, 'touche').replace(/clic droit/g, 'touche') : t)
 export const PLAIN: Record<string, Plain> = {
   nef: { role: 'quartier général', tip: 'Le cœur de la base. Si tout tombe, c’est perdu. Alors on la garde.' },
   condenseur: { role: 'énergie', tip: 'Donne de l’énergie aux autres bâtiments. À poser en premier.' },

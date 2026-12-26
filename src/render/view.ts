@@ -6,9 +6,11 @@ import { Ambience } from './ambience.ts'
 import { Effects } from './effects.ts'
 import { FogView } from './fogview.ts'
 import { canvas, makeFx, type FxArt } from './fxart.ts'
-import { Ground } from './ground.ts'
+import { Ground, mini } from './ground.ts'
+import { MAPS } from '../sim/maps.ts'
 import { REMAINS, type Look } from './looks.ts'
 import { Motion, Mover, pose } from './motion.ts'
+import { Crowd, Crowds } from './crowd.ts'
 import { MOODS, Post } from './post.ts'
 import { K, LIFT, PPU, type Frame, type Sheets } from './sheets.ts'
 
@@ -25,15 +27,18 @@ export class WorldView {
   ground: Ground | null = null; fog: FogView | null = null; time = 0; me: 0 | 1 = 0; hover = -1
   private sim: Sim | null = null; private art: FxArt; readonly fx: Effects; readonly post: Post; private readonly life: Ambience; readonly mover: Mover
   private decals = new Container(); private shades = new Container(); private marks = new Container(); private actors = new Container(); private air = new Container(); private glows = new Container(); bars = new Container()
+  /** These five layers are never on the stage: their sprites are plain data, and `crowds` draws them. See crowd.ts. */
+  private readonly crowds = new Crowds([new Crowd(this.shades), new Crowd(this.marks), new Crowd(this.actors, true), new Crowd(this.air), new Crowd(this.glows, false, true)])
   private units = new Map<number, Actor>(); private ghosts = new Map<number, Sprite>(); private falls: Collapse[] = []
   private salt: { s: Sprite; shade: Sprite; i: number; v: number; size: number; full: number }[] = []; private relics: { s: Sprite; x: number; y: number }[] = []; private wrecks: { s: Sprite; x: number; y: number }[] = []; private props: { s: Sprite; shade: Sprite; q: Prop; n: number; mid: number }[] = []; private marks_: ReadonlySet<string> = new Set()
   private rects: Sprite[] = []; private rectN = 0; private rings: Sprite[] = []; private ringN = 0; private scaffolds = new Map<string, Texture>()
   private box = { l: 0, r: 0, t: 0, b: 0 }; private readonly room: number // graphics memory left for the ground, in MB
 
   constructor(readonly app: Application, readonly sheets: Sheets) {
-    this.art = makeFx(); this.actors.sortableChildren = true; this.decals.isRenderGroup = true; this.glows.blendMode = 'add'; this.post = new Post(app, this.art, Texture.WHITE.source)
+    this.art = makeFx(); this.decals.isRenderGroup = true; this.post = new Post(app, this.art, Texture.WHITE.source)
     this.fx = new Effects(this.art, sheets, this.post, { decals: this.decals, actors: this.actors, air: this.air, glow: this.glows }, (x, y, pad) => this.shows(x, y, pad))
     this.mover = new Mover(this.art, sheets)
+    for (const id of Object.keys(MAPS)) void mini(id)
     this.life = new Ambience(this.art, { shades: this.shades, actors: this.actors, air: this.air, glow: this.glows, low: this.marks })
     this.scene.addChild(this.root); this.post.scene.addChild(this.scene); app.stage.addChild(this.post.view, this.bars, this.overlay); app.stage.eventMode = 'none'
     this.post.texel = sheets.frame('pelerin-red/00-00')?.scale ?? 1
@@ -50,7 +55,7 @@ export class WorldView {
     this.close(); this.sim = sim; this.me = me; const m = sim.map
     const g = this.ground; if (!g || g.map.id !== m.id || g.map.w !== m.w || g.map.h !== m.h) { g?.destroy(); this.ground = new Ground(m, this.app.renderer as WebGLRenderer, this.room) } // the next game on the same map starts at once
     this.fog = new FogView(m.w, m.h); this.fog.reveal = reveal; this.post.mood(m.id); this.post.open(this.fog.source, [m.w, m.h, CELL, CELL * K])
-    this.root.addChild(this.ground!.root, this.mover.tracks.mesh, this.decals, this.shades, this.marks, this.mover.low.mesh, this.actors, this.air, this.mover.high.mesh, this.glows); this.ground!.root.tint = (MOODS[m.id] ?? MOODS.estran).ground
+    const [shades, marks, actors, air, glows] = this.crowds.layers.map(c => c.view); this.root.addChild(this.ground!.root, this.mover.tracks.mesh, this.decals, shades, marks, this.mover.low.mesh, actors, air, this.mover.high.mesh, glows); this.ground!.root.tint = (MOODS[m.id] ?? MOODS.estran).ground
     m.salt.forEach((q, i) => { const j = (q.x * 31 + q.y * 17) % 11, x = (q.x + 0.5) * CELL + j * 2 - 10, y = (q.y + 0.62) * CELL + ((j % 5) * 3 - 6) / K, shade = this.stand('sel-ombre', x, y, 0.4, this.shades, '02-00'), s = this.stand('sel', x, y, 0.4, this.actors, '02-00'); this.salt.push({ s, shade, i, v: (q.x * 7 + q.y * 13) % 6, size: 2, full: q.amount || 1 }) })
     m.relics.forEach(q => { const x = (q.x + 0.5) * CELL, y = (q.y + 0.5) * CELL, own = ['relique', 'phare-ancien', 'relic'].find(n => this.sheets.has(n)), set = own ?? this.sheets.sheet('phare', 0), l = this.sheets.look(own ?? 'phare'), s = this.stand(set, x, y, l.mid, this.actors); this.stand(set + '-ombre', x, y, l.mid, this.shades); if (!own) s.tint = 0xb9b2c4; this.relics.push({ s, x, y }) })
     m.wrecks.forEach((q, k) => { const x = (q.x + 0.5) * CELL, y = (q.y + 0.5) * CELL, set = ['epave-lourd', 'epave-teal'].find(n => this.sheets.has(n)); if (!set) return; const s = this.stand(set, x, y, 0.6, this.actors, `00-0${k % 4}`); this.wrecks.push({ s, x, y }) })
@@ -142,7 +147,7 @@ export class WorldView {
   }
   private remains(kind: string, f: SimEvent, tint: number) {
     const r = REMAINS[kind], army = f.army === 1 ? 'teal' : 'red', set = [r?.army ? `${kind}-${army}` : kind, kind.startsWith('epave') ? 'epave-teal' : ''].find(n => n && this.sheets.has(n)); if (!set) return
-    const s = this.stand(set, f.x, f.y, r?.mid ?? 0.6, this.decals, this.sheets.any(set)); s.tint = set === 'epave-teal' ? 0x8a7a72 : tint; this.fx.keep(s); if (kind.startsWith('epave')) { const y0 = s.y, tilt = Math.random() < 0.5 ? -1 : 1; this.fx.add(this.fx.take(Texture.EMPTY, this.air), 0.9, (_p, k) => { if (s.destroyed) return; const q = k < 0.35 ? 1 - (k / 0.35) ** 2 : 0.22 * Math.sin(((k - 0.35) / 0.65) * Math.PI) * (1 - k); s.y = y0 - 20 * q; s.rotation = tilt * 0.13 * (k < 0.35 ? q : -q) }); this.wreckage.push({ s, x: f.x, y: f.y }); if (this.wreckage.length > 60) this.wreckage.shift() }
+    const s = this.stand(set, f.x, f.y, r?.mid ?? 0.6, this.decals, this.sheets.any(set)); s.tint = set === 'epave-teal' ? 0x8a7a72 : tint; this.fx.keep(s); if (kind.startsWith('epave')) { const y0 = s.y, tilt = Math.random() < 0.5 ? -1 : 1; this.fx.add(this.fx.take(Texture.EMPTY, this.air), 0.9, (_p, k) => { if (s.destroyed) return; const q = k < 0.35 ? 1 - (k / 0.35) ** 2 : 0.22 * Math.sin(((k - 0.35) / 0.65) * Math.PI) * (1 - k); s.y = y0 - 20 * q; s.rotation = tilt * 0.13 * (k < 0.35 ? q : -q) }); this.wreckage.push({ s, x: f.x, y: f.y, t: this.time }); if (this.wreckage.length > 60) this.wreckage.shift() }
   }
   private collapse(f: SimEvent, v?: Actor) {
     const d = DEFS[f.def], w = d.w! * CELL, h = d.h! * CELL, q = this.sheets.frame(`${this.sheets.sheet(d.id, f.army)}/00-00`); this.fx.shake = Math.max(this.fx.shake, 14)
@@ -165,7 +170,7 @@ export class WorldView {
   private rect(x: number, y: number, w: number, h: number, color: number, alpha = 1) { let s = this.rects[this.rectN]; if (!s) { s = new Sprite(Texture.WHITE); this.rects.push(s); this.bars.addChild(s) } this.rectN++; s.visible = true; s.position.set(x, y); s.width = w; s.height = h; s.tint = color; s.alpha = alpha }
   private ring(x: number, y: number, r: number, color: number, alpha = 1) { let s = this.rings[this.ringN]; if (!s) { s = new Sprite(this.art.ring); s.anchor.set(0.5); this.rings.push(s); this.marks.addChild(s) } this.ringN++; s.visible = true; s.position.set(x, y * K); s.scale.set(r / 118, (r / 118) * K); s.tint = color; s.alpha = alpha }
   // Small signs above the field: a wrench, chevrons, a grapple
-  private tools: Sprite[] = []; private toolN = 0; private signs = new Map<string, Texture>(); private arcs = new Graphics(); private words: { t: Text; age: number }[] = []; private wreckage: { s: Sprite; x: number; y: number }[] = []
+  private tools: Sprite[] = []; private toolN = 0; private signs = new Map<string, Texture>(); private arcs = new Graphics(); private words: { t: Text; age: number }[] = []; private wreckage: { s: Sprite; x: number; y: number; t: number }[] = []
   private badge(t: Texture, x: number, y: number, scale: number, alpha = 1, turn = 0) { let s = this.tools[this.toolN]; if (!s) { s = new Sprite(); s.anchor.set(0.5); this.tools.push(s); this.bars.addChild(s) } this.toolN++; s.visible = true; s.texture = t; s.position.set(x, y); s.rotation = turn; s.scale.set(scale); s.alpha = alpha }
   private sign(name: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): Texture { let t = this.signs.get(name); if (!t) { const [c, g] = canvas(w, h); g.lineJoin = g.lineCap = 'round'; draw(g); t = Texture.from(c); this.signs.set(name, t) } return t }
   /** Strokes a dark outline, then the brass on top. */
@@ -222,10 +227,12 @@ export class WorldView {
     this.ground!.aim(box, dt)
     for (const [id, v] of this.units) if (!sim.entities.has(id)) this.free(id, v)
     for (const e of sim.entities.values()) this.actor(sim, e, a, dt, cam.zoom)
+    for (const q of this.wreckage) { const k = (this.time - q.t - 25) / 60; if (k > 0 && k < 1.1 && !q.s.destroyed) q.s.alpha = 1 - 0.42 * Math.min(1, k) } // the salt slowly takes the old wrecks
     this.spread(dt); this.scenery(sim, dt); this.hulls(sim, cam.zoom); this.speak(dt, cam.zoom); this.mover.step(dt); this.fx.step(dt); this.life.step(dt, box, this.width, this.height); this.tumble(dt)
     for (let i = this.rectN; i < this.rects.length; i++) this.rects[i].visible = false
     for (let i = this.ringN; i < this.rings.length; i++) this.rings[i].visible = false
     for (let i = this.toolN; i < this.tools.length; i++) this.tools[i].visible = false
+    this.crowds.fill(box.l - 20, box.t - 20, box.r + 20, box.b + 20)
   }
 
   private actor(sim: Sim, e: Entity, a: number, dt: number, zoom: number) {

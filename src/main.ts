@@ -1,5 +1,5 @@
 import 'pixi.js/unsafe-eval' // works under content security policies that forbid eval
-import { Application } from 'pixi.js'
+import { Application, type WebGLRenderer } from 'pixi.js'
 import { createAudio, type GameAudio } from './audio/audio.ts'
 import { Hud, $ } from './game/hud.ts'
 import { Input } from './game/input.ts'
@@ -17,16 +17,31 @@ import { TIPS } from './story/intro.ts'
 import { MISSIONS } from './story/missions.ts'
 
 dressPage(); document.querySelector('#load p')!.textContent = TIPS[Math.floor(Math.random() * TIPS.length)]
-const app = new Application(), field = $('field'), bar = document.querySelector<HTMLElement>('#bar i')!
+// The menus come first. They need no sprite, so nobody waits for fifteen megabytes in front of a black page.
+let ready = false, wish: (() => void) | null = null, inch: ((f: number) => void) | null = null, got = 0
+/** Does it now, or as soon as the sprites are there, with the painting of the mission and a joke in between. */
+function when(f: () => void, name = '') { if (ready) f(); else { wish = f; inch = screens.loading('', name); inch(got) } }
+let audio: GameAudio | null = null
+for (const t of ['pointerdown', 'keydown'] as const) addEventListener(t, () => audio?.unlock(), true)
+const save = load(), query = new URLSearchParams(location.search)
+const host: Host = {
+  save, click: () => audio?.ui('click'), music: m => audio?.music(m), start: s => when(() => start(s), s.mission?.id), takeUp: () => when(() => void takeUp()), title: () => { if (ready) { put(true); title() } else screens.title() }, restart: () => { if (session) start({ ...session.setup, seed: undefined }) }, resume: () => screens.close(),
+  apply: () => { const o = save.options; for (const k of ['master', 'music', 'sfx'] as const) audio?.volume(k, o[k]); audio?.volume('ui', o.sfx); $('fps').hidden = !o.fps; if (!ready) return; input.edge = o.edge; input.scroll = o.scroll; hud.guide = o.guide; hud.tutor.learned = new Set(save.learned); hud.tutor.wanted = o.tuto },
+}
+const screens = new Screens(host)
+if (!query.has('partie') && !query.has('mission')) { host.apply(); document.body.dataset.screen = 'title'; screens.title(); await screens.painted() }
+try { audio = createAudio(); host.apply(); if (document.body.dataset.screen === 'title') audio.music('titre') } catch (e) { console.warn('no sound', e) }
+const app = new Application(), field = $('field'), bar = document.querySelector<HTMLElement>('#bar i')
 await app.init({ width: field.clientWidth, height: field.clientHeight, background: '#17121a', antialias: false, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true, preference: 'webgl', autoStart: false })
 field.prepend(app.canvas)
-const sheets = await Sheets.load(f => { bar.style.width = `${Math.round(f * 100)}%` }), view = new WorldView(app, sheets), marks = new Marks(view), cam = { x: 0, y: 0, zoom: 0.8 }
-let audio: GameAudio | null = null; try { audio = createAudio() } catch (e) { console.warn('no sound', e) }
-for (const t of ['pointerdown', 'keydown'] as const) addEventListener(t, () => audio?.unlock(), true)
+const sheets = await Sheets.load(f => { got = f; inch?.(f); if (bar) bar.style.width = `${Math.round(f * 100)}%` })
+// One picture at a time to the graphics card (WorldView would send them all at once, three seconds without an answer to the mouse). A phone does it as it plays.
+if (!matchMedia('(pointer: coarse)').matches) for (const t of sheets.sources()) { (app.renderer as WebGLRenderer).texture.initSource(t); await new Promise(r => setTimeout(r)) }
+const view = new WorldView(app, sheets), marks = new Marks(view), cam = { x: 0, y: 0, zoom: 0.8 }
 
 const loads = new Map<number, number>() // cargo of each harvester when last heard
 let session: Session | null = null, demo: Session | null = null, bank = 0, frozen = false, endT = 0, fight = 0
-const save = load(), spot = { x: 47, y: 24 } // cell where the staged battle takes place
+const spot = { x: 47, y: 24 } // cell where the staged battle takes place
 const hud = new Hud(view, { ui: n => audio?.ui(n) }, () => pause())
 const input = new Input(app.canvas, $('frame'), view, marks, cam, {
   sound: n => audio?.ui(n), bark: (k, d) => hud.bark(k, d), notice: k => hud.notice(k, true), tell: t => hud.feed(t, true), escape: () => pause(), menu: () => !session || screens.open, changed: () => hud.changed(), did: w => hud.did.add(w), alert: () => hud.alertAt,
@@ -34,12 +49,7 @@ const input = new Input(app.canvas, $('frame'), view, marks, cam, {
 hud.input = input
 hud.tutor.onLearn = () => { save.learned = [...hud.tutor.learned]; store(save) }
 hud.tutor.onSkip = () => { const school = hud.s?.setup.mission === SCHOOL; if (!school) { save.options.tuto = false; store(save); host.apply() } else title() }
-const host: Host = {
-  save, click: () => audio?.ui('click'), music: m => audio?.music(m), start: s => start(s), takeUp: () => void takeUp(), title: () => { put(true); title() }, restart: () => { if (session) start({ ...session.setup, seed: undefined }) }, resume: () => screens.close(),
-  apply: () => { const o = save.options; for (const k of ['master', 'music', 'sfx'] as const) audio?.volume(k, o[k]); audio?.volume('ui', o.sfx); input.edge = o.edge; if ('scroll' in input) (input as { scroll: number }).scroll = o.scroll; hud.guide = o.guide; hud.tutor.learned = new Set(save.learned); hud.tutor.wanted = o.tuto; $('fps').hidden = !o.fps },
-}
-const screens = new Screens(host)
-function pause() { if (!session || session.over) return; if (screens.open) screens.close(); else screens.pause(session) }
+function pause() { if (!session || session.over || document.getElementById('load')) return; if (screens.open) screens.close(); else screens.pause(session) }
 function resize() { const w = field.clientWidth, h = field.clientHeight, d = Math.min(devicePixelRatio || 1, 2); if (w && h && (w !== app.screen.width || h !== app.screen.height || d !== app.renderer.resolution)) { app.renderer.resize(w, h, d); input.clamp() } }
 new ResizeObserver(resize).observe(field)
 
@@ -56,7 +66,7 @@ function start(setup: Setup, old?: Session) {
   demo = null; session = old ?? new Session(setup); kept = setup.mission === SCHOOL ? -1 : 0; bank = endT = fight = 0; every = 1; strain = 0; loads.clear(); screens.close(); document.body.dataset.screen = 'play'; resize(); view.open(session.sim, 0); if (session.run?.mission.props) view.furnish(session.run.mission.props, session.run.marks); marks.clear(); input.attach(session); host.apply(); hud.attach(session, !!old)
   cam.zoom = Math.max(0.36, Math.min(0.7, app.screen.width / 3050)); input.home(); audio?.music('calme')
   if (setup.mission && !old) { const u = heart(session); if (u) { const g = hud.goalAt(); let { x, y } = u; if (g && Math.abs(g.x - x) * cam.zoom < app.screen.width * 0.8 && Math.abs(g.y - y) * K * cam.zoom < app.screen.height * 0.6) { x = (x + g.x) / 2; y = (y + g.y) / 2 } input.center(x, y) } }
-  hud.tutor.begin(!!old); app.start(); draw(1, 0); hold(view.ground!.ready)
+  if (!old) tick(); hud.tutor.begin(!!old); app.start(); draw(1, 0); hold(view.ground!.ready)
 }
 /** The middle of the largest knot of our troops, in px. */
 function heart(s: Session) {
@@ -158,6 +168,5 @@ const game = {
   get rush() { return rush }, set rush(n: number) { rush = n },
   get sim() { return (session ?? demo)!.sim }, get session() { return session },
 }
-Object.assign(window, { game }); host.apply()
-const query = new URLSearchParams(location.search)
-if (query.has('partie')) game.start({ map: query.get('carte') ?? 'estran', level: (query.get('partie') || 'mousse') as AILevel, seed: Number(query.get('graine') ?? 7) }); else if (query.has('mission')) game.start({ missionId: query.get('mission')! }); else title()
+ready = true; Object.assign(window, { game }); host.apply()
+if (query.has('partie')) game.start({ map: query.get('carte') ?? 'estran', level: (query.get('partie') || 'mousse') as AILevel, seed: Number(query.get('graine') ?? 7) }); else if (query.has('mission')) game.start({ missionId: query.get('mission')! }); else { const f = wish as (() => void) | null; wish = null; app.stop(); f?.() }

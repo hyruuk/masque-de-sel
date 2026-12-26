@@ -56,6 +56,7 @@ void main() {
   c = mix(c, uDust.rgb, dust * uDust.a);
   float l = dot(c, Y); c = mix(vec3(l), c, uSun.a);
   c = c * mix(uShade.rgb, uSun.rgb, smoothstep(0.08, 0.6, l)) * uShade.a + vec3(0.012, 0.010, 0.024);
+  c += uShade.rgb * vec3(0.052, 0.048, 0.060) * (1.0 - smoothstep(0.0, 0.22, l)); // the sky fills the darkest hollows: burnt hulls keep their shape
   float top = max(c.r, max(c.g, c.b)), held = top > 0.66 ? 0.66 + 0.33 * (1.0 - exp(-(top - 0.66) / 0.4)) : top; c = mix(c, vec3(top), 0.35 * smoothstep(1.3, 2.6, top)) * held / max(top, 0.001); // soft shoulder that keeps the hue: fire stays orange
   c = mix(c, c * c * (3.0 - 2.0 * c), 0.3);
   // Fog of war
@@ -71,7 +72,7 @@ void main() {
 /** One sky per map. shade = colour of the shadows and overall light; sun = colour of the lit parts and strength of colour; dust = the air, and how thick. */
 export const MOODS: Record<string, { shade: number[]; sun: number[]; dust: number[]; /** Tint of the ground alone: a little cooler and darker than what stands on it, so that figures come forward. */ ground: number }> = {
   estran: { shade: [0.9, 0.97, 1.15, 1.1], sun: [1.05, 1, 0.94, 1.08], dust: [0.8, 0.66, 0.57, 1], ground: 0xcdd6f0 }, // late afternoon on hot salt
-  naufrage: { shade: [0.82, 1, 1.16, 1.08], sun: [1, 1.01, 0.95, 1.02], dust: [0.58, 0.64, 0.66, 1.15], ground: 0xdcdee6 }, // after the storm: slate and pale gold
+  naufrage: { shade: [0.88, 1.02, 1.08, 1.22], sun: [1.03, 1.01, 0.93, 1.05], dust: [0.58, 0.64, 0.66, 1.15], ground: 0xdfe6e4 }, // after the storm: slate and pale gold
   recif: { shade: [0.98, 0.9, 1.2, 1.1], sun: [1.1, 0.97, 0.95, 1.14], dust: [0.86, 0.58, 0.6, 1], ground: 0xdcd8ec }, // rose evening over the dead coral
 }
 /** Draws the world into textures, then the finished picture as one mesh on the stage. */

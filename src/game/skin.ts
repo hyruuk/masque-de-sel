@@ -2,7 +2,8 @@
 import { canvas, fbm } from '../render/fxart.ts'
 
 type RGB = [number, number, number]
-const grain = fbm(256, 4, 6), at = (x: number, y: number) => grain[(((Math.floor(y) % 256) + 256) % 256) * 256 + (((Math.floor(x) % 256) + 256) % 256)]
+let grain: Float32Array | null = null
+const at = (x: number, y: number) => (grain ??= fbm(256, 4, 6))[(((Math.floor(y) % 256) + 256) % 256) * 256 + (((Math.floor(x) % 256) + 256) % 256)]
 const clamp = (v: number) => Math.min(1, Math.max(0, v)), dome = (d: number, r: number) => (d >= r ? 0 : Math.sqrt(1 - (d / r) ** 2))
 function relief(w: number, h: number, height: (x: number, y: number) => number, color: (x: number, y: number, z: number) => [...RGB, number], shine = 0.5): HTMLCanvasElement {
   const [c, g] = canvas(w, h), img = g.createImageData(w, h)
@@ -39,11 +40,17 @@ export function mask(S: number): HTMLCanvasElement {
     let c: RGB = [mix(176, 240, salt), mix(150, 226, salt), mix(128, 208, salt)]; c = [mix(c[0], 134, tear), mix(c[1], 14, tear), mix(c[2], 20, tear)]; return [mix(c[0], 8, e), mix(c[1], 4, e), mix(c[2], 8, e), a]
   }, 0.4)
 }
-export function dressPage() {
-  const set = (k: string, c: HTMLCanvasElement) => document.documentElement.style.setProperty(k, `url(${c.toDataURL('image/png')})`)
-  set('--wood', planks()); set('--iron', frame(22, [92, 80, 86], [214, 160, 84], [24, 17, 26, 0.93], 8)); set('--slot', frame(9, [74, 62, 70], [150, 112, 66], [0, 0, 0, 0], 0)); set('--slot-on', frame(9, [196, 146, 76], [255, 214, 140], [0, 0, 0, 0], 0))
-  set('--btn', frame(8, [104, 84, 82], [170, 126, 72], [58, 44, 54, 1], 0)); set('--btn-red', frame(8, [176, 112, 72], [232, 178, 100], [122, 26, 32, 1], 0)); set('--mask', mask(360))
-}
+/** The carved surfaces, painted. Only captures/bakeskin.mjs calls this: painting took a second on every visit, so the page now uses the files of public/skin. */
+export const paintSkin = (): Record<string, HTMLCanvasElement> => ({
+  'wood': planks(),
+  'iron': frame(22, [92, 80, 86], [214, 160, 84], [24, 17, 26, 0.93], 8),
+  'slot': frame(9, [74, 62, 70], [150, 112, 66], [0, 0, 0, 0], 0),
+  'slot-on': frame(9, [196, 146, 76], [255, 214, 140], [0, 0, 0, 0], 0),
+  'btn': frame(8, [104, 84, 82], [170, 126, 72], [58, 44, 54, 1], 0),
+  'btn-red': frame(8, [176, 112, 72], [232, 178, 100], [122, 26, 32, 1], 0),
+  'mask': mask(360),
+})
+export function dressPage() { for (const k of ['wood', 'iron', 'slot', 'slot-on', 'btn', 'btn-red', 'mask']) document.documentElement.style.setProperty(`--${k}`, `url(${new URL(`skin/${k}.webp`, document.baseURI).href})`) }
 
 // Mouse cursors, drawn as SVG so they stay sharp.
 const svg = (body: string, x: number, y: number, fallback: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40' fill='none' stroke-linejoin='round' stroke-linecap='round'>${body}</svg>`)}") ${x} ${y}, ${fallback}`

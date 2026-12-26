@@ -17,7 +17,10 @@ interface Index { [name: string]: { file?: string; size: number; scale: number; 
 const KIN: Record<string, string> = { fossoyeuse: 'pelerin', veuve: 'harponneur', brulesel: 'carene', corne: 'carene', bombarde: 'carene', penitent: 'carene', goeland: 'skiff', chantier: 'saline', forge: 'dortoir', reliquaire: 'condenseur' }
 const PLAIN: Look = { mid: 0.6, walk: 1, pace: 9, heads: 16, scale: 1, top: 2.4, guns: [[0.8, 0, 1]], remains: 'epave-leger' }
 
-async function image(url: string): Promise<HTMLImageElement> { const i = new Image(); i.src = url; await i.decode(); return i }
+/** Lets the page answer the mouse between two sheets: the menus are in use meanwhile. One at a time. */
+let line = Promise.resolve()
+const breath = () => (line = line.then(() => new Promise<void>(r => setTimeout(r))))
+async function image(url: string): Promise<HTMLImageElement> { const i = new Image(); i.fetchPriority = 'low'; i.src = url; await i.decode(); return i } // the menus are already in use: their pictures go first
 
 export class Sheets {
   private frames = new Map<string, Frame>(); private sets = new Set<string>(); private names = new Map<string, string[]>(); private resolved = new Map<string, string>(); private icons = new Map<string, string>()
@@ -28,7 +31,7 @@ export class Sheets {
       try {
         const file = index[n].file ?? n; if (!files.has(file)) files.set(file, image(`sprites/${file}.webp`).then(i => { const s = Texture.from(i).source; s.autoGenerateMipmaps = true; s.scaleMode = 'linear'; return s })); const source = await files.get(file)!
         for (const [f, [x, y, w, h, ox, oy]] of Object.entries(index[n].frames)) s.frames.set(`${n}/${f}`, { texture: new Texture({ source, frame: new Rectangle(x, y, w, h) }), ax: (index[n].size / 2 - ox) / w, ay: (index[n].size / 2 - oy) / h, scale: index[n].scale ?? 1 })
-        s.sets.add(n); if (Object.keys(index[n].frames).length >= 16 && !n.endsWith('-ombre')) s.edge(n, Object.keys(index[n].frames), source.resource as HTMLImageElement)
+        s.sets.add(n); await breath(); if (Object.keys(index[n].frames).length >= 16 && !n.endsWith('-ombre')) s.edge(n, Object.keys(index[n].frames), source.resource as HTMLImageElement)
       } catch { console.warn(`sprite sheet missing: ${n}`) }
       progress(++done / names.length)
     }))

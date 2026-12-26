@@ -148,6 +148,7 @@ export class Tutor {
       const near = us.some(e => Math.hypot(e.x / FP - p.x, e.y / FP - p.y) < 420), moving = this.s.log.length > this.asked && us.some(e => e.order === 'amove' || e.order === 'move' || e.order === 'attack')
       if (moving || (near && say === 'capture') || (near && say === 'camp' && us.some(e => e.order === 'attack'))) return { say: !near || say === 'move' ? 'walk' : say === 'capture' ? 'hold' : 'fight', mouse: 'wait', at: p, pace: near ? 1 : 1.8 }
       if (this.picked().length && this.away(p)) return { say: 'far', mouse: 'keys', at: p, freeze: true }
+      if (this.picked().length && this.sel && innerWidth <= 760) { const q = this.screen(p.x, p.y), b = this.sel; if (q.y > b.top - 24 && q.x < b.right + 12) this.input.center(p.x, p.y) } // on a phone the panel of the selection would take the tap
       return this.picked().length ? { say, mouse: 'right', at: p, freeze: true } : this.pick('again')
     } }
   }
