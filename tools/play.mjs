@@ -149,6 +149,10 @@ try {
       const quotes = await p.evaluate(async () => { const g = window.game, out = []; for (let i = 0; i < 9; i++) { g.hud.bark('select', 'pelerin'); out.push(g.hud.quote); await new Promise(r => setTimeout(r, 2100)) } return out })
       assert.ok(asked.length > n, 'no line was fetched'); assert.ok(new Set(quotes).size >= 6, `too few different answers: ${quotes}`); assert.ok(await said(0.3) >= 5, `heard ${await said(0.3)} answers`)
     })
+    await check('Mère Saumure says the lessons', async () => {
+      await p.evaluateOnNewDocument(() => localStorage.setItem('masque-de-sel', JSON.stringify({ options: { tuto: true, music: 0, sfx: 0 } }))); await p.goto(url); await p.waitForFunction('window.game && !document.querySelector("#load")', { timeout: 60000 })
+      await press(p, 'Apprendre à jouer'); await p.waitForFunction('document.querySelector("#tuto .slate p, .slate p")?.textContent.length > 9', { timeout: 15000 }); await wait(1500); assert.ok(await said(1.2) >= 1, 'the first lesson is silent')
+    })
     await check('every recording asked for exists', async () => assert.deepEqual(short, [])); await p.close()
   }
   if (run('touch')) {

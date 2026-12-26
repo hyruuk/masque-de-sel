@@ -7,46 +7,12 @@ import { MISSIONS } from '../story/missions.ts'
 import { K } from '../render/sheets.ts'
 import { tied, PLAIN } from './names.ts'
 import type { Hud } from './hud.ts'
+import { FOR, LAST, PRAISE, TEXTS, praise, wording, type Words } from '../story/lessons.ts'
+import { voiceTime } from '../audio/voix.ts'
+export { PRAISE, TEXTS }
 
 const touch = matchMedia('(pointer:coarse)').matches
 type Mouse = 'left' | 'right' | 'drag' | 'wheel' | 'keys' | 'wait'
-/** t: the instruction. more: said instead after ten seconds without success. finger: the instruction on a touch screen. */
-interface Words { t: string; more?: string; finger?: string }
-/** Every sentence of the tutorial. {n} and {c} are filled in. */
-export const TEXTS = {
-  camera: { t: 'Regarde la plage : flèches du clavier, ou bouton DROIT appuyé, et glisse.', more: 'Garde une flèche du clavier appuyée. Ou colle la souris au bord de l’écran. Pavé tactile : deux doigts.', finger: 'Fais glisser la carte avec un doigt.' },
-  zoom: { t: 'Tourne la molette pour voir de plus près, ou de plus loin.', more: 'La molette, c’est la petite roue de la souris. Sur un pavé tactile : pince avec deux doigts.', finger: 'Écarte ou rapproche deux doigts pour zoomer.' },
-  select: { t: 'Voici tes pirates. Garde le bouton GAUCHE appuyé et entoure-les.', more: 'Appuie à gauche dans un coin, ne lâche pas, glisse jusqu’au coin opposé, puis lâche.', finger: 'Touche le bouton Cadre, puis entoure tes pirates d’un doigt.' },
-  again: { t: 'Reprends tes pirates : bouton GAUCHE appuyé, et entoure-les.', more: 'Ou clique sur le bouton « Armée », en bas à droite : il les prend tous.', finger: 'Touche le bouton « Armée » : il les prend tous.' },
-  move: { t: 'Clic DROIT ici : ils y vont tout seuls.', more: 'Avec le bouton DROIT de la souris, clique une fois sous la flèche dorée.', finger: 'Touche cet endroit : ils y vont tout seuls.' },
-  walk: { t: 'Ils sont en route. Rien à faire, sinon les admirer. Ils le sentent.' },
-  far: { t: 'C’est par là ! Suis la flèche dorée, avec les flèches du clavier.', more: 'Garde la flèche du clavier appuyée jusqu’à voir l’endroit qui brille.', finger: 'C’est par là ! Fais glisser la carte vers la flèche dorée.' },
-  attack: { t: 'Des méchants ! Clic DROIT sur eux.', more: 'Bouton DROIT, juste sur l’ennemi. Tes pirates s’excuseront avant de tirer.', finger: 'Des méchants ! Touche-les.' },
-  camp: { t: 'Clic DROIT sur ce bâtiment ennemi : tes pirates vont le raser.', more: 'Bouton DROIT sur le bâtiment vert, là où montre la flèche.', finger: 'Touche ce bâtiment ennemi : tes pirates vont le raser.' },
-  fight: { t: 'Ils se battent tout seuls. Tu peux grimacer, ça les porte.' },
-  tab: { t: 'Ouvre l’onglet « {n} ».', more: 'Un clic GAUCHE sur « {n} », là où montre la flèche.' },
-  order: { t: 'Clique sur « {n} » : {c}.', more: 'Un clic GAUCHE sur l’image « {n} », là où montre la flèche.' },
-  making: { t: '« {n} » se fabrique. Quelques secondes de patience.' },
-  take: { t: 'C’est prêt ! Clique encore sur « {n} » pour le prendre en main.', more: 'Un clic GAUCHE sur l’image marquée « Prêt ».' },
-  place: { t: 'Pose-le ici : clic GAUCHE dans la zone verte. Il se range tout seul.', more: 'Amène la souris sous la flèche, puis clic GAUCHE. Le bâtiment trouve sa place.', finger: 'Touche la zone verte. Le bâtiment se range tout seul.' },
-  rise: { t: 'Il sort de terre. Ne le fixe pas trop, il est pudique.' },
-  poor: { t: 'Pas assez de sel. La Racleuse en rapporte, laisse-la faire.' },
-  train: { t: 'Forme des soldats : clique {c} fois sur « {n} ».', more: 'Chaque clic en commande de nouveaux. Encore {c}.' },
-  cars: { t: 'Fabrique des chars : clique {c} fois sur « {n} ».', more: 'Un clic GAUCHE sur l’image « {n} », dans l’onglet Véhicules. Encore {c}.' },
-  training: { t: 'Ils arrivent. Ils cherchent leurs bottes. Les bottes se cachent.' },
-  group: { t: 'Clique sur « Groupe + » : ces pirates auront un numéro.', more: 'Le bouton « Groupe + » est en bas à gauche. Ctrl + 1 fait la même chose.' },
-  capture: { t: 'Un vieux phare ! Clic DROIT à son pied pour le prendre.', more: 'Bouton DROIT au pied du phare. Celui qui le tient gagne de l’argent et voit loin.', finger: 'Un vieux phare ! Touche son pied pour le prendre.' },
-  hold: { t: 'Ils tiennent le phare. Cinq secondes, et il s’allume pour toi.' },
-} satisfies Record<string, Words>
-/** « Clique sur le Condenseur : … » */
-const FOR: Record<string, string> = { condenseur: 'il donne l’énergie', saline: 'elle rapporte l’argent', dortoir: 'il forme tes soldats', chantier: 'il fabrique les chars', phare: 'il garde la base' }
-/** Said once when a lesson is learnt. Short: it leaves after two or three seconds. */
-export const PRAISE: Record<string, string> = {
-  camera: 'Tu vois loin. L’horizon t’a rendu ton salut.', zoom: 'De près, leurs verrues ont beaucoup de charme.', select: 'Ils sont à toi. L’un d’eux a rougi jusqu’aux bottes.', move: 'Ils ont obéi sans réunion. Leur chef en est malade.', attack: 'Bien fait. Ils taxaient les câlins, même les petits.',
-  condenseur: 'De l’énergie ! La soupe se met à fredonner.', saline: 'L’argent rentre. Il s’essuie les pieds, lui.', dortoir: 'Les lits sont faits. Ils bâillent déjà.', chantier: 'Un Chantier ! Il sent l’huile chaude et le premier bal.',
-  cars: 'Des chars ! En reculant, ils font pouet, en si bémol.', train: 'Une armée ! Elle est propre. Profites-en, c’est bref.', group: 'Groupe {n}. Appuie sur {n} et ils reviennent, comme des chats.', capture: 'La lumière est à nous. Elle avait froid, chez eux.', camp: 'Plus de camp. Le silence enlève ses chaussures.',
-}
-const LAST = 'Tu sais tout. Le courage, lui, se sert à la louche.'
 type Key = keyof typeof TEXTS
 /** What to point at: an element, a point on the ground, or a frame round troops (px). */
 type Target = { el: Element } | { x: number; y: number; r: number } | { box: [number, number, number, number] } | null
@@ -205,17 +171,18 @@ export class Tutor {
     const same = `${c.say}|${c.n ?? ''}|`, pop = !this.key.startsWith(same); if (pop) { this.age = 0; this.fresh = true }
     const w: Words = TEXTS[c.say], strong = this.age > 10 && c.mouse !== 'wait', key = same + strong
     if (key !== this.key || c.c !== this.shown) {
-      this.key = key; this.shown = c.c; const text = (touch ? (w.finger ?? w.t).replace(/([Cc])lique( encore| \{c\} fois)? sur/g, (_, c, q = '') => `${c === 'C' ? 'T' : 't'}ouche${q}`) : strong && w.more ? w.more : w.t).replaceAll('{n}', c.n ?? '').replaceAll('{c}', c.c ?? ''), el = <T extends keyof HTMLElementTagNameMap>(tag: T, cls = '', t = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = t; return e }
+      const news = key !== this.key; this.key = key; this.shown = c.c; const text = wording(w, touch ? 'finger' : strong && w.more ? 'more' : 't', c.n, c.c), el = <T extends keyof HTMLElementTagNameMap>(tag: T, cls = '', t = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = t; return e }
       const pic = el('div', 'pic'), p = el('p'), foot = el('div', 'foot'), bar = el('em'), skip = el('button', '', 'Passer le tutoriel'); pic.innerHTML = picture(touch && c.mouse !== 'wait' ? 'finger' : c.mouse)
       for (const part of text.split(/(GAUCHE|DROIT|« [^»]+ »)/)) p.append(/^(GAUCHE|DROIT|« )/.test(part) ? el('b', '', tied(part)) : tied(part))
       bar.append(el('i')); foot.append(el('span', '', `Leçon ${this.i + 1} sur ${this.plan.length}`), skip); this.card.replaceChildren(pic, p, bar, foot); this.card.className = `slate ${c.mouse}`; this.read = 0; if (pop) this.pop(this.card)
+      if (news && !(touch && strong)) this.hud.sound.say('saumure', text)
     }
     this.root.classList.toggle('strong', strong); const bar = this.card.querySelector<HTMLElement>(':scope > em'); if (bar) { bar.hidden = c.bar === undefined; (bar.firstChild as HTMLElement).style.width = `${Math.round((c.bar ?? 0) * 100)}%` }
   }
   private pop(e: HTMLElement) { e.style.animation = 'none'; void e.offsetWidth; e.style.animation = '' }
   private cheer(l: Lesson) {
     const last = this.i === this.plan.length - 1 && this.schooling, p = document.createElement('p'), pic = document.createElement('div'); pic.className = 'pic'; pic.innerHTML = '<svg viewBox="0 0 64 64" class="tick"><circle cx="32" cy="32" r="27"/><path d="M18 33l10 11 19-24"/></svg>'
-    p.textContent = last ? LAST : (PRAISE[l.praise ?? l.id] ?? 'Bien joué.').replace('Appuie sur {n}', touch ? 'Touche ce numéro' : '$&').replaceAll('{n}', String([...this.input.groups].find(q => q[1].size)?.[0] ?? 1)); this.card.className = 'slate glad'; this.read = 0; this.card.replaceChildren(pic, p); this.pop(this.card); this.glad = 1.3 + p.textContent!.length * 0.032; this.key = ''; this.hud.sound.ui('ready'); this.show(null)
+    p.textContent = last ? LAST : praise(l.praise ?? l.id, touch, String([...this.input.groups].find(q => q[1].size)?.[0] ?? 1)); const text = p.textContent; this.hud.sound.say('saumure', text); this.card.className = 'slate glad'; this.read = 0; this.card.replaceChildren(pic, p); this.pop(this.card); this.glad = Math.max(1.3 + text.length * 0.032, voiceTime('saumure', text) + 0.4); this.key = ''; this.hud.sound.ui('ready'); this.show(null)
     if (!this.learned.has(l.id)) { this.learned.add(l.id); this.onLearn() }
   }
   /** Measured now and then, never between two writes: reading a layout costs far more than moving a pointer. */

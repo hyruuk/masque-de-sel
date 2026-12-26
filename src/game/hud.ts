@@ -175,7 +175,7 @@ export class Hud {
     if (this.barkT < 0 || !this.warmed.has(def)) { this.warmed.add(def); for (const w of [...b.select, ...b.order, ...b.attack]) this.sound.warm(def, w) }
     this.barkT = t; this.quote = cross ? l[this.cross++ % l.length] : this.other(l); this.quoteT = 5; this.selKey = ''; this.sound.bark(def, this.quote)
   }
-  private poked = { def: '', t: 0, n: 0 }; private cross = 0; private warmed = new Set<string>()
+  private advised = new Set<string>(); private poked = { def: '', t: 0, n: 0 }; private cross = 0; private warmed = new Set<string>()
   /** One of the lines, but not the one just heard. */
   private other(l: string[]) { const rest = l.filter(q => q !== this.quote && q !== this.heard); return (this.heard = pick(rest.length ? rest : l)) } private heard = ''
   /** A line of the story is on screen. */
@@ -227,7 +227,7 @@ export class Hud {
     if (this.tipOn) { if (!this.line) this.tipOn.left -= dt; if (this.tipOn.left <= 0 || (this.tipOn.when === 'energieBasse' && p.used <= p.made)) this.tipOn = null }
     const w = this.tipOn ? null : this.due(dt); if (w) { this.tips.set(w, 1); this.tipOn = { when: w, left: 11 }; this.hintOff = 0 }
     if (!this.tipOn) { quiet(); return }
-    const text = HINTS.find(h => h.when === this.tipOn!.when)?.text ?? ''; this.hintOff -= dt; if (!text || this.line || (text === this.hint && (!$('talk').hidden || this.hintOff > 0))) return; this.hint = text; this.talk({ who: 'saumure', text }, true)
+    const text = HINTS.find(h => h.when === this.tipOn!.when)?.text ?? ''; this.hintOff -= dt; if (!text || this.line || (text === this.hint && (!$('talk').hidden || this.hintOff > 0))) return; this.hint = text; this.talk({ who: 'saumure', text }, true); if (!this.advised.has(text)) { this.advised.add(text); this.sound.bark('saumure', text) }
   }
   /** Where the first unfinished goal of a mission is, in px, or null when it has no place. */
   goalAt(): { x: number; y: number } | null {

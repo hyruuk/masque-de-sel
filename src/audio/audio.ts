@@ -14,7 +14,7 @@ export type VolumeKind = 'master' | 'music' | 'sfx' | 'ui' | 'voice'
 export interface AudioOptions { seed?: number; context?: OfflineAudioContext; solo?: Layer } // context, solo: measurements only
 
 const RATE = 44100, MAX_VOICES = 32, AHEAD = 0.7
-const SHOT: Record<string, string> = { pelerin: 'tromblon', harponneur: 'harpon', veuve: 'fusil', skiff: 'petit', goeland: 'petit', brulesel: 'flammes', carene: 'canon', corne: 'corne', bombarde: 'mortier', penitent: 'masse', ossuaire: 'colosse', phare: 'tour' }
+const SHOT: Record<string, string> = { pelerin: 'tromblon', harponneur: 'harpon', veuve: 'fusil', skiff: 'petit', goeland: 'petit', brulesel: 'flammes', carene: 'canon', corne: 'corne', bombarde: 'mortier', penitent: 'sabre', ossuaire: 'colosse', phare: 'tour' }
 
 function makeHiss(c: BaseAudioContext, r: () => number) { const b = c.createBuffer(1, RATE * 3, RATE), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = r() * 2 - 1; return b }
 /** The hull of a stranded ship: short wooden reflections, then a dark tail of 2 s. */
@@ -129,7 +129,7 @@ export function createAudio(opt: AudioOptions = {}) {
       const d = DEFS[e.def], id = d?.id ?? '', skin = DEFS[struck]?.armor ?? 'chair'
       switch (e.kind) {
         case 'shot': play(SHOT[id] ?? 'petit', pan, gain); break
-        case 'hit': { const w = d?.weapon; if (w && w.splash >= 50 && id !== 'brulesel') play('obus', pan, gain * Math.min(1, 0.55 + w.damage / 220)); else play(skin === 'chair' || skin === 'pierre' ? skin : 'metal', pan, gain); break }
+        case 'hit': { const w = d?.weapon; if (w && w.splash >= 50 && id !== 'brulesel') play(w.splash >= 95 ? 'bombe' : 'obus', pan, gain * Math.min(1, 0.55 + w.damage / 220)); else play(skin === 'chair' || skin === 'pierre' ? skin : 'metal', pan, gain); break }
         case 'death': play(d?.kind === 'building' ? 'chute' : id === 'ossuaire' ? 'geant' : d?.armor === 'chair' ? 'mort' : 'epave', pan, gain); break
         case 'boarded': play('sabre', pan, Math.max(0.6, gain)); break
         case 'placed': play('pose', pan, gain); break
