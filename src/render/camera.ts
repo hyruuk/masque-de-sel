@@ -1,9 +1,10 @@
 import type { Camera } from './view.ts'
+import { push } from './push.ts'
 
 interface Point { x: number; y: number }
 /** The field as the camera needs it: its size on the page, how to stay inside the map, the ground point under a page point. */
 export interface Stage { readonly size: { w: number; h: number }; clamp(): void; ground(p: Point): Point }
-const SPEED = 1250, EASE = 18, EDGE = 10, BEYOND = 2.5 // px/s on screen; 1/s; px; seconds of scrolling after the pointer left the window through an edge
+const SPEED = 1250, EASE = 18, EDGE = 10, BEYOND = 1.2 // px/s on screen; 1/s; px; seconds of scrolling after the pointer left the window through an edge
 const GESTURE = 220 // ms without an event that end a trackpad gesture
 
 /** Moves the camera from held keys, screen edges, the wheel and the trackpad. Speed is per second of display time and starts and stops softly, so steps are even at any frame rate. */
@@ -12,7 +13,7 @@ export class Rig {
   /** The player's setting: 1 = as made. */ speed = 1
   private aim = 0; private pivot: { p: Point; x: number; y: number } | null = null // zoom under way: where to, and the ground point that must stay under the pointer
   private mouse: Point | null = null; private beyond: { x: number; y: number; t: number } | null = null; private pad = -1e9
-  private aside = false; private wait = 0 // pointer over the side bar: only the very edge of the window scrolls, and only if the hand stays there
+  private aside = false; private wait = 0; private held = 0 // `held` = seconds against an edge; pointer over the side bar: only the very edge of the window scrolls, and only if the hand stays there
   constructor(private readonly cam: Camera, private readonly stage: Stage, private readonly k: number) {
     addEventListener('mousemove', e => { this.mouse = { x: e.clientX, y: e.clientY }; this.beyond = null; this.aside = !!(e.target as Element | null)?.closest?.('aside') })
     // In a window, a hand that pushes the pointer against an edge pushes it out of the page: the map goes on for a while
@@ -39,12 +40,12 @@ export class Rig {
   }
   /** Stops every motion: the camera was put somewhere else. */
   halt() { this.pivot = null; this.zooming = false; this.vx = this.vy = 0 }
-  /** Once a frame. dx, dy = held keys. */
-  update(dt: number, dx: number, dy: number, edges: boolean) {
-    const m = this.mouse, o = this.beyond
+  /** Once a frame. dx, dy = held keys; `boxing` = the player is drawing a selection box. */
+  update(dt: number, dx: number, dy: number, edges: boolean, boxing = false) {
+    const m = this.mouse, o = this.beyond, kx = dx, ky = dy; dx = dy = 0
     if (this.aside && edges) { const there = m ? m.x >= innerWidth - 2 : o ? o.x > 0 : false; this.wait = there ? this.wait + dt : 0; if (this.wait > 0.45 && (m || (document.hasFocus() && (o!.t -= dt) > 0))) dx++ }
     else if (edges) { if (m) { if (m.x <= EDGE) dx--; else if (m.x >= innerWidth - EDGE) dx++; if (m.y <= EDGE) dy--; else if (m.y >= innerHeight - EDGE) dy++ } else if (o && document.hasFocus() && (o.t -= dt) > 0) { dx += o.x; dy += o.y } }
-    dx = Math.max(-1, Math.min(1, dx)); dy = Math.max(-1, Math.min(1, dy)); const l = Math.hypot(dx, dy) || 1, e = Math.exp(-dt * EASE), ux = dx / l, uy = dy / l
+    this.held = dx || dy ? this.held + dt : 0; const f = push(this.held, boxing); dx = kx || Math.max(-1, Math.min(1, dx)) * f; dy = ky || Math.max(-1, Math.min(1, dy)) * f; const l = Math.max(1, Math.hypot(dx, dy)), e = Math.exp(-dt * EASE), ux = dx / l, uy = dy / l
     // Exact path of a speed that glides towards what is asked, whatever the time between two frames
     const run = (v: number, u: number): [number, number] => [u + (v - u) * e, u * dt + ((v - u) * (1 - e)) / EASE], [vx, mx] = run(this.vx, ux), [vy, my] = run(this.vy, uy), s = (SPEED * this.speed) / this.cam.zoom
     this.vx = Math.abs(vx) < 0.004 && !ux ? 0 : vx; this.vy = Math.abs(vy) < 0.004 && !uy ? 0 : vy

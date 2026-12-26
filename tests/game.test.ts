@@ -4,6 +4,7 @@ import { Session, VISITS } from '../src/game/session.ts'
 import { replay } from '../src/game/kept.ts'
 import { D, DEFS } from '../src/sim/defs.ts'
 import { MISSIONS } from '../src/story/missions.ts'
+import { push } from '../src/render/push.ts'
 
 test('Matelot: small parties come one after the other, each announced as it leaves; Mousse leaves ten quiet minutes; Corsaire says nothing', () => {
   for (const level of ['matelot', 'mousse', 'corsaire'] as const) {
@@ -38,4 +39,8 @@ test('a kept game is rebuilt exactly from its seed and the orders, and refused w
     for (let t = 0; t < 600; t++) { s.step(); back.step() } assert.equal(back.sim.checksum(), s.sim.checksum(), 'and goes on in the same way')
     assert.equal(await replay({ ...k, sum: k.sum + 1 }), null)
   }
+})
+
+test('screen edge: a passing pointer moves nothing, then the map starts slowly, and never goes as fast as the arrows', () => {
+  assert.equal(push(0.2), 0); assert.ok(push(0.3) <= 0.3); assert.ok(push(5) > push(0.6) && push(5) <= 0.75); assert.ok(push(5, true) <= 0.25)
 })

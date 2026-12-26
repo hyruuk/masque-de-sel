@@ -202,7 +202,10 @@ export class Input {
 
   /** Each frame: camera keys, screen edges, hover and cursor. */
   update(dt: number) {
-    if (!this.s) return; const k = this.keys, x = this.cam.x, y = this.cam.y; this.rig.update(dt, +k.has('ArrowRight') - +k.has('ArrowLeft'), +k.has('ArrowDown') - +k.has('ArrowUp'), this.edge && !this.hooks.menu() && !this.touches.size && !this.pan); if (Math.abs(this.cam.x - x) + Math.abs(this.cam.y - y) > 1) this.hooks.did('camera'); if (this.pointer && this.mode === 'place') this.snap(this.pointer); this.cursor()
+    if (!this.s) return; const k = this.keys, x = this.cam.x, y = this.cam.y; this.rig.update(dt, +k.has('ArrowRight') - +k.has('ArrowLeft'), +k.has('ArrowDown') - +k.has('ArrowUp'), this.edge && !this.hooks.menu() && !this.touches.size && !this.pan, !!this.from && this.box.style.display === 'block')
+    // The corner of a selection box stays on the ground where it was put, even if the map moves under it
+    if (this.from && (this.cam.x !== x || this.cam.y !== y)) { this.from = { x: this.from.x - (this.cam.x - x) * this.cam.zoom, y: this.from.y - (this.cam.y - y) * this.cam.zoom }; if (this.pointer && this.box.style.display === 'block') this.show(this.from, this.pointer) }
+    if (Math.abs(this.cam.x - x) + Math.abs(this.cam.y - y) > 1) this.hooks.did('camera'); if (this.pointer && this.mode === 'place') this.snap(this.pointer); this.cursor()
   }
   private cursor() {
     let c = 'normal'; this.view.hover = -1; const s = this.s
