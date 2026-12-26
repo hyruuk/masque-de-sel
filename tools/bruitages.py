@@ -9,7 +9,7 @@ END = ', single sound, close, dry, no music, no voice'
 # name: (takes, seconds asked, longest kept, dB for the record, what it is). All are packed equally loud: the game sets each level from sfx.ts.
 FX = {
  'tromblon': (6, 1.2, 1.1, -17, 'Old flintlock blunderbuss gunshot, thick powder blast with scattering lead shot'),
- 'petit': (5, .8, .7, -20, 'Small antique swivel gun shot, short sharp crack, light'),
+ 'petit': (5, .8, .7, -20, 'Loud small-calibre antique swivel gun shot, short sharp crack'),
  'fusil': (4, 1.8, 1.7, -17, 'Long rifle sniper shot, sharp crack with a dry echo across an empty desert, then a bolt click'),
  'harpon': (5, 1, 1, -18, 'Harpoon gun firing: heavy crossbow-like thunk, rope whipping out, steel hissing through the air'),
  'canon': (4, 2.4, 2.4, -13, ''), 'effondrement': (4, 5, 5, -11, ''), 'racle': (4, 2, 1.8, -25, ''), 'alarme': (3, 2.4, 2.4, -14, ''), # chosen among the first trials
@@ -26,7 +26,7 @@ FX = {
  'mort': (6, 1, .9, -21, 'Man killed in battle, short hoarse groan then a body falling on sand'),
  'epave': (5, 3, 2.8, -14, 'Old steam war vehicle exploding, boiler bursting, iron plates and gears crashing down'),
  'geant': (3, 4.5, 4.3, -10.5, 'Colossal giant made of bones and ship wreck collapsing, slow heavy impacts, bones clattering'),
- 'depot': (4, 1.6, 1.5, -21, 'Load of coarse salt poured out of a metal hopper into a wooden silo'),
+ 'depot': (4, 1.6, 1.5, -21, 'Loud heavy load of coarse gravel-like salt crashing down a metal chute into a wooden bin'),
  'butin': (4, 1.8, 1.6, -18, 'Old wooden treasure chest creaking open with a rattle of gold coins'),
  'pose': (4, 1.6, 1.5, -16, 'Massive wooden and iron building frame dropped on the ground, heavy thud, chains rattling'),
  'bati': (3, 2.4, 2.4, -17, 'Three hammer blows on an anvil then a small brass ship bell ring, construction finished'),

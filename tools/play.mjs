@@ -1,5 +1,5 @@
 // Plays the built game in real Chrome with real mouse, keys and fingers, and checks what each control did.
-// Usage: play.mjs [controls] [placing] [resume] [camera] [mission] [touch] [bench]   (all by default). OUT=dir to test another build.
+// Usage: play.mjs [controls] [placing] [resume] [camera] [mission] [voices] [touch] [bench]   (all by default). OUT=dir to test another build.
 import puppeteer from 'puppeteer-core'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
@@ -137,6 +137,19 @@ try {
     await check('victory: words, numbers, next mission', async () => { await p.waitForFunction('window.game.screens.open', { timeout: 8000 }); await wait(300); await press(p, 'Passer'); await wait(150); await p.screenshot({ path: 'captures/jeu-victoire.png' }); await press(p, 'Mission suivante'); await wait(300); await press(p, 'Passer'); await press(p, 'Au combat'); await playing(p); assert.notEqual(await p.evaluate(() => window.game.session.setup.mission.id), 'premiere-nuit') })
     for (const i of [1, 2, 3, 4]) await check(`mission ${i + 1} opens and runs 20 s`, async () => { await p.evaluate(i => window.game.mission(i), i); await playing(p); await advance(p, 20); await wait(100); await p.screenshot({ path: `captures/jeu-mission-${i + 1}.png` }) })
     await p.close()
+  }
+  if (run('voices')) {
+    console.log('voices'); const p = await browser.newPage(), asked = [], short = []; await p.setViewport({ width: 1600, height: 1000 }); p.on('pageerror', e => errors.push(e.stack)); p.on('response', r => { if (r.url().includes('/voix/')) (r.ok() ? asked : short).push(r.url()) })
+    await p.evaluateOnNewDocument(() => { window.said = []; const start = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { if (this.buffer && this.context instanceof AudioContext) window.said.push([this.buffer.duration, performance.now()]); return start.apply(this, a) }; localStorage.setItem('masque-de-sel', JSON.stringify({ options: { tuto: false, music: 0, sfx: 0 } })) })
+    const said = async min => (await p.evaluate(() => window.said)).filter(([d]) => d > min).length
+    await p.goto(url); await p.waitForFunction('window.game && !document.querySelector("#load")', { timeout: 60000 })
+    await check('the opening and the briefing are spoken, one voice per line', async () => { await press(p, 'Commencer l’histoire'); await wait(1500); const a = await said(1.2); assert.ok(a >= 1, 'the opening is silent'); await press(p, 'Passer'); await wait(1500); assert.ok(await said(1.2) > a, 'the briefing is silent') })
+    await check('units answer, and lose patience', async () => {
+      await p.goto(`${url}?partie=mousse`); await p.waitForFunction('window.game && !document.querySelector("#load")', { timeout: 60000 }); await playing(p); await p.mouse.click(5, 5); await wait(4500); const n = asked.length; await p.evaluate(() => { window.said.length = 0; const g = window.game; g.audio?.unlock?.() })
+      const quotes = await p.evaluate(async () => { const g = window.game, out = []; for (let i = 0; i < 9; i++) { g.hud.bark('select', 'pelerin'); out.push(g.hud.quote); await new Promise(r => setTimeout(r, 2100)) } return out })
+      assert.ok(asked.length > n, 'no line was fetched'); assert.ok(new Set(quotes).size >= 6, `too few different answers: ${quotes}`); assert.ok(await said(0.3) >= 5, `heard ${await said(0.3)} answers`)
+    })
+    await check('every recording asked for exists', async () => assert.deepEqual(short, [])); await p.close()
   }
   if (run('touch')) {
     console.log('touch, 390 px'); const p = await open(390, 844, 2, '', true); await p.screenshot({ path: 'captures/jeu-mobile-titre.png' })
