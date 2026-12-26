@@ -10,6 +10,7 @@ import { canvas, makeFx, type FxArt } from './fxart.ts'
 import { Ground, mini } from './ground.ts'
 import { MAPS } from '../sim/maps.ts'
 import { REMAINS, type Look } from './looks.ts'
+import { Harpoons } from './harpoon.ts'
 import { Motion, Mover, person, pose } from './motion.ts'
 import { Crowd, Crowds } from './crowd.ts'
 import { deaths, type End, ending, Gore } from './gore.ts'
@@ -27,7 +28,7 @@ export interface Camera { x: number; y: number; zoom: number }
 export class WorldView {
   readonly scene = new Container(); readonly root = new Container(); readonly overlay = new Container(); readonly selected = new Set<number>()
   ground: Ground | null = null; fog: FogView | null = null; time = 0; me: 0 | 1 = 0; hover = -1
-  private sim: Sim | null = null; private art: FxArt; readonly fx: Effects; readonly post: Post; private readonly life: Ambience; readonly mover: Mover; readonly gore: Gore
+  private sim: Sim | null = null; private art: FxArt; readonly fx: Effects; readonly post: Post; private readonly life: Ambience; readonly mover: Mover; readonly gore: Gore; readonly harpoons: Harpoons
   private decals = new Container(); private shades = new Container(); private marks = new Container(); private actors = new Container(); private air = new Container(); private glows = new Container(); bars = new Container()
   /** These five layers are never on the stage: their sprites are plain data, and `crowds` draws them. See crowd.ts. */
   private readonly crowds = new Crowds([new Crowd(this.shades), new Crowd(this.marks), new Crowd(this.actors, true), new Crowd(this.air), new Crowd(this.glows, false, true)])
@@ -39,7 +40,7 @@ export class WorldView {
   constructor(readonly app: Application, readonly sheets: Sheets) {
     this.art = makeFx(); this.decals.isRenderGroup = true; this.post = new Post(app, this.art, Texture.WHITE.source)
     this.fx = new Effects(this.art, sheets, this.post, { decals: this.decals, actors: this.actors, air: this.air, glow: this.glows }, (x, y, pad) => this.shows(x, y, pad))
-    this.mover = new Mover(this.art); this.gore = new Gore(this.art, sheets, this.fx, this.mover, this.actors)
+    this.mover = new Mover(this.art); this.gore = new Gore(this.art, sheets, this.fx, this.mover, this.actors); this.harpoons = new Harpoons(this.actors, this.mover)
     for (const id of new Set(Object.values(MAPS).map(m => m.id))) void mini(id) // the lesson borrows the ground of a real map
     sheets.changed = () => { for (const [id, v] of this.units) { const e = this.sim?.entities.get(id); v.code = -1; v.key = ''; if (e) v.look = this.sheets.look(DEFS[e.def].id) } }
     this.life = new Ambience(this.art, { shades: this.shades, actors: this.actors, air: this.air, glow: this.glows, low: this.marks })
@@ -71,7 +72,7 @@ export class WorldView {
     if (!this.sim) return
     for (const c of [this.decals, this.shades, this.marks, this.actors, this.air, this.glows, this.bars]) for (const q of c.removeChildren()) q.destroy()
     for (const a of this.units.values()) a.crop?.destroy(); for (const f of this.falls) f.tex.destroy()
-    this.post.close(Texture.WHITE); this.fx.clear(); this.life.clear(); this.mover.clear(); this.gore.clear(); this.ground?.root.removeFromParent(); this.fog?.source.destroy()
+    this.post.close(Texture.WHITE); this.fx.clear(); this.life.clear(); this.mover.clear(); this.harpoons.clear(); this.gore.clear(); this.ground?.root.removeFromParent(); this.fog?.source.destroy()
     this.units.clear(); this.ghosts.clear(); this.selected.clear(); this.falls = []; this.salt = []; this.relics = []; this.wrecks = []; this.props = []; this.rects = []; this.rings = []; this.tools = []; this.words = []; this.wreckage = []; this.arcs = new Graphics(); this.rectN = this.ringN = 0; this.sim = null; this.hover = -1
   }
 
@@ -90,16 +91,25 @@ export class WorldView {
     const d = DEFS[f.def], id = d.id, v = this.units.get(f.id), look = this.sheets.look(id), guns = (v && this.sim!.entities.get(f.id)?.deployed && look.deployedGuns) || (look.muzzle && [look.muzzle[f.army === 1 ? 1 : 0]]) || look.guns, [gr, gl, gz0] = guns[(v ? v.shots++ : 0) % (guns.length || 1)] ?? [0.8, 0, 1], gz = gz0 + (d.air && this.sheets.borrowed(id) ? 3 : 0), a = Math.atan2(f.ty - f.y, f.tx - f.x), m = v?.m && v.body.visible && !v.m.fresh ? v.m : null, x = (m ? m.x : f.x) + (Math.cos(a) * gr + Math.sin(a) * gl) * PPU, y = (m ? m.y : f.y) + (Math.sin(a) * gr - Math.cos(a) * gl) * PPU, heavy = (d.weapon?.splash ?? 0) > 0, sa = Math.atan2((f.ty - y) * K + gz * LIFT, f.tx - x)
     if (m) this.mover.recoil(m, Math.cos(a), Math.sin(a), id === 'penitent' ? -1.6 : id === 'brulesel' ? 0.12 : Math.min(1.5, 0.25 + (d.weapon?.damage ?? 0) / 62))
     if (id === 'brulesel') { this.fx.jet(x, y, gz, f.tx, f.ty * K - 0.3 * LIFT); return }
+    if (id === 'harponneur') { this.harpoon(f, x, y, gz * LIFT); return }
     this.fx.muzzle(x, y, gz, sa, heavy, id === 'corne' ? 0x9fe8ff : undefined)
     const x1 = f.tx, y0 = y * K - gz * LIFT, y1 = f.ty * K - 0.6 * LIFT, life = Math.max(0.05, f.ticks / 20)
     if (id === 'corne') { for (let i = 0; i < 3; i++) { const r = this.fx.take(this.art.ring, this.glows); r.tint = 0xa8e4ff; r.rotation = sa; r.alpha = 0; this.fx.add(r, 0.45 + i * 0.12, (p, k) => { p.s.position.set(x + (x1 - x) * k, y0 + (y1 - y0) * k); p.s.scale.set(0.05 + k * 0.12, 0.12 + k * 0.4); p.s.alpha = (1 - k) * 0.7 }) } return }
     if (id === 'penitent') { this.fx.sparks(x, y, 5, 0xffd090, 0.5); return }
-    const lob = id === 'bombarde' ? 260 : 0, t = this.fx.take(this.art.tracer, this.glows); t.anchor.set(1, 0.5); t.rotation = sa; t.position.set(x, y0); t.scale.set(heavy ? 0.9 : id === 'veuve' ? 1.2 : 0.5, heavy ? 0.8 : 0.35); if (id === 'harponneur') t.tint = 0xd8d0c8
+    const lob = id === 'bombarde' ? 260 : 0, t = this.fx.take(this.art.tracer, this.glows); t.anchor.set(1, 0.5); t.rotation = sa; t.position.set(x, y0); t.scale.set(heavy ? 0.9 : id === 'veuve' ? 1.2 : 0.5, heavy ? 0.8 : 0.35)
     this.fx.add(t, life, (p, k) => { const px = p.s.x, py = p.s.y; p.s.position.set(x + (x1 - x) * k, y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * lob); if (lob) p.s.rotation = Math.atan2(p.s.y - py, p.s.x - px); if (heavy) this.post.lamp(p.s.x, p.s.y + 24, 120, 0xffa050, 0.55) })
     if (heavy) { for (let i = 0; i < 5; i++) this.fx.puff(x + Math.cos(a) * i * 16, y + Math.sin(a) * i * 16, gz, 78, 1.3, 0xb9a494, 0.55, Math.cos(a) * 50 + 14, 16); if (id === 'ossuaire' || id === 'bombarde') this.fx.shake = Math.max(this.fx.shake, 4) } else if (Math.random() < 0.22) this.fx.puff(x, y, gz, 40, 0.8, 0xc8b8a8, 0.5)
   }
+  /** Throws a harpoon at whoever the shooter has in his sights, or at the place if nobody is there. */
+  private harpoon(f: SimEvent, x: number, y: number, z: number) {
+    const sim = this.sim!, near = (e: Entity | undefined) => { if (!e || e.army === f.army) return 1e9; const d = DEFS[e.def], q = Math.hypot(e.x / FP - f.tx, e.y / FP - f.ty); return q < (d.kind === 'building' ? Math.max(d.w!, d.h!) * CELL * 0.6 : 110) ? q : 1e9 }
+    let e = sim.entities.get(sim.entities.get(f.id)?.target ?? -1); if (near(e) > 1e8) { let best = 1e8; for (const o of sim.entities.values()) { const q = near(o); if (q < best) { best = q; e = o } } if (best >= 1e8) e = undefined }
+    const v = e && this.units.get(e.id), d = e && DEFS[e.def], top = d ? this.sheets.look(d.id).top : 0, m = v?.m && v.body.visible && !v.m.fresh ? v.m : null
+    this.harpoons.fire(x, y, z, f.tx, f.ty, Math.max(0.05, f.ticks / 20), { id: e ? e.id : -1, m, z: (!d ? 0 : d.air ? top * 0.72 : d.radius && d.radius < 30 ? 0.95 : d.kind === 'building' ? 0.7 : top * 0.36) * LIFT, r: d && d.radius >= 30 ? d.radius * 0.5 : 0 })
+  }
   private event(f: SimEvent) {
     const d = DEFS[f.def]
+    if (f.kind === 'hit' && d?.id === 'harponneur') { const e = f.id >= 0 ? this.sim!.entities.get(f.id) : undefined; this.harpoons.land(f.id, f.x, f.y, !!e, !!e && DEFS[e.def].armor === 'chair'); this.struck(f, 0); return }
     if (f.kind === 'shot') { if (this.shows(f.x, f.y) || this.shows(f.tx, f.ty)) this.shot(f); return }
     if (f.kind === 'death') { this.death(f); return }
     if (!this.shows(f.x, f.y)) return
@@ -225,7 +235,7 @@ export class WorldView {
     const m = unit ? new Motion(e.id, e.def) : null, legs = m && ['pelerin', 'harponneur', 'fossoyeuse', 'veuve', 'penitent', 'ossuaire'].includes(d.id) ? new Sprite() : null; if (legs) this.actors.addChild(legs)
     return { parts: null, m, legs, f: null, code: -1, next: null, body, shade, foot, ox: 0, oy: 0, gx: 0, gy: 0, r: !unit || d.air ? 0 : d.radius < 30 ? 26 : d.radius * 1.3, key: '', alpha: this.time < 0.1 ? 1 : 0, crop: null, scaffold: null, look: this.sheets.look(d.id), seen: false, shots: 0 }
   }
-  private free(id: number, v: Actor) { if (v.parts) for (const s of v.parts) s.destroy(); v.body.destroy(); v.legs?.destroy(); v.shade.destroy(); v.foot?.destroy(); v.scaffold?.destroy(); v.crop?.destroy(); this.units.delete(id); this.selected.delete(id) }
+  private free(id: number, v: Actor) { if (v.m) this.harpoons.forget(v.m); if (v.parts) for (const s of v.parts) s.destroy(); v.body.destroy(); v.legs?.destroy(); v.shade.destroy(); v.foot?.destroy(); v.scaffold?.destroy(); v.crop?.destroy(); this.units.delete(id); this.selected.delete(id) }
   private hide(v: Actor) { if (v.parts) for (const s of v.parts) s.visible = false; if (v.m) v.m.fresh = true; if (v.legs) v.legs.visible = false; v.body.visible = v.shade.visible = false; if (v.foot) v.foot.visible = false; if (v.scaffold) v.scaffold.visible = false; }
 
   /** `a` blends the last two ticks, so motion is smooth at any refresh rate. */
@@ -240,7 +250,7 @@ export class WorldView {
     for (const [id, v] of this.units) if (!sim.entities.has(id)) this.free(id, v)
     for (const e of sim.entities.values()) this.actor(sim, e, a, dt, cam.zoom)
     for (const q of this.wreckage) { const k = (this.time - q.t - 25) / 60; if (k > 0 && k < 1.1 && !q.s.destroyed) q.s.alpha = 1 - 0.42 * Math.min(1, k) } // the salt slowly takes the old wrecks
-    this.spread(dt); this.scenery(sim, dt); this.hulls(sim, cam.zoom); this.speak(dt, cam.zoom); this.mover.step(dt); this.gore.step(dt); this.fx.step(dt); this.life.step(dt, box, this.width, this.height); this.tumble(dt)
+    this.spread(dt); this.scenery(sim, dt); this.hulls(sim, cam.zoom); this.speak(dt, cam.zoom); this.mover.step(dt); this.gore.step(dt); this.harpoons.step(dt); this.fx.step(dt); this.life.step(dt, box, this.width, this.height); this.tumble(dt)
     for (let i = this.rectN; i < this.rects.length; i++) this.rects[i].visible = false
     for (let i = this.ringN; i < this.rings.length; i++) this.rings[i].visible = false
     for (let i = this.toolN; i < this.tools.length; i++) this.tools[i].visible = false

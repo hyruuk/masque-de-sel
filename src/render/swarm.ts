@@ -55,8 +55,9 @@ export function prints(): Texture {
   for (const a of [-0.55, 0, 0.55]) hollow(() => { g.save(); g.translate(S * 4 + 20, 32); g.rotate(a); g.ellipse(18, 0, 18, 6, 0, 0, 7); g.restore() })
   const t = Texture.from(c); t.source.autoGenerateMipmaps = true; t.source.autoGarbageCollect = false; return t
 }
-/** Four puffs and a drop. */
+/** Four puffs, a drop and a splinter. */
 export function flecks(art: FxArt): Texture {
-  const [c, g] = canvas(640, 128); g.filter = 'brightness(1.45)'; art.puffs.forEach((p, i) => g.drawImage(p.source.resource as CanvasImageSource, i * 128, 0)); g.filter = 'none'; const l = g.createRadialGradient(576, 64, 4, 576, 64, 60); l.addColorStop(0, '#fff'); l.addColorStop(0.7, '#fff'); l.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = l; g.fillRect(512, 0, 128, 128)
+  const [c, g] = canvas(768, 128); g.filter = 'brightness(1.45)'; art.puffs.forEach((p, i) => g.drawImage(p.source.resource as CanvasImageSource, i * 128, 0)); g.filter = 'none'; const l = g.createRadialGradient(576, 64, 4, 576, 64, 60); l.addColorStop(0, '#fff'); l.addColorStop(0.7, '#fff'); l.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = l; g.fillRect(512, 0, 128, 128)
+  g.fillStyle = 'rgba(40,22,20,.9)'; g.beginPath(); g.moveTo(642, 66); g.lineTo(690, 44); g.lineTo(766, 60); g.lineTo(700, 84); g.closePath(); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(652, 65); g.lineTo(692, 51); g.lineTo(752, 60); g.lineTo(700, 76); g.closePath(); g.fill()
   const t = Texture.from(c); t.source.autoGenerateMipmaps = true; t.source.autoGarbageCollect = false; return t
 }

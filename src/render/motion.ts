@@ -83,12 +83,15 @@ interface Halves { top: Texture; legs: Texture; topY: number; hip: number; f: Fr
 export class Mover {
   readonly tracks: Swarm; /** Under the units. */ readonly low: Swarm; /** Over them. */ readonly high: Swarm
   time = 0; private halves = new Map<string, Halves | null>();
-  constructor(art: FxArt) { const f = flecks(art); this.tracks = new Swarm(prints(), 5, 6000, true); this.low = new Swarm(f, 5, 1600, false); this.high = new Swarm(f, 5, 4000, false) }
+  constructor(art: FxArt) { const f = flecks(art); this.tracks = new Swarm(prints(), 5, 6000, true); this.low = new Swarm(f, 6, 1600, false); this.high = new Swarm(f, 6, 4000, false) }
   clear() { this.tracks.clear(); this.low.clear(); this.high.clear() }
 
   // Small things on the ground and in the air. x, y = ground px, z = px above it
   puff(x: number, y: number, z: number, size: number, life: number, alpha: number, vx: number, vy: number, tint = DUST, over = false) { const a = Math.random() * TAU, s = size / 2; (over ? this.high : this.low).add(x, y * K - z, Math.cos(a) * s, Math.sin(a) * s, vx, vy, 1.25, life, alpha, Math.floor(Math.random() * 4), tint) }
   drops(x: number, y: number, z: number, n: number, dx: number, dy: number, force: number, tint = BLOOD) { for (let i = 0; i < n; i++) { const s = 0.9 + Math.random() ** 2 * 2.3, a = Math.random() * TAU, q = Math.random() * force; this.high.add(x, y * K - z, s, 0, dx * force * 0.7 + Math.cos(a) * q * 0.6, dy * force * 0.5 * K + Math.sin(a) * q * 0.4 - force * (0.3 + Math.random() * 0.5), 0, 0.35 + Math.random() * 0.3, 0.95, 4, tint) } }
+
+  /** A splinter that falls. x, y on the screen's axes; ux, uy = its half length. */
+  chip(x: number, y: number, ux: number, uy: number, vx: number, vy: number, tint: number) { this.high.add(x, y, ux, uy, vx, vy, 0, 0.4 + Math.random() * 0.3, 1, 5, tint) }
 
   // What happens to a unit
   /** It fires towards `a`. power 1 = a tank gun. */
