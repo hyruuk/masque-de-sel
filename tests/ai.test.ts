@@ -110,3 +110,8 @@ test('mousse: its village grows and its soldiers stroll between the houses, neve
   const nef = owned(w, 'nef')[0]; for (let k = 0; k < 3; k++) w.spawn(D.carene, 0, nef.x / 256 + (k - 5) * 130, nef.y / 256 + 400); for (let i = 0; i < 60; i++) { ai.think(w); w.step() }
   assert.equal(walks().length, 0)
 })
+test('mousse in a mission: no strolls and no new houses, the story counts on the base it was given', () => {
+  const w = new World(map, 6), ai = createAI(1, 'mousse', 6, true); let walks = 0
+  for (let i = 0; i < 7 * 1200; i++) { ai.think(w); w.step(); walks += (ai as unknown as { strolls: unknown[] }).strolls.length }
+  assert.equal(walks, 0); assert.ok(owned(w, 'dortoir').length <= 2)
+})
