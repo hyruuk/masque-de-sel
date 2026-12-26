@@ -1,4 +1,5 @@
-import { Buffer, BufferUsage, type Container, Geometry, GlProgram, type Matrix, RenderContainer, Shader, type Sprite, State, type TextureSource, UniformGroup, type WebGLRenderer } from 'pixi.js'
+import { Buffer, BufferUsage, type Container, Geometry, type Matrix, RenderContainer, Shader, type Sprite, State, type TextureSource, UniformGroup, type WebGLRenderer } from 'pixi.js'
+import { program } from './warm.ts'
 
 /** Pictures drawn in one go. Pixi rebuilds its whole list of drawing orders each time a sprite moves in depth, appears or goes, which here is every frame.
  *  So the sprites of a busy layer live in a Container that is never on the stage, plain data for whoever moves them, and this draws them: sorted by zIndex when asked, up to 16 sheets at a time.
@@ -14,7 +15,7 @@ void main() { vec2 gx = dFdx(vUV), gy = dFdy(vUV); vec4 c;
 ${Array.from({ length: SLOTS }, (_, i) => `${i ? 'else ' : ''}${i < SLOTS - 1 ? `if (vTex == ${i}) ` : ''}c = textureGrad(uSheets[${i}], vUV, gx, gy);`).join('\n')}
 finalColor = c * vCol; }`
 let shader: Shader | null = null
-const program = () => shader ??= new Shader({ glProgram: GlProgram.from({ vertex, fragment, name: 'crowd', preferredFragmentPrecision: 'highp' }), resources: { place: new UniformGroup({ uPlace: { value: new Float32Array(9), type: 'mat3x3<f32>' } }), sheets: new UniformGroup({ uSheets: { value: new Int32Array(SLOTS).map((_, i) => i), type: 'i32', size: SLOTS } }) } })
+const paint = () => shader ??= new Shader({ glProgram: program({ vertex, fragment, name: 'crowd', preferredFragmentPrecision: 'highp' }), resources: { place: new UniformGroup({ uPlace: { value: new Float32Array(9), type: 'mat3x3<f32>' } }), sheets: new UniformGroup({ uSheets: { value: new Int32Array(SLOTS).map((_, i) => i), type: 'i32', size: SLOTS } }) } })
 
 /** The parts of a Sprite read here, without the notifying points Pixi puts in front of them: this runs for every sprite of every frame. */
 interface Raw { visible: boolean; alpha: number; tint: number; zIndex: number; texture: Sprite['texture']; _position: P; _scale: P; _skew: P | null; _anchor: P; _rotation: number }
@@ -27,7 +28,7 @@ export class Crowds {
   private readonly place = new Map<TextureSource, number>(); private readonly held: (TextureSource | null)[] = Array(SLOTS).fill(null); private readonly used = new Int32Array(SLOTS); private turn = 0; private n = 0; private readonly list: Raw[] = []
   readonly layers: Crowd[]
   constructor(layers: Crowd[]) {
-    this.layers = layers; for (const c of layers) c.all = this
+    this.layers = layers; for (const c of layers) c.all = this; paint()
     this.verts = new Buffer({ data: new Float32Array(4), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, shrinkToFit: false }); this.index = new Buffer({ data: new Uint32Array(6), usage: BufferUsage.INDEX | BufferUsage.COPY_DST }); this.grow(4096)
     const b = this.verts, stride = WORDS * 4; this.geometry = new Geometry({ attributes: { aPos: { buffer: b, format: 'float32x2', stride, offset: 0 }, aUV: { buffer: b, format: 'float32x2', stride, offset: 8 }, aCol: { buffer: b, format: 'unorm8x4', stride, offset: 16 }, aTex: { buffer: b, format: 'float32', stride, offset: 20 } }, indexBuffer: this.index })
   }
@@ -72,7 +73,7 @@ export class Crowd {
   constructor(layer: Container, sorted = false, add = false) { this.layer = layer; this.sorted = sorted; if (add) this.state.blendMode = 'add'; this.view = new RenderContainer({ render: r => this.render(r as WebGLRenderer) }) }
   private render(r: WebGLRenderer) {
     if (!this.runs.length) return
-    const s = program(), m: Matrix = this.view.relativeGroupTransform, g = s.resources.place as UniformGroup, p = (g.uniforms as { uPlace: Float32Array }).uPlace
+    const s = paint(), m: Matrix = this.view.relativeGroupTransform, g = s.resources.place as UniformGroup, p = (g.uniforms as { uPlace: Float32Array }).uPlace
     p[0] = m.a; p[1] = m.b; p[2] = 0; p[3] = m.c; p[4] = m.d; p[5] = 0; p[6] = m.tx; p[7] = m.ty; p[8] = 1; g.update()
     r.shader.bind(s); r.shader.updateUniformGroup(r.globalUniforms.uniformGroup as never); r.geometry.bind(this.all.geometry, s.glProgram); r.state.set(this.state)
     for (const q of this.runs) { for (let i = 0; i < SLOTS; i++) { const t = q.slots[i]; if (t) r.texture.bind(t, i) } r.geometry.draw('triangle-list', q.count * 6, q.start * 6) }

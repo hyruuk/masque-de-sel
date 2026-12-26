@@ -75,7 +75,7 @@ export class Hud {
     this.tab = t; for (const [k, b] of this.tabs) b.setAttribute('aria-pressed', String(k === t)); this.cells.clear()
     $('grid').replaceChildren(...DEFS.map((d, i) => ({ d, i })).filter(q => q.d.tab === t && (q.d.id !== 'nef' || !this.nef) && this.s?.allows(q.d.id)).map(({ d, i }) => {
       const root = el('div', `cell ${d.kind === 'unit' ? 'unit' : ''}`), card = el('button', 'card'), img = el('img'), name = el('span'), count = el('b', 'count'), lock = el('em', 'lock'), less = el('button', 'less'), loop = el('button', 'loop', '∞')
-      root.dataset.def = d.id; img.src = this.view.sheets.icon(d.id, this.view.me); img.alt = ''; img.draggable = false
+      root.dataset.def = d.id; img.src = this.view.sheets.icon(d.id, this.view.me, img); img.alt = ''; img.draggable = false
       name.append(el('b', '', d.name), el('small', '', String(d.cost)), el('i', '', role(d.id))); card.append(img, el('i', 'sweep'), name, count, el('i', 'flag', 'Prêt')); less.setAttribute('aria-label', `Annuler : ${d.name}`); root.append(card, lock, less); if (d.kind === 'unit') { loop.title = 'Former en boucle'; loop.setAttribute('aria-label', `Former en boucle : ${d.name}`); loop.addEventListener('click', () => this.loop(i)); root.append(loop) }
       card.addEventListener('click', e => (e.shiftKey && d.kind === 'unit' ? this.loop(i) : this.press(d, i))); less.addEventListener('click', () => this.cancel(i)); root.addEventListener('contextmenu', e => { e.preventDefault(); this.cancel(i) })
       card.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') this.tipDef(d, root) }); card.addEventListener('pointerleave', () => { $('tip').hidden = true }); this.cells.set(i, { root, count, lock, card, key: '' }); return root
@@ -145,12 +145,12 @@ export class Hud {
     if (key === this.selKey || box.matches(':active')) return
     this.selKey = key; const kids: HTMLElement[] = [], own = l[0].army === me, d = DEFS[l[0].def]
     if (l.length === 1) {
-      const e = l[0], who = el('div', 'who'), pic = el('img', 'pic'); pic.src = this.view.sheets.icon(d.id, e.army); pic.alt = ''
+      const e = l[0], who = el('div', 'who'), pic = el('img', 'pic'); pic.src = this.view.sheets.icon(d.id, e.army, pic); pic.alt = ''
       const state = !own ? (e.army < 0 ? 'Neutre' : 'Varangue') : d.kind === 'building' ? (e.built < 1000 ? 'En construction' : PLAIN[d.id]?.tip ?? d.text) : e.deployed ? 'Ancrée, prête à tirer' : `${e.rank ? `${RANKS[e.rank]}, ${e.kills} victime${e.kills > 1 ? 's' : ''}. ` : ''}${ORDERS[e.order]}${e.cargo ? `, ${e.cargo} de sel à bord` : ''}`
       who.append(pic, this.title(d), this.bars(e.hp / d.hp), el('small', 'txt', `${Math.ceil(e.hp)} / ${d.hp} · ${state}`)); kids.push(who)
     } else {
       const many = el('div', 'many'); kids.push(many)
-      for (const [def, a] of types) { const b = el('button'), i = el('img'); i.src = this.view.sheets.icon(DEFS[def].id, me); i.alt = full(DEFS[def]); b.title = `${full(DEFS[def])}. Clic : ne garder que ceux-ci`; b.append(i, el('b', '', String(a.length)), this.bars(health(a))); b.addEventListener('click', () => this.input.select(a.map(e => e.id))); many.append(b) }
+      for (const [def, a] of types) { const b = el('button'), i = el('img'); i.src = this.view.sheets.icon(DEFS[def].id, me, i); i.alt = full(DEFS[def]); b.title = `${full(DEFS[def])}. Clic : ne garder que ceux-ci`; b.append(i, el('b', '', String(a.length)), this.bars(health(a))); b.addEventListener('click', () => this.input.select(a.map(e => e.id))); many.append(b) }
     }
     if (this.quote) kids.push(el('q', '', this.quote))
     if (own) {

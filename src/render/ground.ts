@@ -4,13 +4,18 @@ import { K } from './sheets.ts'
 import { decode, type Pixels } from './decoder.ts'
 import { canvas, fbm } from './fxart.ts'
 
-const TILE = 1024, ROWS = 256, PATIENCE = 2200, // ms the loading page may wait for the rest of the map
+const TILE = 1024, ROWS = 256, PATIENCE = 0, // ms the loading page may wait for the part of the map nobody sees yet: a late tile is only blurred
   TILE_MB = (TILE * TILE * 4 * 4) / 3 / 1e6
 interface Tile { q: number; r: number; x: number; y: number; w: number; h: number; state: 'far' | 'asked' | 'here' | 'on' | 'none'; bits: Pixels | null; row: number; s: Sprite | null; tries: number }
 const minis = new Map<string, Promise<HTMLImageElement | null>>()
 /** The whole ground of a map in one small picture, made by art3d/terrain.py with the tiles. Asked for at the start of the page, kept for good. */
 export function mini(id: string): Promise<HTMLImageElement | null> {
   let p = minis.get(id); if (!p) minis.set(id, p = (async () => { const i = new Image(); i.src = `sprites/${id}/mini.webp`; try { await i.decode(); return i } catch { minis.delete(id); return null } })()); return p
+}
+/** Fetches the tiles around the first camera position into the browser's store, while the page still waits for the sprites. */
+export function ahead(map: MapData, w: number, h: number) {
+  const p = map.starts[0], x = (p.x + 0.5) * CELL, y = (p.y + 0.5) * CELL * K, at = (v: number, max: number) => Math.max(0, Math.min(Math.ceil(max / TILE) - 1, Math.floor(v / TILE))), W = map.w * CELL, H = Math.round(map.h * CELL * K) // the camera never leaves the map
+  const l = Math.max(0, Math.min(W - w, x - w / 2)), t = Math.max(0, Math.min(H - h, y - h / 2)); for (let r = at(t, H); r <= at(t + h, H); r++) for (let q = at(l, W); q <= at(l + w, W); q++) void fetch(`sprites/${map.id}/${q}-${r}.webp`).then(r => r.blob()).catch(() => {})
 }
 export interface Box { l: number; r: number; t: number; b: number }
 
@@ -26,11 +31,11 @@ export class Ground {
   /** `room` = graphics memory the ground may take, in MB. */
   constructor(readonly map: MapData, renderer: WebGLRenderer, room = 280) {
     this.renderer = renderer; this.ready = new Promise(r => { this.readyNow = r }); this.whole = new Promise(r => { this.wholeNow = r }); this.cap = Math.max(12, Math.floor(room / TILE_MB))
-    const W = map.w * CELL, H = Math.round(map.h * CELL * K), [c, g] = canvas(map.w * 8, Math.round(map.h * 8 * K)); this.small = c; this.paint(c, g)
+    const W = map.w * CELL, H = Math.round(map.h * CELL * K), [c, g] = canvas(map.w * 8, Math.round(map.h * 8 * K)); this.small = c; g.fillStyle = '#7d6154'; g.fillRect(0, 0, c.width, c.height)
     const back = new Sprite(Texture.from(c)); back.texture.source.autoGenerateMipmaps = true; back.texture.source.autoGarbageCollect = false; back.width = W; back.height = H; this.root.addChild(back)
     for (let r = 0; r * TILE < H; r++) for (let q = 0; q * TILE < W; q++) this.tiles.push({ q, r, x: q * TILE, y: r * TILE, w: Math.min(TILE, W - q * TILE), h: Math.min(TILE, H - r * TILE), state: 'far', bits: null, row: 0, s: null, tries: 0 })
     // The real ground, seen from high above: under a late tile the map is blurred, never blank. The loading page waits for it.
-    void mini(map.id).then(i => { if (!this.live) return; if (i) { g.filter = 'none'; g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, c.width, c.height); back.texture.source.update() } this.based = true; this.check() })
+    void mini(map.id).then(i => { if (!this.live) return; if (i) { g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, c.width, c.height) } else this.paint(c, g); back.texture.source.update(); this.based = true; this.check() })
     setTimeout(() => this.check(), PATIENCE + 100) // until the first camera position is known, nothing is asked for: `aim` starts it
   }
   /** Painted stand-in, for a map whose small picture is missing. */
@@ -43,11 +48,12 @@ export class Ground {
     g.putImageData(img, 0, 0); g.filter = 'blur(12px)'; g.drawImage(c, 0, 0); g.filter = 'none' // no steps along the cells
   }
 
-  /** Tells what the camera shows; called every frame. Orders tiles, and sends at most one slice to the graphics card. */
+  /** Tells what the camera shows; called every frame. Orders tiles, and sends at most one slice to the graphics card: true when it did. */
   aim(box: Box, dt = 0) {
     if (dt > 0 && this.aimed) { const k = Math.min(1, dt * 6), jump = Math.abs(box.l - this.box.l) > 900 || Math.abs(box.t - this.box.t) > 900; this.lead.x += ((jump ? 0 : (box.l - this.box.l) / dt) * 0.7 - this.lead.x) * k; this.lead.y += ((jump ? 0 : (box.t - this.box.t) / dt) * 0.7 - this.lead.y) * k }
-    Object.assign(this.box, box); if (!this.aimed) this.since = performance.now(); this.aimed = true; this.last = performance.now(); this.order(); if (this.open) this.pour()
+    Object.assign(this.box, box); if (!this.aimed) this.since = performance.now(); this.aimed = true; this.last = performance.now(); this.order(); const busy = this.open && !!this.next(); if (busy) this.pour()
     for (const t of this.tiles) if (t.s) t.s.visible = t.state === 'on' && t.x < box.r && t.x + t.w > box.l && t.y < box.b && t.y + t.h > box.t
+    return busy
   }
   /** How far a tile is from the picture, in px; 0 = in it. `lead` looks ahead along the motion. */
   private far(t: Tile, ahead = true) { const b = this.box, x = ahead ? this.lead.x : 0, y = ahead ? this.lead.y : 0; return Math.max(0, t.x - b.r - Math.max(0, x), b.l + Math.min(0, x) - t.x - t.w) + Math.max(0, t.y - b.b - Math.max(0, y), b.t + Math.min(0, y) - t.y - t.h) }

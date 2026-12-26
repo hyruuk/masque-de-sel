@@ -1,5 +1,6 @@
-import { BufferImageSource, Container, GlProgram, Mesh, MeshGeometry, Rectangle, RenderTexture, Shader, Sprite, UniformGroup, UPDATE_PRIORITY, type Application, type Texture, type WebGLRenderer, type TextureSource } from 'pixi.js'
+import { BufferImageSource, Container, Mesh, MeshGeometry, Rectangle, RenderTexture, Shader, Sprite, UniformGroup, UPDATE_PRIORITY, type Application, type Texture, type WebGLRenderer, type TextureSource } from 'pixi.js'
 import type { FxArt } from './fxart.ts'
+import { program } from './warm.ts'
 
 const vertex = `
 in vec2 aPosition; in vec2 aUV; out vec2 vUV;
@@ -88,7 +89,7 @@ export class Post {
   /** World pixels per sprite pixel: below 1 once sprites are baked finer, and the sharpening fades by itself. */ texel = 1
   constructor(private readonly app: Application, private readonly art: FxArt, blank: TextureSource) {
     art.noise.source.addressMode = 'repeat'; this.lights.addChild(this.lamps)
-    const quad = (fragment: string, resources: Record<string, unknown>) => { const g = new MeshGeometry({ positions: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) }); return new Mesh({ geometry: g, shader: new Shader({ glProgram: GlProgram.from({ vertex, fragment }), resources }) }) }
+    const quad = (fragment: string, resources: Record<string, unknown>) => { const g = new MeshGeometry({ positions: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) }); return new Mesh({ geometry: g, shader: new Shader({ glProgram: program({ vertex, fragment }), resources }) }) }
     const u = this.group, noise = art.noise.source, [a, b] = this.glow
     const pass = (mesh: Mesh<MeshGeometry, Shader>, target: RenderTexture) => { const root = new Container(); root.addChild(mesh); return { mesh, root, target } }
     this.passes = [

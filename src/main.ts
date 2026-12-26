@@ -8,10 +8,13 @@ import { Session, type Setup } from './game/session.ts'
 import { dressPage } from './game/skin.ts'
 import { SCHOOL } from './game/tuto.ts'
 import { dropGame, keepGame, keptGame, replay } from './game/kept.ts'
+import { ahead } from './render/ground.ts'
 import { Marks } from './render/marks.ts'
 import { K, Sheets } from './render/sheets.ts'
 import { WorldView } from './render/view.ts'
+import { warm } from './render/warm.ts'
 import { D, DEFS } from './sim/defs.ts'
+import { MAPS } from './sim/maps.ts'
 import { CELL, FP, TICK_RATE, type AILevel, type Army } from './sim/types.ts'
 import { TIPS } from './story/intro.ts'
 import { MISSIONS } from './story/missions.ts'
@@ -21,11 +24,14 @@ dressPage(); document.querySelector('#load p')!.textContent = TIPS[Math.floor(Ma
 let ready = false, wish: (() => void) | null = null, inch: ((f: number) => void) | null = null, got = 0
 /** Does it now, or as soon as the sprites are there, with the painting of the mission and a joke in between. */
 function when(f: () => void, name = '') { if (ready) f(); else { wish = f; inch = screens.loading('', name); inch(got) } }
+/** The opening zoom, in screen pixels per ground pixel. */
+const opening = (w: number) => Math.max(0.36, Math.min(0.7, w / 3050))
+function soon(map: string) { const f = $('field'), w = f.clientWidth || innerWidth, z = opening(w), m = MAPS[map]; if (m) ahead(m, w / z, (f.clientHeight || innerHeight) / z) }
 let audio: GameAudio | null = null
 for (const t of ['pointerdown', 'keydown'] as const) addEventListener(t, () => audio?.unlock(), true)
 const save = load(), query = new URLSearchParams(location.search)
 const host: Host = {
-  save, click: () => audio?.ui('click'), music: m => audio?.music(m), start: s => when(() => start(s), s.mission?.id), takeUp: () => when(() => void takeUp()), title: () => { if (ready) { put(true); title() } else screens.title() }, restart: () => { if (session) start({ ...session.setup, seed: undefined }) }, resume: () => screens.close(),
+  save, click: () => audio?.ui('click'), music: m => audio?.music(m), start: s => { if (!ready) soon(s.mission?.map ?? s.map); when(() => start(s), s.mission?.id) }, takeUp: () => when(() => void takeUp()), title: () => { if (ready) { put(true); title() } else screens.title() }, restart: () => { if (session) start({ ...session.setup, seed: undefined }) }, resume: () => screens.close(),
   apply: () => { const o = save.options; for (const k of ['master', 'music', 'sfx'] as const) audio?.volume(k, o[k]); audio?.volume('ui', o.sfx); $('fps').hidden = !o.fps; if (!ready) return; input.edge = o.edge; input.scroll = o.scroll; hud.guide = o.guide; hud.tutor.learned = new Set(save.learned); hud.tutor.wanted = o.tuto },
 }
 const screens = new Screens(host)
@@ -34,10 +40,11 @@ try { audio = createAudio(); host.apply(); if (document.body.dataset.screen === 
 const app = new Application(), field = $('field'), bar = document.querySelector<HTMLElement>('#bar i')
 await app.init({ width: field.clientWidth, height: field.clientHeight, background: '#17121a', antialias: false, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true, preference: 'webgl', autoStart: false })
 field.prepend(app.canvas)
-const sheets = await Sheets.load(f => { got = f; inch?.(f); if (bar) bar.style.width = `${Math.round(f * 100)}%` })
-// One picture at a time to the graphics card (WorldView would send them all at once, three seconds without an answer to the mouse). A phone does it as it plays.
-if (!matchMedia('(pointer: coarse)').matches) for (const t of sheets.sources()) { (app.renderer as WebGLRenderer).texture.initSource(t); await new Promise(r => setTimeout(r)) }
+const sheets = new Sheets(app.renderer as WebGLRenderer), first = sheets.load(f => { got = f; inch?.(f); if (bar) bar.style.width = `${Math.round(f * 100)}%` })
+await new Promise(r => setTimeout(r)) // the network starts before the painting of the effects
+if (query.has('partie')) soon(query.get('carte') ?? 'estran'); else if (query.has('mission')) soon(MISSIONS.find(m => m.id === query.get('mission'))?.map ?? '')
 const view = new WorldView(app, sheets), marks = new Marks(view), cam = { x: 0, y: 0, zoom: 0.8 }
+const shaders = warm(app.renderer as WebGLRenderer)
 
 const loads = new Map<number, number>() // cargo of each harvester when last heard
 let session: Session | null = null, demo: Session | null = null, bank = 0, frozen = false, endT = 0, fight = 0
@@ -64,9 +71,10 @@ async function takeUp() {
 for (const t of ['pagehide', 'visibilitychange'] as const) (t === 'pagehide' ? window : document).addEventListener(t, () => { if (t === 'pagehide' || document.hidden) put() })
 function start(setup: Setup, old?: Session) {
   demo = null; session = old ?? new Session(setup); kept = setup.mission === SCHOOL ? -1 : 0; bank = endT = fight = 0; every = 1; strain = 0; loads.clear(); screens.close(); document.body.dataset.screen = 'play'; resize(); view.open(session.sim, 0); if (session.run?.mission.props) view.furnish(session.run.mission.props, session.run.marks); marks.clear(); input.attach(session); host.apply(); hud.attach(session, !!old)
-  cam.zoom = Math.max(0.36, Math.min(0.7, app.screen.width / 3050)); input.home(); audio?.music('calme')
+  cam.zoom = opening(app.screen.width); input.home(); audio?.music('calme')
   if (setup.mission && !old) { const u = heart(session); if (u) { const g = hud.goalAt(); let { x, y } = u; if (g && Math.abs(g.x - x) * cam.zoom < app.screen.width * 0.8 && Math.abs(g.y - y) * K * cam.zoom < app.screen.height * 0.6) { x = (x + g.x) / 2; y = (y + g.y) / 2 } input.center(x, y) } }
-  if (!old) tick(); hud.tutor.begin(!!old); app.start(); draw(1, 0); hold(view.ground!.ready)
+  if (!old) tick(); hud.tutor.begin(!!old); app.start(); draw(1, 0)
+  const here = (army: number) => [...new Set([...session!.sim.entities.values()].filter(e => e.army === army).map(e => DEFS[e.def].id))], ours = sheets.need(here(0), 0); void sheets.need(here(1), 1); hold(Promise.all([view.ground!.ready, ours]))
 }
 /** The middle of the largest knot of our troops, in px. */
 function heart(s: Session) {
@@ -74,7 +82,7 @@ function heart(s: Session) {
   for (const u of us) { const l = us.filter(q => Math.hypot(q.x - u.x, q.y - u.y) < 500); if (l.length > best.length) best = l } return best.length ? { x: best.reduce((n, q) => n + q.x, 0) / best.length, y: best.reduce((n, q) => n + q.y, 0) / best.length } : null
 }
 /** Keeps the loading page up until the ground of the map is there. */
-function hold(ready: Promise<void>, then = () => screens.close()) { void Promise.race([ready, new Promise(r => setTimeout(r, 9000))]).then(then); if (session) screens.loading('', session.setup.mission?.id) }
+function hold(ready: Promise<unknown>, then = () => screens.close()) { sheets.go(false); void Promise.race([ready, new Promise(r => setTimeout(r, 9000))]).then(then).then(() => sheets.go(true)); if (session) screens.loading('', session.setup.mission?.id) }
 /** The page before the game: a painting, and nothing running behind it. */
 function title() {
   session = null; demo = null; input.attach(null); hud.attach(null); document.body.dataset.screen = 'title'; bank = 0; app.stop(); screens.title()
@@ -168,5 +176,6 @@ const game = {
   get rush() { return rush }, set rush(n: number) { rush = n },
   get sim() { return (session ?? demo)!.sim }, get session() { return session },
 }
-ready = true; Object.assign(window, { game }); host.apply()
+await Promise.all([first, shaders]); ready = true; Object.assign(window, { game }); host.apply()
 if (query.has('partie')) game.start({ map: query.get('carte') ?? 'estran', level: (query.get('partie') || 'mousse') as AILevel, seed: Number(query.get('graine') ?? 7) }); else if (query.has('mission')) game.start({ missionId: query.get('mission')! }); else { const f = wish as (() => void) | null; wish = null; app.stop(); f?.() }
+if (!session) sheets.go(true)

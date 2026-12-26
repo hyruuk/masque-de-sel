@@ -32,28 +32,27 @@ export class WorldView {
   private units = new Map<number, Actor>(); private ghosts = new Map<number, Sprite>(); private falls: Collapse[] = []
   private salt: { s: Sprite; shade: Sprite; i: number; v: number; size: number; full: number }[] = []; private relics: { s: Sprite; x: number; y: number }[] = []; private wrecks: { s: Sprite; x: number; y: number }[] = []; private props: { s: Sprite; shade: Sprite; q: Prop; n: number; mid: number }[] = []; private marks_: ReadonlySet<string> = new Set()
   private rects: Sprite[] = []; private rectN = 0; private rings: Sprite[] = []; private ringN = 0; private scaffolds = new Map<string, Texture>()
-  private box = { l: 0, r: 0, t: 0, b: 0 }; private readonly room: number // graphics memory left for the ground, in MB
+  private box = { l: 0, r: 0, t: 0, b: 0 }
 
   constructor(readonly app: Application, readonly sheets: Sheets) {
     this.art = makeFx(); this.decals.isRenderGroup = true; this.post = new Post(app, this.art, Texture.WHITE.source)
     this.fx = new Effects(this.art, sheets, this.post, { decals: this.decals, actors: this.actors, air: this.air, glow: this.glows }, (x, y, pad) => this.shows(x, y, pad))
     this.mover = new Mover(this.art, sheets)
-    for (const id of Object.keys(MAPS)) void mini(id)
+    for (const id of new Set(Object.values(MAPS).map(m => m.id))) void mini(id) // the lesson borrows the ground of a real map
+    sheets.changed = () => { for (const [id, v] of this.units) { const e = this.sim?.entities.get(id); v.code = -1; v.key = ''; if (e) v.look = this.sheets.look(DEFS[e.def].id) } }
     this.life = new Ambience(this.art, { shades: this.shades, actors: this.actors, air: this.air, glow: this.glows, low: this.marks })
     this.scene.addChild(this.root); this.post.scene.addChild(this.scene); app.stage.addChild(this.post.view, this.bars, this.overlay); app.stage.eventMode = 'none'
-    this.post.texel = sheets.frame('pelerin-red/00-00')?.scale ?? 1
-    // Sent to the graphics card now, behind the loading page, not at the first shot of a battle. A phone keeps loading as it goes, to save memory.
     // Pixi drops a texture unused for a minute and sends it again when it comes back: a hitch in mid-scroll. Nothing of ours is ever dropped.
-    const small = matchMedia('(pointer: coarse)').matches; let MB = 0; for (const t of Object.values(this.art).flat() as Texture[]) if (t?.source) t.source.autoGarbageCollect = false
-    if (!small) for (const s of sheets.sources()) { s.autoGarbageCollect = false; (app.renderer as WebGLRenderer).texture.initSource(s); MB += (s.pixelWidth * s.pixelHeight * 16) / 3e6 }
-    this.room = small ? 90 : Math.max(110, 740 - MB)
+    for (const t of Object.values(this.art).flat() as Texture[]) if (t?.source) t.source.autoGarbageCollect = false
+    
   }
   get height() { return this.sim ? this.sim.map.h * CELL * K : 1 }
   get width() { return this.sim ? this.sim.map.w * CELL : 1 }
 
   open(sim: Sim, me: 0 | 1, reveal = false) {
+    const room = matchMedia('(pointer: coarse)').matches ? 90 : Math.max(180, 865 - this.sheets.MB); this.post.texel = this.sheets.frame('pelerin-red/00-00')?.scale ?? 1
     this.close(); this.sim = sim; this.me = me; const m = sim.map
-    const g = this.ground; if (!g || g.map.id !== m.id || g.map.w !== m.w || g.map.h !== m.h) { g?.destroy(); this.ground = new Ground(m, this.app.renderer as WebGLRenderer, this.room) } // the next game on the same map starts at once
+    const g = this.ground; if (!g || g.map.id !== m.id || g.map.w !== m.w || g.map.h !== m.h) { g?.destroy(); this.ground = new Ground(m, this.app.renderer as WebGLRenderer, room) } // the next game on the same map starts at once
     this.fog = new FogView(m.w, m.h); this.fog.reveal = reveal; this.post.mood(m.id); this.post.open(this.fog.source, [m.w, m.h, CELL, CELL * K])
     const [shades, marks, actors, air, glows] = this.crowds.layers.map(c => c.view); this.root.addChild(this.ground!.root, this.mover.tracks.mesh, this.decals, shades, marks, this.mover.low.mesh, actors, air, this.mover.high.mesh, glows); this.ground!.root.tint = (MOODS[m.id] ?? MOODS.estran).ground
     m.salt.forEach((q, i) => { const j = (q.x * 31 + q.y * 17) % 11, x = (q.x + 0.5) * CELL + j * 2 - 10, y = (q.y + 0.62) * CELL + ((j % 5) * 3 - 6) / K, shade = this.stand('sel-ombre', x, y, 0.4, this.shades, '02-00'), s = this.stand('sel', x, y, 0.4, this.actors, '02-00'); this.salt.push({ s, shade, i, v: (q.x * 7 + q.y * 13) % 6, size: 2, full: q.amount || 1 }) })
@@ -224,7 +223,7 @@ export class WorldView {
     for (const c of [this.root, this.overlay, this.bars]) { c.scale.set(cam.zoom); c.position.set(sx, sy) }
     const box = (this.box = { l: cam.x - w / 2 / cam.zoom, r: cam.x + w / 2 / cam.zoom, t: cam.y - h / 2 / cam.zoom, b: cam.y + h / 2 / cam.zoom })
     this.post.begin(w, h, sx, sy, cam.zoom, this.time); this.fog!.update(sim.fog[this.me], dt)
-    this.ground!.aim(box, dt)
+    if (!this.ground!.aim(box, dt)) this.sheets.pour()
     for (const [id, v] of this.units) if (!sim.entities.has(id)) this.free(id, v)
     for (const e of sim.entities.values()) this.actor(sim, e, a, dt, cam.zoom)
     for (const q of this.wreckage) { const k = (this.time - q.t - 25) / 60; if (k > 0 && k < 1.1 && !q.s.destroyed) q.s.alpha = 1 - 0.42 * Math.min(1, k) } // the salt slowly takes the old wrecks

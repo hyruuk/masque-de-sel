@@ -33,6 +33,7 @@ for army in ('red', 'teal'):
 UNITS['epave-leger'] = (lambda a, t: A.wreck('light', 4), 'red', 7.0, .6, 1, 4)
 UNITS['epave-lourd'] = (lambda a, t: A.wreck('heavy', 2), 'red', 7.4, .6, 1, 4)
 UNITS['epave-colosse'] = (lambda a, t: A.wreck('colossus', 5), 'red', 14.0, 1, 1, 2)
+for n, s, m in (('skiff', 7.6, .8), ('racleuse', 8.0, .7), ('brulesel', 7.0, .6), ('carene', 7.6, .6), ('corne', 7.8, .7), ('bombarde', 7.8, .7), ('penitent', 7.0, .5), ('goeland', 8.0, .4)): UNITS['epave-' + n] = ((lambda n: lambda a, t: A.carcass(n, 3))(n), 'red', s, m, 1, 3)
 UNITS['ruine-petite'] = (lambda a, t: A.ruine(O, 0, a, 4, 3, 5), 'red', 7.5, .6, 1, 0); UNITS['ruine-grande'] = (lambda a, t: A.ruine(O, 0, a, 6, 4, 3), 'red', 9.5, .6, 1, 0)
 UNITS['citerne'] = (lambda a, t: A.citerne(O, 0, a, round(t * 3)), 'red', 18.0, *LOOKS['citerne'], 0); UNITS['vanne'] = (lambda a, t: A.vanne(O, 0, a, round(t * 2)), 'red', 12.0, *LOOKS['vanne'], 0)  # frames = states, see src/story/missions.ts
 LAY = {'mort': ((0, 1.52, .3), (-.65, 0, .16))}

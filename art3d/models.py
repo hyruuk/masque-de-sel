@@ -852,6 +852,19 @@ def wreck(kind, seed=1):
     return g
 
 
+def carcass(name, seed=1):
+    """What is left of one machine: its own shape, gutted, burnt, listing in its soot, embers still in it."""
+    g = goeland((0, 0, 0), 0, 'red', .42) if name == 'goeland' else globals()[name]((0, 0, 0), 0, 'red'); r = random.Random(seed); ruin_surfaces()
+    char(g, seed, .3, 1.0); kit._parent = g
+    bpy.context.view_layer.update(); high = {'brulesel': 1.25, 'skiff': 1.7, 'racleuse': 1.9, 'bombarde': 1.9, 'corne': 2.3}.get(name, 9)
+    for o in [o for o in bpy.data.objects if o.type in ('MESH', 'CURVE') and min((o.matrix_world @ Vector(c)).z for c in o.bound_box) > high]: bpy.data.objects.remove(o)  # nothing hangs in the air
+    for k in range(4): a = r.random() * 6.28; torn_plate(r.uniform(.35, .7), r.uniform(.3, .55), (r.uniform(-.7, .7), r.uniform(-.5, .5), r.uniform(.8, 1.2) if name != 'goeland' else .3), (r.uniform(-.6, .6), r.uniform(-.6, .6), a), seed * 7 + k, r.uniform(.5, .9))
+    pile((-.15, 0, .75 if name not in ('goeland', 'penitent') else .2), .5, .22, heat('coals', body='#a82402', strength=1.2, lumps=True), 3, (.06, .14), 50, .7)
+    g.rotation_euler, g.location = {'penitent': ((1.25, .1, 0), (0, .8, .35)), 'goeland': ((.16, .1, 0), (0, 0, 0)), 'skiff': ((.34, .05, 0), (0, 0, -.1)), 'corne': ((-.13, .1, 0), (0, 0, -.12))}.get(name, ((.07, -.06, 0), (0, 0, -.12)))
+    out = group('sol'); R = 1.9 if name != 'goeland' else 1.6; scorch(R, seed); [torn_plate(r.uniform(.3, .6), r.uniform(.25, .5), (R * r.uniform(.7, 1.05) * math.cos(a), R * r.uniform(.6, .9) * math.sin(a), .05), (r.uniform(-.3, .3), r.uniform(-.3, .3), a), seed * 11 + k, r.uniform(.3, .9)) for k, a in enumerate((.6, 2.3, 3.9, 5.2))]; pile((.2, -.1, -.02), R * .8, .1, MATS['charred'], seed + 9, (.04, .12), 70, .85)
+    return g
+
+
 def ruine(loc, rot=0, army='red', nx=6, ny=4, seed=3):
     """A gutted building: ragged walls still standing at the back, a fallen roof frame, slates, rubble, fire in the cellar."""
     g = group('ruine', loc, rot); ruin_surfaces(); r = random.Random(seed); st, mo, bu, ch = MATS['masonry'], MATS['mortar'], MATS['burnt'], MATS['charred']; X, Y = nx / 2 - .45, ny / 2 - .45; scorch(max(nx, ny) * .56, seed); paving(nx, ny, MATS['flags'], seed)
