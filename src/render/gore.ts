@@ -4,12 +4,18 @@ import { type Container, Rectangle, Sprite, Texture } from 'pixi.js'
 import type { Effects } from './effects.ts'
 import { canvas, type FxArt } from './fxart.ts'
 import type { Mover } from './motion.ts'
-import { K, LIFT, type Frame, type Sheets } from './sheets.ts'
+import { K, LIFT, PPU, type Frame, type Sheets } from './sheets.ts'
 import { Swarm } from './swarm.ts'
 
 const TAU = Math.PI * 2, HIP = 0.74 * LIFT, NECK = 1.24 * LIFT, HEADS = 16, MAX = 260
 const rnd = (a = 1, b = 0) => b + Math.random() * (a - b), any = <T>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)]
 export type End = 'shot' | 'head' | 'blade' | 'blast' | 'burn' | 'pierce'
+/** The baked pieces, set `morceaux-<army>`, pictures PP-VV. Loose ones: VV = eighths of a tumble. */
+const BAKED = { skull: [1], hatted: [0], arm: [2], boot: [3], ribs: [4], meat: [5, 6, 7], gun: [8], hat: [9] } as const
+/** Halves of a soldier, from 10 on, ten for each of the three persons: +0 to 2 tumbling, +3 to 5 upright, +6 to 8 lying on the back (VV = heading / 2). `z` = height of the centre when upright, px. */
+const HALF = { top: { n: 0, z: (71 / PPU) * LIFT }, legs: { n: 1, z: (34 / PPU) * LIFT }, headless: { n: 2, z: (50 / PPU) * LIFT } } as const
+/** Those whose halves are baked; the ladies are still cut out of their own picture. */
+const HALVED = /^(pelerin|harponneur)-/
 /** What a weapon does to flesh, by the unit or tower that carries it. */
 const ENDS: Record<string, End> = { veuve: 'head', penitent: 'blade', harponneur: 'pierce', brulesel: 'burn' }
 export const ending = (id: string, splash: number): End => ENDS[id] ?? (splash >= 40 ? 'blast' : 'shot')
@@ -20,7 +26,9 @@ export interface Victim { set: string; chute: string; falls: number; person: num
 /** Something that was a soldier, or a part of one. `h` = height above the ground, `len` = px from the pivot up to the open wound. */
 interface Piece {
   s: Sprite; cap: Sprite | null; mode: 'stand' | 'fly' | 'film' | 'run'; x: number; y: number; h: number; vx: number; vy: number; vh: number; rot: number; spin: number; age: number
-  hold: number; time: number; way: number; len: number; spurt: number; next: number; scale: number; bled: number; v: Victim | null; key: string; dir: number; corpse: boolean; bounced: boolean
+  hold: number; time: number; way: number; len: number; spurt: number; next: number; scale: number; bled: number; v: Victim | null; key: string; dir: number; bounced: boolean
+  /** Baked pieces: the set, the picture, the view and how fast it turns; `half` = lies down at the end; `up` = height of its centre while it stands. */
+  set: string; pic: number; view: number; roll: number; half: number; up: number; small: number
 }
 /** Kinds of loose pieces in the drawn sheet. */
 const BITS = { meat: [0, 1, 2], ribs: [3], bone: [4], arm: [5], boot: [6], skull: [7], hat: [8], harpoon: [9], gash: [10] } as const
@@ -52,43 +60,61 @@ export class Gore {
   private piece(t: Texture, scale: number, mode: Piece['mode'], x: number, y: number): Piece {
     if (this.pieces.length > MAX) this.lay(this.pieces.shift()!)
     const s = new Sprite(t); s.scale.set(scale); this.actors.addChild(s)
-    const p: Piece = { s, cap: null, mode, x, y, h: 0, vx: 0, vy: 0, vh: 0, rot: 0, spin: 0, age: 0, hold: 0, time: 0.4, way: 1, len: 0, spurt: 0, next: 0, scale, bled: 0, v: null, key: '', dir: 0, corpse: false, bounced: false }
+    const p: Piece = { s, cap: null, mode, x, y, h: 0, vx: 0, vy: 0, vh: 0, rot: 0, spin: 0, age: 0, hold: 0, time: 0.4, way: 1, len: 0, spurt: 0, next: 0, scale, bled: 0, v: null, key: '', dir: 0, bounced: false, set: '', pic: 0, view: 0, roll: 0, half: -1, up: 0, small: 1 }
     this.pieces.push(p); return p
   }
   /** Raw flesh over a cut. */
   private wound(p: Piece, len: number, size: number) { const c = new Sprite(this.bits[BITS.gash[0]]); c.anchor.set(0.5); c.scale.set(size / 58, size / 74); this.actors.addChild(c); p.cap = c; p.len = len }
-  private bit(kind: keyof typeof BITS, x: number, y: number, h: number, size: number, dx: number, dy: number, force: number) {
-    const p = this.piece(this.bits[any(BITS[kind])], size / 64, 'fly', x, y), a = Math.atan2(dy, dx) + rnd(1.1, -1.1), q = force * rnd(1, 0.35); p.s.anchor.set(0.5); p.h = h; p.vx = Math.cos(a) * q; p.vy = Math.sin(a) * q; p.vh = rnd(330, 130) * Math.min(1.25, force / 170); p.rot = rnd(TAU); p.spin = rnd(15, 5) * (Math.random() < 0.5 ? -1 : 1); p.bled = kind === 'hat' || kind === 'harpoon' ? 0 : 1
+  /** Puts the right baked picture on a piece. */
+  private show(p: Piece) { const f = this.sheets.frame(`${p.set}/${String(p.pic).padStart(2, '0')}-0${((Math.floor(p.view) % 8) + 8) % 8}`); if (!f) return; if (p.s.texture !== f.texture) p.s.texture = f.texture; p.s.anchor.set(f.ax, f.ay + p.up / f.scale / f.texture.frame.height); p.scale = f.scale * p.small }
+  /** Half a soldier: `flying`, or still on its feet. */
+  private half(set: string, v: Victim, which: keyof typeof HALF, flying: boolean): Piece {
+    const p = this.piece(Texture.EMPTY, 1, flying ? 'fly' : 'stand', v.x, v.y), h = HALF[which]; p.set = set; p.half = 10 + (v.person % 3) * 10 + h.n + 6; p.pic = p.half - (flying ? 6 : 3); p.view = flying ? rnd(8) : Math.round(v.head / 2) % 8; if (flying) p.h = h.z; else p.up = h.z; this.show(p); return p
+  }
+  private bit(kind: keyof typeof BITS | 'gun' | 'hatted', x: number, y: number, h: number, size: number, dx: number, dy: number, force: number, set = '') {
+    const own = kind in BAKED && set, p = this.piece(own ? Texture.EMPTY : this.bits[any(BITS[kind as 'meat'] ?? BITS.bone)], size / 64, 'fly', x, y), a = Math.atan2(dy, dx) + rnd(1.1, -1.1), q = force * rnd(1, 0.35); p.s.anchor.set(0.5); p.h = h; p.vx = Math.cos(a) * q; p.vy = Math.sin(a) * q; p.vh = rnd(330, 130) * Math.min(1.25, force / 170); p.rot = rnd(TAU); p.spin = rnd(15, 5) * (Math.random() < 0.5 ? -1 : 1); p.bled = kind === 'hat' || kind === 'harpoon' || kind === 'gun' ? 0 : 1
+    if (own) { p.set = set; if (kind === 'meat') p.small = Math.min(1, size / 22); p.pic = any(BAKED[kind as 'meat']); p.view = rnd(8); p.roll = p.spin; p.spin *= 0.12; p.rot = rnd(0.6, -0.6); this.show(p) }
   }
 
   /** One soldier dies. (dx, dy) = the way the blow goes, `near` 0..1 = how close the blast was. */
   die(v: Victim, end: End, dx: number, dy: number, near: number) {
-    const { x, y, f, set, person, walk, head } = v, key = `${set}/${person * walk}-${head}`, foot = f.ay + (v.mid * LIFT) / f.scale / f.texture.frame.height
+    const { x, y, f, set, person, walk, head } = v, key = `${set}/${person * walk}-${head}`, foot = f.ay + (v.mid * LIFT) / f.scale / f.texture.frame.height, bits = set.endsWith('-teal') ? 'morceaux-teal' : 'morceaux-red', baked = this.sheets.has(bits) ? bits : '', whole = baked && HALVED.test(set)
     if (end === 'blast') {
       const force = 120 + 190 * near; this.mist(x, y, 34, 70); this.mist(x, y, 20, 90); this.spray(x, y, 36, dx, dy, 18, force); this.stain(x, y, rnd(34, 24), rnd(TAU), 1)
-      for (const [lo, hi, up] of [[-30, HIP, 0.5], [HIP, NECK, 1], [NECK, 90, 1.25]] as const) {
+      if (whole && near > 0.62) { // nothing left in one piece
+        for (const [k, h, q] of [['ribs', 44, 0.7], ['hatted', 62, 1.1], ['arm', 46, 1.3], ['arm', 46, 1], ['boot', 18, 0.9], ['boot', 18, 1.2], ['gun', 40, 1.2]] as const) this.bit(k, x, y, h, 30, dx, dy, force * q, baked)
+        for (let i = 0; i < 6; i++) this.bit('meat', x, y, rnd(46, 12), rnd(20, 11), dx, dy, force * 1.2, baked)
+        this.pool(x, y, 40); return
+      }
+      if (whole) for (const [k, up] of [['legs', 0.6], ['top', 1.1]] as const) { const p = this.half(baked, v, k, true), a = Math.atan2(dy, dx) + rnd(0.7, -0.7), q = force * rnd(1.1, 0.5); p.vx = Math.cos(a) * q; p.vy = Math.sin(a) * q; p.vh = (170 + 210 * near) * up * rnd(1.15, 0.8); p.roll = rnd(15, 9) * (dx < 0 ? -1 : 1); p.bled = 2 }
+      else for (const [lo, hi, up] of [[-30, HIP, 0.5], [HIP, NECK, 1], [NECK, 90, 1.25]] as const) {
         const t = this.slice(v, key, f, lo, hi); if (!t) continue; const p = this.piece(t, f.scale, 'fly', x, y), a = Math.atan2(dy, dx) + rnd(0.7, -0.7), q = force * rnd(1.1, 0.5)
         p.s.anchor.set(f.ax, 0.5); p.h = (Math.max(0, lo) + Math.min(hi, 68)) / 2; p.vx = Math.cos(a) * q; p.vy = Math.sin(a) * q; p.vh = (170 + 210 * near) * up * rnd(1.15, 0.8); p.spin = rnd(13, 5) * (dx < 0 ? -1 : 1); p.bled = 2; this.wound(p, lo > 0 ? -10 : 12, lo === NECK ? 18 : 34)
       }
-      this.bit('arm', x, y, 40, 30, dx, dy, force * 1.2); this.bit('boot', x, y, 14, 28, dx, dy, force); this.bit('ribs', x, y, 34, 28, dx, dy, force * 0.8); this.bit('bone', x, y, 24, 22, dx, dy, force * 1.2)
-      for (let i = 0; i < 4; i++) this.bit('meat', x, y, rnd(46, 12), rnd(20, 11), dx, dy, force * 1.1)
+      this.bit('arm', x, y, 40, 30, dx, dy, force * 1.2, baked); this.bit('boot', x, y, 14, 28, dx, dy, force, baked); if (!baked) this.bit('ribs', x, y, 34, 28, dx, dy, force * 0.8); this.bit('bone', x, y, 24, 22, dx, dy, force * 1.2)
+      for (let i = 0; i < 4; i++) this.bit('meat', x, y, rnd(46, 12), rnd(20, 11), dx, dy, force * 1.1, baked)
       return
     }
     if (end === 'blade') {
-      const legs = this.slice(v, key, f, -30, HIP), top = this.slice(v, key, f, HIP, 90), way = dx < 0 ? -1 : 1; this.spray(x, y, HIP, dx, dy, 20, 190); this.mist(x, y, HIP, 60)
+      const legs = whole ? null : this.slice(v, key, f, -30, HIP), top = whole ? null : this.slice(v, key, f, HIP, 90), way = dx < 0 ? -1 : 1; this.spray(x, y, HIP, dx, dy, 20, 190); this.mist(x, y, HIP, 60)
+      if (whole) {
+        const p = this.half(baked, v, 'legs', false), q = this.half(baked, v, 'top', true); p.hold = rnd(0.95, 0.6); p.time = 0.34; p.way = -way; p.dir = Math.atan2(dy * 0.5, -way); p.spurt = 1.3; p.vx = dx * 10; p.vy = dy * 10; p.len = HIP - 2
+        q.pic += 3; q.view = Math.round(v.head / 2) % 8; q.vx = dx * rnd(105, 75); q.vy = dy * rnd(105, 75); q.vh = rnd(140, 80); q.spin = way * rnd(4.2, 3); q.dir = Math.atan2(dy, dx); q.bled = 3; this.bit('gun', x, y, 40, 30, dx, dy, 90, baked)
+      }
       if (legs) { const p = this.piece(legs, f.scale, 'stand', x, y); p.s.anchor.set(f.ax, HIP / f.scale / legs.frame.height) /* the boots reach below the point where it stands */; p.hold = rnd(0.9, 0.55); p.time = 0.38; p.way = -way; p.spurt = 1; p.vx = dx * 10; p.vy = dy * 10; this.wound(p, HIP - 2, 38) }
       if (top) { const p = this.piece(top, f.scale, 'fly', x, y); p.s.anchor.set(f.ax, 0.62); p.h = HIP + 14; p.vx = dx * rnd(105, 70); p.vy = dy * rnd(105, 70); p.vh = rnd(150, 90); p.spin = way * rnd(5.5, 3.5); p.bled = 3; this.wound(p, -15, 38) }
-      this.bit('meat', x, y, HIP, 18, dx, dy, 110); this.bit('meat', x, y, HIP, 13, dx, dy, 150); return
+      this.bit('meat', x, y, HIP, 18, dx, dy, 110, baked); this.bit('meat', x, y, HIP, 13, dx, dy, 150, baked); return
     }
     if (end === 'head') {
-      const t = this.slice(v, key, f, -30, NECK); this.mist(x, y, NECK + 8, 62); this.spray(x, y, NECK + 8, dx, dy, 22, 250)
-      this.bit('skull', x, y, NECK + 6, 22, dx, dy, 210); this.bit('hat', x, y, NECK + 16, 34, dx * 0.4, dy * 0.4, 110); for (let i = 0; i < 3; i++) this.bit('meat', x, y, NECK + 6, rnd(13, 8), dx, dy, 220)
+      const t = whole ? null : this.slice(v, key, f, -30, NECK), off = !!baked && Math.random() < 0.5; this.mist(x, y, NECK + 8, 62); this.spray(x, y, NECK + 8, dx, dy, 22, 250)
+      if (whole) { const p = this.half(baked, v, 'headless', false); p.hold = rnd(0.85, 0.45); p.time = 0.42; p.way = dx < 0 ? -1 : 1; p.dir = Math.atan2(dy, dx); p.spurt = 1.8; p.vx = dx * 22; p.vy = dy * 22; p.len = NECK - 2 }
+      if (off) this.bit('hatted', x, y, NECK + 8, 26, dx, dy, 190, baked); else this.bit('hat', x, y, NECK + 16, 34, dx * 0.4, dy * 0.4, 110, baked); for (let i = 0; i < 3; i++) this.bit('meat', x, y, NECK + 6, rnd(13, 8), dx, dy, 220, baked)
       if (t) { const p = this.piece(t, f.scale, 'stand', x, y); p.s.anchor.set(f.ax, NECK / f.scale / t.frame.height); p.hold = rnd(0.75, 0.4); p.time = 0.45; p.way = dx < 0 ? -1 : 1; p.spurt = 1.6; p.vx = dx * 22; p.vy = dy * 22; this.wound(p, NECK - 2, 20) } return
     }
     if (end === 'burn') { const p = this.piece(f.texture, f.scale, 'run', x, y); p.s.anchor.set(f.ax, foot); p.v = v; p.time = rnd(1.9, 1.1); p.key = `mort${this.n++}`; p.dir = Math.atan2(dy, dx) + rnd(0.9, -0.9); return }
     // A ball in the body, or a harpoon through it
-    const nailed = end === 'pierce', p = this.piece(f.texture, f.scale, 'film', x, y), push = nailed ? rnd(290, 220) : rnd(95, 60); p.s.anchor.set(f.ax, foot); p.v = v; p.hold = nailed ? 0.05 : rnd(0.3, 0.14); p.time = nailed ? 0.32 : 0.46; p.way = dx < 0 ? -1 : 1; p.vx = dx * push; p.vy = dy * push; p.spurt = 0.7; p.len = 36; p.corpse = true
-    this.spray(x, y, 38, dx, dy, nailed ? 16 : 13, nailed ? 210 : 170); this.mist(x, y, 38, nailed ? 46 : 38); this.bit('meat', x, y, 38, rnd(11, 7), dx, dy, 170)
+    const nailed = end === 'pierce', p = this.piece(f.texture, f.scale, 'film', x, y), push = nailed ? rnd(290, 220) : rnd(95, 60); p.s.anchor.set(f.ax, foot); p.v = v; p.hold = nailed ? 0.05 : rnd(0.3, 0.14); p.time = nailed ? 0.32 : 0.46; p.way = dx < 0 ? -1 : 1; p.vx = dx * push; p.vy = dy * push; p.spurt = 0.7; p.len = 36;
+    this.spray(x, y, 38, dx, dy, nailed ? 16 : 13, nailed ? 210 : 170); this.mist(x, y, 38, nailed ? 46 : 38); this.bit('meat', x, y, 38, rnd(11, 7), dx, dy, 170, baked)
     if (nailed) { const q = new Sprite(this.bits[BITS.harpoon[0]]); q.anchor.set(0.62, 0.5); q.scale.set(1); q.rotation = Math.atan2(dy * K, dx); this.actors.addChild(q); p.cap = q; p.key = 'harpoon' }
   }
 
@@ -100,18 +126,18 @@ export class Gore {
   private move(p: Piece, dt: number): boolean {
     p.age += dt; const { s } = p; let done = false, squash = 1, sway = 0
     if (p.mode === 'fly') {
-      p.vh -= 900 * dt; p.h += p.vh * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.spin * dt
+      p.vh -= 900 * dt; p.h += p.vh * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.spin * dt; if (p.set) { p.view += p.roll * dt; this.show(p) }
       if (p.bled && (p.next -= dt) < 0) { p.next = 0.045; this.mover.drops(p.x, p.y, p.h, p.bled, p.vx / 400, p.vy / 400, 34) }
       if (p.h <= 0 && p.vh < 0) {
         p.h = 0; const hard = -p.vh; if (p.bled) this.stain(p.x, p.y, 5 + p.bled * 5 + rnd(5), Math.atan2(p.vy, p.vx), rnd(2, 1)); this.mover.puff(p.x, p.y + 3, 2, 22 + p.bled * 8, 0.7, 0.4, 0, -10)
-        if (!p.bounced && hard > 110) { p.bounced = true; p.vh = hard * 0.3; p.vx *= 0.5; p.vy *= 0.5; p.spin *= 0.45 } else { if (p.bled > 1) this.pool(p.x, p.y, 22 + p.bled * 6); done = true }
+        if (!p.bounced && hard > 110) { p.bounced = true; p.vh = hard * 0.3; p.vx *= 0.5; p.vy *= 0.5; p.spin *= 0.45; p.roll *= 0.45; if (p.half >= 0) this.down(p, p.dir || Math.atan2(p.vy, p.vx)) } else { if (p.half >= 0) this.down(p, p.dir || Math.atan2(p.vy, p.vx)); if (p.bled > 1) this.pool(p.x, p.y, 22 + p.bled * 6); done = true }
       }
     } else {
       const q = Math.exp(-dt * (p.mode === 'film' ? 5.5 : 3)); p.vx *= q; p.vy *= q; p.x += p.vx * dt; p.y += p.vy * dt; const k = Math.max(0, Math.min(1, (p.age - p.hold) / p.time))
       if (p.spurt && k < 0.9 && (p.next -= dt) < 0) { // the heart still beats: one jet, a pause, a weaker one
         p.next = 0.05; const beat = Math.max(0, Math.sin(p.age * 17)) * Math.exp(-p.age * 1.1); if (beat > 0.25) { const L = p.len * Math.cos(p.rot), X = p.x + Math.sin(p.rot) * p.len; this.mover.drops(X, p.y, L, Math.ceil(3 * p.spurt), rnd(0.35, -0.35), 0, 70 + 130 * beat * p.spurt); if (Math.random() < 0.5) this.fx.later(0.35, () => this.stain(X + rnd(26, -26), p.y + rnd(18, -18), rnd(6, 2.5))) }
       }
-      if (p.mode === 'stand') { sway = k > 0 ? 0 : 0.07 * Math.sin(p.age * 21) * Math.min(1, p.age * 6); p.rot = p.way * 1.5 * k * k * k; squash = 1 - 0.18 * k; done = k >= 1 }
+      if (p.mode === 'stand') { sway = k > 0 ? 0 : 0.07 * Math.sin(p.age * 21) * Math.min(1, p.age * 6); p.rot = p.way * 1.5 * k * k * k; squash = 1 - 0.18 * k; done = k >= 1; if (done && p.half >= 0) { const X = p.x + p.way * p.up * 0.8; this.down(p, p.dir); p.x = X; squash = 1 } }
       else if (p.mode === 'film') {
         const v = p.v!; { const f = !v.falls ? null : this.sheets.frame(`${v.chute}/${String(v.person * v.falls + Math.min(v.falls - 1, Math.floor(k * v.falls))).padStart(2, '0')}-${String(v.head).padStart(2, '0')}`); if (f && s.texture !== f.texture) { s.texture = f.texture; s.anchor.set(f.ax, f.ay + (v.mid * LIFT) / f.scale / f.texture.frame.height); p.scale = f.scale } if (!f) { p.rot = p.way * 1.45 * k * k; squash = 1 - 0.2 * k } } // its falling pictures may not be loaded yet
         sway = p.way * 0.3 * Math.exp(-p.age * 9) * Math.min(1, p.age * 40); done = k >= 1
@@ -122,6 +148,8 @@ export class Gore {
     const c = p.cap; if (c) { const a = p.rot + sway; c.zIndex = p.y + 0.02; if (p.key === 'harpoon') { c.position.set(p.x, p.y * K - 34 * (1 - Math.min(1, p.age / 0.4) * 0.8)); if (p.age > 0.1) c.rotation += (0.9 * p.way + (p.way < 0 ? Math.PI : 0) - c.rotation) * Math.min(1, dt * 3) } else { c.position.set(p.x + Math.sin(a) * p.len, p.y * K - p.h - Math.cos(a) * p.len * squash); c.rotation = a } }
     return done
   }
+  /** Half a soldier comes to lie on its back, the head (or the wound) towards `a`. */
+  private down(p: Piece, a: number) { p.pic = p.half; p.view = Math.round(((Math.atan2(-Math.sin(a), Math.cos(a)) + Math.PI) / TAU) * 8); p.up = 0; p.h = 0; p.rot = rnd(0.12, -0.12); p.spin = 0; p.roll = 0; this.show(p) }
   /** A soldier on fire runs wherever its legs take it, then drops, black. */
   private blaze(p: Piece, dt: number): boolean {
     const v = p.v!, k = p.age / p.time, fast = k < 0.85 ? 105 : 105 * Math.max(0, (1 - k) / 0.15); p.dir += Math.sin(p.age * 5 + p.time * 40) * 3.2 * dt; p.x += Math.cos(p.dir) * fast * dt; p.y += Math.sin(p.dir) * fast * dt

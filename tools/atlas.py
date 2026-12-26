@@ -44,10 +44,10 @@ def pack(name, items, size, scale=1):
     if drawn or name.endswith('-ombre'): a = np.array(sheet); a[..., 3] = np.round(a[..., 3] / 17.0) * 17; sheet = Image.fromarray(a)  # WebP keeps alpha without loss, half the weight of a sheet: 16 levels are enough for an edge or a shadow
     sheet.save(f'{OUT}/.{name}.webp', quality=QUALITY, method=4); os.replace(f'{OUT}/.{name}.webp', f'{OUT}/{name}.webp'); index[name] = {'size': size, 'scale': scale, **({'edged': 1} if drawn else {}), 'frames': frames}
 QUALITY = int(os.environ.get('QUALITY', 80))
-FINE = {**dict.fromkeys(('pelerin', 'harponneur', 'fossoyeuse', 'veuve'), .75), **dict.fromkeys(('racleuse', 'skiff', 'brulesel', 'carene', 'corne', 'bombarde', 'penitent', 'goeland', 'ossuaire'), .7)}  # graphics memory: texels per world pixel (the game opens at zoom .63 to .7)
-OWN = ('pelerin', 'harponneur', 'carene', 'mort')  # Varangue has models of its own
+FINE = {**dict.fromkeys(('pelerin', 'harponneur', 'fossoyeuse', 'veuve', 'morceaux'), .75), **dict.fromkeys(('racleuse', 'skiff', 'brulesel', 'carene', 'corne', 'bombarde', 'penitent', 'goeland', 'ossuaire'), .7)}  # graphics memory: texels per world pixel (the game opens at zoom .63 to .7)
+OWN = ('pelerin', 'harponneur', 'carene', 'mort', 'morceaux')  # Varangue has models of its own
 SHADE = 2.7  # world pixels per texel of a shadow
-FLESH = ('pelerin', 'harponneur', 'fossoyeuse', 'veuve')
+FLESH = ('pelerin', 'harponneur', 'fossoyeuse', 'veuve', 'morceaux')
 def weather(im, seed):
     """Soldiers on campaign: cloth loses its fresh dye, boots and hems take the mud, folds go deep. Fresh colours make toy soldiers."""
     a = np.array(im).astype(float); c = a[..., :3] / 255; h, w = c.shape[:2]; l = (c @ [.3, .59, .11])[..., None]
@@ -68,11 +68,12 @@ for d in sorted(glob.glob(SRC + '/*/')):
     root = name.split('-')[0]; fine = 62 / float(open(d + 'ppu').read()) if os.path.exists(d + 'ppu') else 1  # texel size in world pixels
     if os.path.exists(d + 'plan') and len(files) < int(open(d + 'plan').read()): print('skipped, incomplete:', name, len(files)); continue
     if os.path.exists(f'{OUT}/{name}.webp') and name in index and os.path.getmtime(f'{OUT}/{name}.webp') > max(map(os.path.getmtime, files)) and not sys.argv[1:]: continue
-    body, shade = [], []; f_ = min(1, FINE.get(root, 9) * fine); split = not name.startswith(('burst', 'mort', 'epave-', 'ruine'))  # remains are decals: their shadow stays in
+    body, shade = [], []; f_ = min(1, FINE.get(root, 9) * fine); split = not name.startswith(('burst', 'mort', 'epave-', 'ruine', 'morceaux'))  # remains are decals: their shadow stays in
+    apart = any(os.path.exists(f[:-4] + '-ombre.png') for f in files)  # shadows baked on their own; a step without one (turning wheels) uses that of step 0, the game sees to it
     for f in files:
         im = Image.open(f).convert('RGBA'); n = os.path.basename(f)[:-4]; size = im.width; small = size // 2
         if split and os.path.exists(f[:-4] + '-ombre.png'): o = Image.open(f[:-4] + '-ombre.png').convert('RGBA'); small = o.width; shade.append((n, *trim(o)))  # baked apart, already half size
-        elif split:
+        elif split and not apart:
             a = np.array(im); dark = (a[..., :3].max(-1) < 10) & (a[..., 3] < 235); s = a.copy(); s[~dark] = 0; s[..., :3] = 0; a[dark] = 0; im = Image.fromarray(a); sh = Image.fromarray(s).resize((size // 2, size // 2), Image.BOX); shade.append((n, *trim(sh)))
         if base == 'mort': n = f'00-{len(body):02d}'  # the fallen: any image will do
         im, at = trim(im); body.append((n, *shrink(weather(im, len(body)) if root in FLESH else im, at, f_)))

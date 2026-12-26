@@ -211,7 +211,7 @@ export class WorldView {
   }
 
   private make(e: Entity): Actor {
-    { const id = DEFS[e.def].id; if (this.sheets.look(id).poses?.chute) this.sheets.has(`${id}-chute-${e.army === 1 ? 'teal' : 'red'}`) } // asked for now, so that the first to die does not wait for its pictures
+    { const id = DEFS[e.def].id; if (this.sheets.look(id).poses?.chute) this.sheets.has(`${id}-chute-${e.army === 1 ? 'teal' : 'red'}`) ; if (DEFS[e.def].armor === 'chair') this.sheets.has(`morceaux-${e.army === 1 ? 'teal' : 'red'}`) } // asked for now, so that the first to die does not wait for its pictures
     const d = DEFS[e.def], body = new Sprite(), shade = new Sprite(); this.actors.addChild(body); this.shades.addChild(shade);
     const unit = d.kind === 'unit', wide = d.radius < 30 ? 2.9 : 3.1, foot = unit && !d.air ? new Sprite(this.art.contact) : null; if (foot) { foot.anchor.set(0.5); foot.scale.set((d.radius * wide) / 64, (d.radius * wide * K) / 64); this.shades.addChild(foot) }
     const m = unit ? new Motion(e.id, e.def) : null, legs = m && ['pelerin', 'harponneur', 'fossoyeuse', 'veuve', 'penitent', 'ossuaire'].includes(d.id) ? new Sprite() : null; if (legs) this.actors.addChild(legs)

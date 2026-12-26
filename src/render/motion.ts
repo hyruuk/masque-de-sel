@@ -136,7 +136,10 @@ export class Mover {
   }
   private print(m: Motion, g: Gait, x: number, y: number, hx: number, hy: number, c: number, s: number) {
     const w = g.wide * m.foot, X = x + hy * w, Y = y - hx * w, big = g.hip > 50; // left foot (+1) lies to the left of the way it goes
-    if (!big) { this.tracks.add(X, Y * K, hx * 15, hy * 15, 0, 0, 0.72, 40, 1, Mark.Foot); if (m.speed > 30) this.puff(X - c * 9, Y - s * 9, 3, 40 + Math.random() * 18, 1, 0.85, -c * 20, -9 - s * 8) }
+    if (!big) {
+      const n = 9.6 + (m.id % 5) * 0.4, a = (Math.random() - 0.5) * 0.3 + m.foot * 0.14; this.tracks.add(X, Y * K, (hx * Math.cos(a) + hy * Math.sin(a)) * n, (hy * Math.cos(a) - hx * Math.sin(a)) * n, 0, 0, 0.52, 30, 0.85 + Math.random() * 0.15, Mark.Foot) // toes turned out a little, no two alike
+      if (m.speed > 30) this.puff(X - c * 9, Y - s * 9, 3, 40 + Math.random() * 18, 1, 0.85, -c * 20, -9 - s * 8)
+    }
     else { const q = g.reach; this.tracks.add(X + hx * q * 0.3, (Y + hy * q * 0.3) * K, hx * q * 0.8, hy * q * 0.8, 0, 0, 0.9, 44, 0.8, Mark.Claw); m.lift = -1; const n = q > 30 ? 9 : 4; for (let i = 0; i < n; i++) { const a = (i / n) * TAU; this.puff(X + Math.cos(a) * q * 0.5, Y + Math.sin(a) * q * 0.4, 3, q * 1.5, 1.1, 0.5, Math.cos(a) * q * 1.7, Math.sin(a) * q - 10, DUST, Math.sin(a) > 0) } }
   }
   /** Marks and dust behind a hull, one for each stretch of ground covered. */

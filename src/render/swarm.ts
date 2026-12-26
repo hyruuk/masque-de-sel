@@ -44,9 +44,12 @@ export const Mark = { Foot: 0, Tread: 1, Rut: 2, Wake: 3, Claw: 4 }
 /** Hollows in salt and sand: dark inside, with a pale rim thrown up around them. Drawn along x. */
 export function prints(): Texture {
   const S = 64, [c, g] = canvas(S * 5, S), hollow = (path: () => void, a = 1) => { g.lineJoin = 'round'; g.beginPath(); path(); g.lineWidth = 7; g.strokeStyle = `rgba(255,232,206,${0.34 * a})`; g.stroke(); g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; g.fill(); g.globalCompositeOperation = 'source-over'; g.fillStyle = `rgba(46,26,32,${0.78 * a})`; g.fill() }
-  hollow(() => { g.ellipse(41, 32, 16, 15, 0, 0, 7); g.closePath(); g.moveTo(23, 32); g.ellipse(13, 32, 9, 11, 0, 0, 7) })
-  for (const y of [13, 51]) for (let i = 0; i < 5; i++) hollow(() => g.roundRect(S + 1.5 + i * 12.8, y - 9, 7.5, 18, 2), 0.72)
-  for (const y of [9, 55]) hollow(() => g.rect(S * 2 - 4, y - 3.4, S + 8, 6.8), 0.8)
+  // A boot: long sole, narrow waist, heel; the pressed salt is only a little darker, deepest at the toe and the heel, and the edges are soft
+  g.save(); g.filter = 'blur(1.6px)'; g.fillStyle = 'rgba(255,236,214,.34)'; g.beginPath(); g.ellipse(40, 29, 19, 15, 0, 0, 7); g.ellipse(13, 30, 10, 12, 0, 0, 7); g.fill()
+  g.fillStyle = 'rgba(58,34,40,.66)'; g.beginPath(); g.moveTo(24, 25); g.bezierCurveTo(32, 17, 56, 17, 58, 32); g.bezierCurveTo(57, 46, 33, 45, 24, 38); g.closePath(); g.fill(); g.beginPath(); g.ellipse(13, 32, 8, 9, 0, 0, 7); g.fill()
+  g.fillStyle = 'rgba(38,20,28,.5)'; g.beginPath(); g.ellipse(47, 33, 8, 9, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(11, 33, 4.5, 6, 0, 0, 7); g.fill(); g.restore()
+  for (const y of [13, 51]) for (let i = 0; i < 5; i++) hollow(() => g.roundRect(S + 1.5 + i * 12.8, y - 8, 6.5, 16, 2), 0.42)
+  for (const y of [9, 55]) hollow(() => g.rect(S * 2 - 4, y - 3, S + 8, 6), 0.5)
   g.clearRect(S * 3, 0, S * 2, S)
   for (const y of [18, 46]) { const l = g.createLinearGradient(0, y - 12, 0, y + 12); l.addColorStop(0, 'rgba(255,240,224,0)'); l.addColorStop(0.3, 'rgba(255,240,224,.6)'); l.addColorStop(0.5, 'rgba(52,30,36,.6)'); l.addColorStop(0.7, 'rgba(255,240,224,.6)'); l.addColorStop(1, 'rgba(255,240,224,0)'); g.fillStyle = l; g.fillRect(S * 3, y - 12, S, 24) }
   for (const a of [-0.55, 0, 0.55]) hollow(() => { g.save(); g.translate(S * 4 + 20, 32); g.rotate(a); g.ellipse(18, 0, 18, 6, 0, 0, 7); g.restore() })
