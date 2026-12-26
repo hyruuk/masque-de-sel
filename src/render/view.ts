@@ -283,7 +283,7 @@ export class WorldView {
       const W = d.kind === 'building' ? d.w! * 34 : Math.max(38, d.radius * 1.5), bh = Math.max(5, 4 / zoom), q = up < 1 ? up : f1
       this.rect(x - W / 2 - 2, top - 2, W + 4, bh + 4, 0x120b10, 0.85 * v.alpha); this.rect(x - W / 2, top, W * q, bh, up < 1 ? COLORS.brass : f1 > 0.6 ? COLORS.good : f1 > 0.3 ? 0xe0a03c : COLORS.bad, v.alpha)
       if (!mine) this.rect(x - W / 2 - 2, top + bh + 2, W + 4, 2, COLORS.teal, v.alpha)
-      if (d.traits.includes('harvest') && e.cargo > 0) for (let i = 0; i < Math.min(5, Math.ceil(e.cargo / 140)); i++) this.rect(x - W / 2 + i * 9, top + bh + 5, 7, 7, COLORS.salt)
+      if (d.traits.includes('harvest') && e.cargo > 0) for (let i = 0; i < Math.min(5, Math.ceil(e.cargo / RULES.cargo * 5)); i++) this.rect(x - W / 2 + i * 9, top + bh + 5, 7, 7, COLORS.salt)
     }
     if (e.rank > 0) this.badge(this.chevrons(e.rank), x + (d.kind === 'building' ? d.w! * 34 : Math.max(38, d.radius * 1.5)) / 2 + 12 / zoom, top + 2, 0.5 / zoom, v.alpha)
   }
