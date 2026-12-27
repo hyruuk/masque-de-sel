@@ -1,18 +1,26 @@
 /** Packs an opaque picture as BC1 (S3TC DXT1), the format graphics cards read directly: half a byte per pixel, an eighth of the plain size.
  *  Gives the picture and all its smaller versions, largest first. The picture is first laid in a square of `size` px (a power of two), its last row and column repeated.
+ *  With `soft` (sprites): BC3, a byte per pixel, which keeps a transparency of its own. The picture keeps its shape, filled up to multiples of 32 px, with three smaller versions.
  *  Runs inside the decoding worker, which receives it as text: it may use nothing from outside itself. */
-export function pack(rgba: Uint8Array | Uint8ClampedArray, w: number, h: number, size: number): Uint8Array[] {
-  let n = size, px = new Uint8Array(n * n * 4)
-  for (let y = 0; y < n; y++) {
+export function pack(rgba: Uint8Array | Uint8ClampedArray, w: number, h: number, size: number, soft = false): Uint8Array[] {
+  let n = soft ? (w + 31) & ~31 : size, m = soft ? (h + 31) & ~31 : size, px = new Uint8Array(n * m * 4); const step = soft ? 16 : 8
+  if (soft) for (let y = 0; y < h; y++) px.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), y * n * 4)
+  else for (let y = 0; y < n; y++) {
     const from = Math.min(y, h - 1) * w * 4, to = y * n * 4; px.set(rgba.subarray(from, from + Math.min(w, n) * 4), to)
     for (let x = w; x < n; x++) { px[to + x * 4] = rgba[from + w * 4 - 4]; px[to + x * 4 + 1] = rgba[from + w * 4 - 3]; px[to + x * 4 + 2] = rgba[from + w * 4 - 2] }
   }
   const out: Uint8Array[] = [], R = new Float32Array(16), G = new Float32Array(16), B = new Float32Array(16), pick = new Uint8Array(16), clamp = (v: number, top: number) => v <= 0 ? 0 : v >= top ? top : (v + 0.5) | 0
   for (;;) {
-    const side = Math.max(1, n >> 2), blocks = new Uint8Array(side * side * 8)
-    for (let by = 0, o = 0; by < side; by++) for (let bx = 0; bx < side; bx++, o += 8) {
+    const side = Math.max(1, n >> 2), down = Math.max(1, m >> 2), blocks = new Uint8Array(side * down * step)
+    for (let by = 0, o = soft ? 8 : 0; by < down; by++) for (let bx = 0; bx < side; bx++, o += step) {
+      if (soft) {
+        let top = 0, low = 255; for (let i = 0; i < 16; i++) { const a = px[((by * 4 + (i >> 2)) * n + bx * 4 + (i & 3)) * 4 + 3]; pick[i] = a; if (a > top) top = a; if (a < low) low = a }
+        if (!top) continue // nothing here: half of a sheet
+        blocks[o - 8] = top; blocks[o - 7] = low // eight steps between the two, three bits each
+        if (top > low) for (let half = 0; half < 2; half++) { let v = 0; for (let i = 7; i >= 0; i--) { const t = ((top - pick[half * 8 + i]) * 7 / (top - low) + 0.5) | 0; v = v << 3 | (t === 0 ? 0 : t === 7 ? 1 : t + 1) } blocks[o - 6 + half * 3] = v; blocks[o - 5 + half * 3] = v >> 8; blocks[o - 4 + half * 3] = v >> 16 }
+      }
       let mr = 0, mg = 0, mb = 0
-      for (let i = 0; i < 16; i++) { const p = (Math.min(n - 1, by * 4 + (i >> 2)) * n + Math.min(n - 1, bx * 4 + (i & 3))) * 4; mr += R[i] = px[p]; mg += G[i] = px[p + 1]; mb += B[i] = px[p + 2] }
+      for (let i = 0; i < 16; i++) { const p = (Math.min(m - 1, by * 4 + (i >> 2)) * n + Math.min(n - 1, bx * 4 + (i & 3))) * 4; mr += R[i] = px[p]; mg += G[i] = px[p + 1]; mb += B[i] = px[p + 2] }
       mr /= 16; mg /= 16; mb /= 16
       let rr = 0, rg = 0, rb = 0, gg = 0, gb = 0, bb = 0; for (let i = 0; i < 16; i++) { const r = R[i] - mr, g = G[i] - mg, b = B[i] - mb; rr += r * r; rg += r * g; rb += r * b; gg += g * g; gb += g * b; bb += b * b }
       let ar = 0.6, ag = 0.7, ab = 0.5; for (let k = 0; k < 3; k++) { const r = ar * rr + ag * rg + ab * rb, g = ar * rg + ag * gg + ab * gb, b = ar * rb + ag * gb + ab * bb, l = Math.sqrt(r * r + g * g + b * b); if (l < 1e-6) break; ar = r / l; ag = g / l; ab = b / l } // the line along which the 16 colours spread
@@ -31,8 +39,8 @@ export function pack(rgba: Uint8Array | Uint8ClampedArray, w: number, h: number,
       }
       const a = b_0 > b_1 ? b_0 : b_1, z = b_0 > b_1 ? b_1 : b_0; blocks[o] = a; blocks[o + 1] = a >> 8; blocks[o + 2] = z; blocks[o + 3] = z >> 8; blocks[o + 4] = bits; blocks[o + 5] = bits >> 8; blocks[o + 6] = bits >> 16; blocks[o + 7] = bits >>> 24
     }
-    out.push(blocks); if (n === 1) return out
-    const m = n >> 1, next = new Uint8Array(m * m * 4); for (let y = 0, t = 0; y < m; y++) for (let x = 0; x < m; x++, t += 4) { const p = (y * 2 * n + x * 2) * 4, q = p + n * 4; for (let c = 0; c < 3; c++) next[t + c] = (px[p + c] + px[p + 4 + c] + px[q + c] + px[q + 4 + c] + 2) >> 2 }
-    px = next; n = m
+    out.push(blocks); if (soft ? out.length === 4 : n === 1) return out
+    const u = n >> 1, v = m >> 1, all = soft ? 4 : 3, next = new Uint8Array(u * v * 4); for (let y = 0, t = 0; y < v; y++) for (let x = 0; x < u; x++, t += 4) { const p = (y * 2 * n + x * 2) * 4, q = p + n * 4; for (let c = 0; c < all; c++) next[t + c] = (px[p + c] + px[p + 4 + c] + px[q + c] + px[q + 4 + c] + 2) >> 2 }
+    px = next; n = u; m = v
   }
 }

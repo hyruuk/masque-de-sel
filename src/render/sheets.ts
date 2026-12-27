@@ -1,4 +1,4 @@
-import { Rectangle, Texture, TextureSource, type WebGLRenderer } from 'pixi.js'
+import { CompressedSource, Rectangle, Texture, TextureSource, type WebGLRenderer } from 'pixi.js'
 import { decode, type Pixels } from './decoder.ts'
 import books from './fx/flipbooks.json'
 import { BORROWED, LOOKS, type Look } from './looks.ts'
@@ -14,7 +14,7 @@ const PAD = 5, EDGE: Record<string, string> = { red: 'rgba(255,190,140,.62)', te
 /** `file`: this set shares the picture of another one. */
 interface Index { [name: string]: { file?: string; size: number; scale: number; edged?: number; frames: Record<string, number[]> } }
 /** One picture to fetch and what to do with it. `row`: rows already on the graphics card. */
-interface Job { url: string; sets: string[]; old: boolean; crop?: number[]; wanted: boolean; state: 'far' | 'asked' | 'here' | 'on'; bits: Pixels | null; source: TextureSource | null; row: number; tries: number; done: Promise<void>; end: () => void; use: (s: TextureSource) => void }
+interface Job { url: string; sets: string[]; old: boolean; pack: boolean; half: boolean; level: number; crop?: number[]; wanted: boolean; state: 'far' | 'asked' | 'here' | 'on'; bits: Pixels | null; source: TextureSource | null; row: number; tries: number; done: Promise<void>; end: () => void; use: (s: TextureSource) => void }
 
 /** Until a model exists, or while it is on its way, its closest kin stands in. */
 const KIN: Record<string, string> = { fossoyeuse: 'pelerin', veuve: 'harponneur', harponneur: 'pelerin', brulesel: 'carene', corne: 'carene', bombarde: 'carene', penitent: 'carene', ossuaire: 'carene', carene: 'skiff', racleuse: 'skiff', arche: 'racleuse', comptoir: 'nef', goeland: 'skiff', chantier: 'saline', forge: 'dortoir', reliquaire: 'condenseur' }
@@ -34,15 +34,17 @@ export class Sheets {
   /** Told when new pictures can be used. */ changed: (() => void) | null = null
   /** Every picture is there. For screenshots and measurements. */ all: Promise<unknown> = Promise.resolve()
   /** Graphics memory of all sheets, in MB. */ MB = 0
-  constructor(private readonly renderer: WebGLRenderer) {}
+  /** The card reads packed pictures: a quarter of the memory. */ private readonly packed: boolean
+  constructor(private readonly renderer: WebGLRenderer) { this.packed = !!renderer.context.extensions.s3tc && renderer.context.webGLVersion === 2 && typeof OffscreenCanvas !== 'undefined' }
 
   /** Returns as soon as a game can start. The other pictures come while one plays, a thin slice per frame. */
   async load(progress: (f: number) => void): Promise<void> {
     const s = this, index = s.index = (await (await fetch('sprites/sprites.json')).json()) as Index, files = new Map<string, string[]>()
     for (const n of Object.keys(index)) { const f = index[n].file ?? n; files.set(f, [...(files.get(f) ?? []), n]) }
     for (const [file, sets] of files) {
+      if (!s.packed && /-(repos|chute|ventre|poitrine|gorge)-/.test(file)) continue // a phone holds them plain, four times the size: it does without the gestures of rest and the staged deaths
       const l = Object.entries(index[sets[0]].frames), at = index[sets[0]].frames['00-14'] ?? index[sets[0]].frames['00-00'], first = l.length < 16 || sets.some(n => FIRST.includes(n.replace('-ombre', '')) || n.startsWith('sel')); let w = 0, h = 0; for (const [, f] of l) { w = Math.max(w, f[0] + f[2]); h = Math.max(h, f[1] + f[3]) } s.MB += (w * h * 16) / 3e6
-      const j = s.job(`sprites/${file}.webp`, sets, source => s.cut(sets, source)); j.wanted = first; j.old = l.length >= 16 && !index[sets[0]].edged && !file.endsWith('-ombre'); if (at && !file.endsWith('-ombre')) j.crop = at.slice(0, 4); for (const n of sets) s.of.set(n, j)
+      const j = s.job(`sprites/${file}.webp`, sets, source => s.cut(sets, source, j.half ? 2 : 1)); j.wanted = first; j.pack = s.packed && l.length >= 16; j.half = !s.packed && l.length >= 16 && /^(ossuaire|arche|penitent|bombarde)-/.test(file); if (j.half) s.MB -= (w * h * 12) / 3e6; if (j.pack) s.MB -= (w * h * 12) / 3e6; j.old = l.length >= 16 && !index[sets[0]].edged && !file.endsWith('-ombre'); if (at && !file.endsWith('-ombre')) j.crop = at.slice(0, 4); for (const n of sets) s.of.set(n, j)
     }
     for (const [n, b] of Object.entries(books)) {
       const url = BOOKS[`./fx/${n}.webp`], kind = n.split('-')[0] as 'fire'; if (!url || !s.books[kind]) continue
@@ -53,7 +55,7 @@ export class Sheets {
   }
   /** Fetches the rest, or leaves the line to the ground while a loading page is up. */
   go(on: boolean) { this.open = on; this.next() }
-  private job(url: string, sets: string[], use: Job['use']): Job { let end!: () => void; const done = new Promise<void>(r => { end = r }), j: Job = { url, sets, old: false, wanted: false, state: 'far', bits: null, source: null, row: 0, tries: 0, done, end, use }; this.jobs.push(j); return j }
+  private job(url: string, sets: string[], use: Job['use']): Job { let end!: () => void; const done = new Promise<void>(r => { end = r }), j: Job = { url, sets, old: false, pack: false, half: false, level: 0, wanted: false, state: 'far', bits: null, source: null, row: 0, tries: 0, done, end, use }; this.jobs.push(j); return j }
   /** Asks for the next pictures: many at once in front of the loading page, two behind a game. */
   private next() {
     while (this.flying < (this.behind ? 2 : 6)) {
@@ -62,15 +64,30 @@ const far = this.jobs.filter(q => q.state === 'far'), j = far.find(q => q.wanted
     }
   }
   private async fetch(j: Job) {
-    const bits = await decode(j.url, { alpha: true, late: this.behind, crop: j.crop })
+    const bits = await decode(j.url, { alpha: true, late: this.behind, crop: j.crop, ...(j.pack ? { pack: 1 } : {}), half: j.half })
     if (!bits) { this.flying--; if (j.tries++ < 1) j.state = 'far'; else { console.warn(`picture missing: ${j.url}`); j.state = 'on'; j.end() } this.next(); return }
-    j.bits = bits; j.state = 'here'; j.source = new TextureSource({ width: bits.width, height: bits.height, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiplied-alpha', autoGarbageCollect: false })
+    j.half = !!bits.half; j.bits = bits; j.state = 'here'; j.source = bits.levels ? this.blank(bits) : new TextureSource({ width: bits.width, height: bits.height, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiplied-alpha', autoGarbageCollect: false })
     const whole = () => { if (j.state !== 'here') return; if (performance.now() - this.last > 2500) this.copy(j, 1e6); else setTimeout(whole, 500) } // a game that draws takes it slice by slice: see pour()
     await breath(); whole()
   }
   /** A sheet packed without its edge: slower, on the page itself. */
   private async repaint(j: Job) { try { const i = await image(j.url), source = Texture.from(i).source; source.autoGenerateMipmaps = true; source.scaleMode = 'linear'; await breath(); j.use(source); for (const n of j.sets) this.edge(n, Object.keys(this.index[n].frames), i) } catch { console.warn(`picture missing: ${j.url}`) } this.settle(j) }
+  /** Room for a packed sheet. Its pictures follow in slices, see send(). */
+  private blank(p: Pixels): TextureSource {
+    p.width = (p.width + 31) & ~31; p.height = (p.height + 31) & ~31; const s = new CompressedSource({ format: 'bc3-rgba-unorm', resource: [], width: p.width, height: p.height, alphaMode: 'premultiplied-alpha', scaleMode: 'linear', autoGarbageCollect: false } as ConstructorParameters<typeof CompressedSource>[0])
+    s.mipLevelCount = p.levels!.length; return s
+  }
+  private send(j: Job, bytes: number) {
+    const gl = this.renderer.gl as WebGL2RenderingContext, tex = this.renderer.texture as unknown as { initSource(s: TextureSource): void; bindSource(s: TextureSource, at: number): void; _activeTextureLocation: number }, p = j.bits!, s = j.source!, DXT5 = 0x83f3, start = !j.row && !j.level
+    if (start) tex.initSource(s); tex.bindSource(s, 0); tex._activeTextureLocation = 0; gl.activeTexture(gl.TEXTURE0); if (start) gl.texStorage2D(gl.TEXTURE_2D, p.levels!.length, DXT5, p.width, p.height)
+    while (bytes > 0 && j.level < p.levels!.length) { // rows of blocks: 4 px high, 4 bytes per px of width
+      const w = p.width >> j.level, h = p.height >> j.level, n = Math.min(h - j.row, Math.max(1, Math.floor(bytes / (w * 4))) * 4); gl.compressedTexSubImage2D(gl.TEXTURE_2D, j.level, 0, j.row, w, n, DXT5, p.levels![j.level].subarray(j.row * w, (j.row + n) * w))
+      bytes -= n * w; if ((j.row += n) >= h) { j.row = 0; j.level++ }
+    }
+    if (j.level >= p.levels!.length) { if (p.icon) this.icons.set(j.sets[0], p.icon); j.bits = null; j.use(s); this.settle(j) }
+  }
   private copy(j: Job, rows: number) {
+    if (j.bits!.levels) { this.send(j, rows > 1e5 ? 1e9 : 1e6); return }
     const gl = this.renderer.gl, tex = this.renderer.texture as unknown as { initSource(s: TextureSource): void; bindSource(s: TextureSource, at: number): void; _premultiplyAlpha: boolean; _activeTextureLocation: number }, p = j.bits!, s = j.source!; if (!j.row) tex.initSource(s); tex.bindSource(s, 0)
     tex._premultiplyAlpha = false; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); tex._activeTextureLocation = 0; gl.activeTexture(gl.TEXTURE0); const n = p.data ? Math.min(rows, p.height - j.row) : p.height
     if (p.data) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, j.row, p.width, n, gl.RGBA, gl.UNSIGNED_BYTE, p.data, j.row * p.width * 4); else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, p.bits!)
@@ -80,9 +97,9 @@ const far = this.jobs.filter(q => q.state === 'far'), j = far.find(q => q.wanted
     j.state = 'on'; this.flying--; this.resolved.clear(); j.end(); this.changed?.(); this.next()
     this.waiting = this.waiting.filter(q => { if (this.borrowed(q.id)) return true; q.img.src = this.icon(q.id, q.army); return false })
   }
-  private cut(sets: string[], source: TextureSource) { for (const n of sets) { const d = this.index[n]; for (const [f, [x, y, w, h, ox, oy]] of Object.entries(d.frames)) this.frames.set(`${n}/${f}`, { texture: new Texture({ source, frame: new Rectangle(x, y, w, h) }), ax: (d.size / 2 - ox) / w, ay: (d.size / 2 - oy) / h, scale: d.scale ?? 1 }); this.sets.add(n); this.names.delete(n) } }
+  private cut(sets: string[], source: TextureSource, less = 1) { for (const n of sets) { const d = this.index[n]; for (const [f, [x, y, w, h, ox, oy]] of Object.entries(d.frames)) this.frames.set(`${n}/${f}`, { texture: new Texture({ source, frame: new Rectangle(x / less, y / less, w / less, h / less) }), ax: (d.size / 2 - ox) / w, ay: (d.size / 2 - oy) / h, scale: (d.scale ?? 1) * less }); this.sets.add(n); this.names.delete(n) } }
   /** One slice for the graphics card, about a megabyte. Called by a game at each frame that has nothing else to send. */
-  pour() { this.last = performance.now(); const j = this.jobs.find(q => q.state === 'here' && q.row > 0) ?? this.jobs.find(q => q.state === 'here'); if (j) this.copy(j, Math.max(1, Math.floor(1e6 / 4 / j.bits!.width))) }
+  pour() { this.last = performance.now(); const j = this.jobs.find(q => q.state === 'here' && q.row + q.level > 0) ?? this.jobs.find(q => q.state === 'here'); if (j) this.copy(j, Math.max(1, Math.floor(1e6 / 4 / j.bits!.width))) }
   /** These units and buildings come first. Resolves when they are there. */
   need(ids: string[], army: number): Promise<unknown> { const c = army === 1 ? 'teal' : 'red', l = ids.flatMap(id => [`${id}-${c}`, `${id}-${c}-ombre`]).map(n => this.of.get(n)).filter(j => !!j); for (const j of l) j.wanted = true; this.next(); return Promise.all(l.map(j => j.done)) }
   private edge(n: string, keys: string[], img: HTMLImageElement) {
